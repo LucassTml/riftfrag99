@@ -38,22 +38,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: UCRT64
+          msystem: MINGW64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 zip
-      - name: Build Windows riftfrag.exe
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2 zip
+      - name: Build Windows riftfrag.exe (fully static, no DLLs needed)
         run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Isrc -I/ucrt64/include/SDL2 \
+          g++ -std=c++20 -O2 -Wall -Wextra -Isrc $(sdl2-config --cflags) \
             src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp \
             src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp \
-            -o riftfrag.exe -lSDL2 -lopengl32 -lws2_32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+            -o riftfrag.exe -static -mwindows \
+            $(sdl2-config --static-libs) -lopengl32 -lws2_32
+      - name: Verify exe has no non-system DLL dependencies
+        run: |
+          objdump -p riftfrag.exe | grep "DLL Name" | tee deps.txt
+          if grep -iEv 'KERNEL32|msvcrt|USER32|GDI32|WINMM|ADVAPI32|SHELL32|OLE32|OLEAUT32|IMM32|VERSION|SETUPAPI|WS2_32|OPENGL32|COMDLG32|CFGMGR32|DNSAPI|IPHLPAPI|BCRYPT|CRYPT32|WINSPOOL|RPCRT4|UUID' deps.txt; then echo "Unexpected DLL dependency"; exit 1; fi
       - name: Run Windows headless smoke test
         run: ./riftfrag.exe --smoke-test
-      - name: Package Windows zip (with SDL2.dll + any runtime DLLs + spoken voices)
+      - name: Package Windows zip
         run: |
           mkdir -p dist/riftfrag-windows
-          cp -r riftfrag.exe /ucrt64/bin/SDL2.dll README.md assets dist/riftfrag-windows/
-          ldd ./riftfrag.exe | awk '/\/ucrt64\/bin\//{print $3}' | xargs -r -I{} cp -u {} dist/riftfrag-windows/
+          cp -r riftfrag.exe README.md assets dist/riftfrag-windows/
+          printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" riftfrag.exe\r\n' > dist/riftfrag-windows/PLAY.bat
           ls -la dist/riftfrag-windows/
           cd dist && zip -r ../riftfrag-v4-windows-x64.zip riftfrag-windows
       - uses: actions/upload-artifact@v4

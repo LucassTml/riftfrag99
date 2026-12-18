@@ -487,6 +487,17 @@ int runHeadlessSmokeTest() {
 
 } // namespace
 
+namespace {
+// Shows a visible error dialog (the Windows build has no console window) and logs it.
+void fatalError(const std::string& msg) {
+    std::fprintf(stderr, "FATAL: %s\n", msg.c_str());
+    std::fflush(stderr);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "RIFTFRAG '99 - startup error",
+        (msg + "\n\nDetails were written to riftfrag_log.txt next to riftfrag.exe.\n"
+         "Tip: update your graphics driver (OpenGL 3.3 is required).").c_str(), nullptr);
+}
+}
+
 int main(int argc, char** argv) {
     bool smokeTest = false;
     bool dedicated = false;
@@ -500,9 +511,16 @@ int main(int argc, char** argv) {
     if (smokeTest) return runHeadlessSmokeTest();
     if (dedicated) return runDedicatedServer(argc, argv);
 
+#ifdef _WIN32
+    // GUI build has no console: keep a log file so errors can be diagnosed.
+    if (std::freopen("riftfrag_log.txt", "w", stderr)) std::setvbuf(stderr, nullptr, _IONBF, 0);
+    if (std::freopen("riftfrag_log.txt", "a", stdout)) std::setvbuf(stdout, nullptr, _IONBF, 0);
+#endif
+
     SDL_SetMainReady();
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS) != 0) {
-        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+    // Audio is initialised later by AudioEngine and is allowed to fail (runs silent).
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+        fatalError(std::string("SDL_Init failed: ") + SDL_GetError());
         return 1;
     }
 
@@ -522,14 +540,20 @@ int main(int argc, char** argv) {
         windowW, windowH, winFlags
     );
     if (!window) {
-        std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        fatalError(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
         SDL_Quit();
         return 1;
     }
 
     SDL_GLContext glCtx = SDL_GL_CreateContext(window);
     if (!glCtx) {
-        std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+        // Some Windows drivers refuse an explicit core profile: retry with a plain 3.3 context.
+        std::fprintf(stderr, "Core 3.3 context failed (%s); retrying default profile\n", SDL_GetError());
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0);
+        glCtx = SDL_GL_CreateContext(window);
+    }
+    if (!glCtx) {
+        fatalError(std::string("Could not create an OpenGL 3.3 context: ") + SDL_GetError());
         SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
@@ -553,7 +577,7 @@ int main(int argc, char** argv) {
 
     Renderer renderer;
     if (!renderer.init(windowW, windowH)) {
-        std::fprintf(stderr, "Renderer init failed!\n");
+        fatalError("Renderer init failed (OpenGL 3.3 functions or shaders unavailable on this GPU/driver).");
         SDL_GL_DeleteContext(glCtx);
         SDL_DestroyWindow(window);
         SDL_Quit();
