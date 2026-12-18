@@ -351,7 +351,7 @@ std::string checkGitUpdatesSafe() {
     char buf[64] = {};
     bool isRepo = (std::fgets(buf, sizeof(buf), f) != nullptr && std::strncmp(buf, "true", 4) == 0);
     pclose(f);
-    if (!isRepo) return "NOT A GIT REPO - RUN ./setup_git_repo.sh";
+    if (!isRepo) return "NOT A GIT INSTALL - CLOSE THE GAME AND RUN ./update.sh (DOWNLOADS LATEST RELEASE)";
 
     FILE* rf = popen("git remote get-url origin 2>/dev/null", "r");
     char rbuf[128] = {};
