@@ -232,6 +232,8 @@ try {
 } catch { S ("ERROR|"+$_.Exception.Message) }
 )PS";
 
+#endif
+
 std::string exeDir() {
     char* b = SDL_GetBasePath();
     std::string d = b ? b : "";
@@ -239,13 +241,41 @@ std::string exeDir() {
     return d;
 }
 
-struct WinUpdater {
+struct Updater {
     bool running = false;
     bool restartPrompted = false;
-    HANDLE proc = nullptr;
     float pollClock = 0.0f;
+    float elapsed = 0.0f;
+#ifdef _WIN32
+    HANDLE proc = nullptr;
+#endif
 } g_upd;
 
+#ifndef _WIN32
+// Linux: run update.sh in the background; it reports progress through riftfrag_update_status.txt
+std::string shQuote(const std::string& in) {
+    std::string out = "'";
+    for (char c : in) { if (c == '\'') out += "'\\''"; else out += c; }
+    return out + "'";
+}
+
+void startLinuxUpdate(GameState& gs) {
+    if (g_upd.running) return;
+    std::string dir = exeDir();
+    std::string script = dir + "update.sh";
+    if (!std::ifstream(script)) { gs.updateStatusMsg = "UPDATE FAILED: update.sh NOT FOUND NEXT TO THE GAME"; return; }
+    std::string status = dir + "riftfrag_update_status.txt";
+    std::remove(status.c_str());
+    std::string cmd = "cd " + shQuote(dir) + " && RF_STATUS=" + shQuote(status) +
+                      " nohup bash ./update.sh >riftfrag_update.log 2>&1 &";
+    if (std::system(cmd.c_str()) != 0) { gs.updateStatusMsg = "UPDATE FAILED: COULD NOT START update.sh"; return; }
+    g_upd.running = true;
+    g_upd.restartPrompted = false;
+    g_upd.elapsed = 0.0f;
+    gs.updateStatusMsg = "CHECKING GITHUB... (CURRENT " + std::string(RF_VERSION) + ")";
+}
+#endif
+#ifdef _WIN32
 void startWindowsUpdate(GameState& gs) {
     if (g_upd.running) return;
     std::string dir = exeDir();
@@ -273,12 +303,16 @@ void startWindowsUpdate(GameState& gs) {
     g_upd.proc = pi.hProcess;
     g_upd.running = true;
     g_upd.restartPrompted = false;
+    g_upd.elapsed = 0.0f;
     gs.updateStatusMsg = std::string("CHECKING GITHUB... (CURRENT ") + RF_VERSION + ")";
 }
 
-// Returns true if the user chose "Restart now".
-bool pollWindowsUpdate(GameState& gs, float dt) {
+#endif // _WIN32 (Windows-only updater start)
+
+// Returns true if the user chose "Restart now" (and a new copy of the game was launched).
+bool pollUpdate(GameState& gs, float dt) {
     if (!g_upd.running) return false;
+    g_upd.elapsed += dt;
     g_upd.pollClock += dt;
     if (g_upd.pollClock < 0.25f) return false;
     g_upd.pollClock = 0.0f;
@@ -291,10 +325,14 @@ bool pollWindowsUpdate(GameState& gs, float dt) {
     std::string kind = bar == std::string::npos ? "" : line.substr(0, bar);
     std::string text = bar == std::string::npos ? line : line.substr(bar + 1);
 
+#ifdef _WIN32
     bool exited = g_upd.proc && WaitForSingleObject(g_upd.proc, 0) == WAIT_OBJECT_0;
+#else
+    bool exited = (kind.empty() && g_upd.elapsed > 20.0f);
+#endif
     if (kind == "WORKING") {
         gs.updateStatusMsg = text;
-        if (exited) { gs.updateStatusMsg = "UPDATE FAILED: UPDATER STOPPED (OFFLINE OR POWERSHELL BLOCKED?)"; kind = "ERROR"; }
+        if (exited) { gs.updateStatusMsg = "UPDATE FAILED: UPDATER STOPPED (OFFLINE?)"; kind = "ERROR"; }
     } else if (kind == "DONE") {
         gs.updateStatusMsg = text;
     } else if (kind == "ERROR") {
@@ -302,13 +340,15 @@ bool pollWindowsUpdate(GameState& gs, float dt) {
     } else if (kind == "READY") {
         gs.updateStatusMsg = "UPDATED TO " + text + " - RESTART THE GAME TO PLAY IT!";
     } else if (exited) {
-        gs.updateStatusMsg = "UPDATE FAILED: UPDATER STOPPED (POWERSHELL BLOCKED?)";
+        gs.updateStatusMsg = "UPDATE FAILED: UPDATER DID NOT START (SEE riftfrag_update.log)";
         kind = "ERROR";
     }
 
     if (kind == "DONE" || kind == "ERROR" || kind == "READY") {
         g_upd.running = false;
+#ifdef _WIN32
         if (g_upd.proc) { CloseHandle(g_upd.proc); g_upd.proc = nullptr; }
+#endif
         if (kind == "READY" && !g_upd.restartPrompted) {
             g_upd.restartPrompted = true;
             const SDL_MessageBoxButtonData buttons[] = {
@@ -323,6 +363,7 @@ bool pollWindowsUpdate(GameState& gs, float dt) {
             mb.buttons = buttons;
             int chosen = 0;
             if (SDL_ShowMessageBox(&mb, &chosen) == 0 && chosen == 1) {
+#ifdef _WIN32
                 std::string exe = exeDir() + "riftfrag.exe";
                 std::string quoted = "\"" + exe + "\"";
                 std::vector<char> q(quoted.begin(), quoted.end());
@@ -335,42 +376,18 @@ bool pollWindowsUpdate(GameState& gs, float dt) {
                     CloseHandle(pi.hProcess);
                     return true;
                 }
+#else
+                // Relaunch after this process has exited (the short sleep lets the window/socket close first).
+                std::string cmd = "cd " + shQuote(exeDir()) + " && (sleep 1; nohup ./riftfrag >/dev/null 2>&1 &) >/dev/null 2>&1 &";
+                if (std::system(cmd.c_str()) == 0) return true;
+#endif
             }
         }
     }
     return false;
 }
-#endif
 
-std::string checkGitUpdatesSafe() {
-#ifdef _WIN32
-    return "";
-#else
-    FILE* f = popen("git rev-parse --is-inside-work-tree 2>/dev/null", "r");
-    if (!f) return "GIT NOT AVAILABLE";
-    char buf[64] = {};
-    bool isRepo = (std::fgets(buf, sizeof(buf), f) != nullptr && std::strncmp(buf, "true", 4) == 0);
-    pclose(f);
-    if (!isRepo) return "NOT A GIT INSTALL - CLOSE THE GAME AND RUN ./update.sh (DOWNLOADS LATEST RELEASE)";
 
-    FILE* rf = popen("git remote get-url origin 2>/dev/null", "r");
-    char rbuf[128] = {};
-    bool hasRemote = (rf && std::fgets(rbuf, sizeof(rbuf), rf) != nullptr && rbuf[0] != '\0');
-    if (rf) pclose(rf);
-    if (!hasRemote) return "LOCAL GIT READY - ADD PUBLIC ORIGIN TO AUTO-UPDATE";
-
-    FILE* uf = popen("git fetch --quiet origin 2>/dev/null && git rev-list HEAD..origin/main --count 2>/dev/null", "r");
-    char ubuf[32] = {};
-    bool got = (uf && std::fgets(ubuf, sizeof(ubuf), uf) != nullptr);
-    if (uf) pclose(uf);
-    if (!got) return "OFFLINE OR REMOTE UNREACHABLE (SAVES SAFE)";
-    int behind = std::atoi(ubuf);
-    if (behind > 0) {
-        return "UPDATE READY (" + std::to_string(behind) + " COMMITS)! RUN ./update.sh";
-    }
-    return "UP TO DATE! (SAVE PROFILE PROTECTED)";
-#endif
-}
 
 // ============================================================================
 // 24/7 Headless Dedicated Server Mode (--dedicated)
@@ -1030,7 +1047,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
                 startWindowsUpdate(gs);
 #else
-                gs.updateStatusMsg = checkGitUpdatesSafe();
+                startLinuxUpdate(gs);
 #endif
                 return;
             case UIA_CUST_EDIT_NAME:
@@ -1307,9 +1324,7 @@ int main(int argc, char** argv) {
     float lobbyAddrClock = 0.0f;
 
     while (running) {
-#ifdef _WIN32
-        if (pollWindowsUpdate(gs, 0.016f)) { running = false; break; }
-#endif
+        if (pollUpdate(gs, 0.016f)) { running = false; break; }
         uint64_t now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>((now - lastCounter) / perfFreq);
         lastCounter = now;
