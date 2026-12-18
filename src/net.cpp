@@ -1454,8 +1454,12 @@ struct NetManager::Impl {
         }
 
         // Sync match screen cleanly without overriding local Pause during active play
-        GameScreen srvScreen = static_cast<GameScreen>(std::clamp<int>(hdr.screen, 0, static_cast<int>(GameScreen::MatchOver)));
-        if (srvScreen == GameScreen::MatchOver) {
+        GameScreen srvScreen = static_cast<GameScreen>(std::clamp<int>(hdr.screen, 0, static_cast<int>(GameScreen::Lobby)));
+        if (srvScreen == GameScreen::Lobby) {
+            if (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby || gs.screen == GameScreen::Title) {
+                gs.screen = GameScreen::Lobby;
+            }
+        } else if (srvScreen == GameScreen::MatchOver) {
             gs.screen = GameScreen::MatchOver;
         } else if (srvScreen == GameScreen::IntroCinematic || srvScreen == GameScreen::Playing) {
             if (gs.screen != GameScreen::Paused || srvScreen == GameScreen::IntroCinematic) {
@@ -2786,7 +2790,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         }
         if (impl_->connectElapsed >= CONNECT_TIMEOUT_SEC) {
             disconnect(gs);
-            impl_->status = "CONNECTION TIMED OUT";
+            impl_->status = "NO REPLY FROM HOST - HOST FIREWALL BLOCKING UDP 27960? (SEE LOBBY HELP)";
             gs.netStatusMsg = impl_->status;
             return false;
         }
@@ -2913,6 +2917,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
 
             std::string sname = readStrFixed(ack.serverName, sizeof(ack.serverName));
             if (sname.empty()) sname = impl_->serverIpStr;
+            gs.lobbyServerName = sname;
             impl_->status = "CONNECTED TO " + sname;
             gs.netStatusMsg = impl_->status;
             gs.pushFeed("JOINED " + sname + "!", {0.25f, 0.95f, 1.0f});
@@ -2956,6 +2961,11 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
 
 NetRole NetManager::role() const {
     return impl_ ? impl_->netRole : NetRole::Offline;
+}
+
+std::string NetManager::hostAddressText() const {
+    if (!impl_ || impl_->gameSock == INVALID_SOCK) return {};
+    return localAddressSummary(impl_->gameSock, impl_->hostPort);
 }
 
 int NetManager::connectedClientCount() const {

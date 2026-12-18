@@ -38,6 +38,8 @@ public:
     int connectedClientCount() const;
     int estimatedPingMs() const;
     std::string statusText() const;
+    // Host only: this PC's LAN addresses with port, e.g. "192.168.0.33:27960" (refreshed on call)
+    std::string hostAddressText() const;
 
 private:
     struct Impl;

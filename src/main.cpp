@@ -655,6 +655,49 @@ int runHeadlessSmokeTest() {
         hostNet.disconnect(hostGs);
     }
 
+    // Lobby flow: host sits in the Lobby, a client joins from the Servers screen and must land in the Lobby,
+    // then the host starts the match and the client must follow into the intro/match.
+    {
+        GameState hostGs, clientGs;
+        hostGs.map = buildArenaMap(MapId::Foundry);
+        hostGs.selectedMap = MapId::Foundry;
+        hostGs.botCount = 2;
+        initMatch(hostGs);
+        hostGs.screen = GameScreen::Lobby;
+        clientGs.map = buildArenaMap(MapId::Foundry);
+        initMatch(clientGs);
+        clientGs.screen = GameScreen::Servers;
+
+        NetManager hostNet, clientNet;
+        if (!hostNet.initSockets() || !clientNet.initSockets() ||
+            !hostNet.startHost(hostGs, 27972, "LOBBY_SMOKE") ||
+            !clientNet.connectToServer(clientGs, "127.0.0.1", 27972)) {
+            std::fprintf(stderr, "[SMOKE] FAIL: lobby UDP setup failed\n");
+            return 1;
+        }
+        constexpr float dt = 1.0f / 60.0f;
+        bool sawLobby = false, followedStart = false;
+        for (int t = 0; t < 120; ++t) {
+            std::vector<PlayerInput> dummy(hostGs.bots.size());
+            hostNet.hostPreSim(hostGs, dummy, dt);
+            hostNet.hostPostSim(hostGs, dt);
+            PlayerInput cIn{};
+            clientNet.clientUpdate(clientGs, cIn, dt);
+            if (clientGs.screen == GameScreen::Lobby) sawLobby = true;
+            if (sawLobby && t == 60) hostGs.screen = GameScreen::IntroCinematic; // host presses START
+            if (sawLobby && t > 60 && clientGs.screen == GameScreen::IntroCinematic) followedStart = true;
+            SDL_Delay(4);
+        }
+        std::printf("[SMOKE] Lobby Test: clients=%d clientSawLobby=%d clientFollowedStart=%d\n",
+                    hostNet.connectedClientCount(), sawLobby ? 1 : 0, followedStart ? 1 : 0);
+        if (!sawLobby || !followedStart) {
+            std::fprintf(stderr, "[SMOKE] FAIL: lobby flow failed!\n");
+            return 1;
+        }
+        clientNet.disconnect(clientGs);
+        hostNet.disconnect(hostGs);
+    }
+
     std::printf("[SMOKE] ALL 7 MAPS, CTF, SHOTGUN PICKUP, COMBOS & UDP NET PASS!\n");
     return 0;
 }
@@ -818,6 +861,20 @@ int main(int argc, char** argv) {
         SDL_GL_SwapWindow(window);
         renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
         renderer.saveScreenshotPPM(screenshotDir + "/03_options.ppm", windowW, windowH);
+
+        // 3b. Multiplayer lobby (host view)
+        gs.screen = GameScreen::Lobby;
+        gs.netRole = NetRole::Host;
+        gs.lobbyServerName = "MY ARENA";
+        gs.lobbyAddrText = "192.168.0.33:27960 / 10.0.0.5:27960";
+        gs.netStatusMsg = "HOSTING";
+        gs.bots.clear();
+        for (int i = 0; i < 3; ++i) { Fighter b; b.id = 1 + i; b.isBot = (i != 0); b.isRemoteHuman = (i == 0); b.name = i == 0 ? "FRIEND" : "BOT-" + std::to_string(i); gs.bots.push_back(b); }
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/03b_lobby.ppm", windowW, windowH);
+        gs.netRole = NetRole::Offline;
 
         // 4. Twin Bastions CTF Gameplay with 3D Flags, RMB Zoom & Ping/FPS HUD
         gs.selectedMap = MapId::TwinBastions;
@@ -985,8 +1042,9 @@ int main(int argc, char** argv) {
                 if (gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Paused) {
                     gs.screen = GameScreen::Paused;
                 } else {
-                    if (gs.screen == GameScreen::Paused || gs.screen == GameScreen::MatchOver) {
-                        net.disconnect(gs);
+                    if (gs.screen == GameScreen::Paused || gs.screen == GameScreen::MatchOver ||
+                        gs.screen == GameScreen::Servers || gs.screen == GameScreen::IntroCinematic) {
+                        if (net.role() != NetRole::Offline) net.disconnect(gs);
                     }
                     gs.screen = GameScreen::Title;
                     setMouseCaptured(false);
@@ -1059,12 +1117,68 @@ int main(int argc, char** argv) {
                 initMatch(gs);
                 for (auto& br : gs.botBrains) resetBotBrain(br);
                 if (net.startHost(gs, gs.netPort, gs.serverNameInput)) {
-                    gs.screen = GameScreen::IntroCinematic;
-                    gs.pushSound(SoundId::CinematicIntroSting, 0.9f);
+                    stopTextEdit();
+                    gs.lobbyServerName = gs.serverNameInput;
+                    gs.lobbyAddrText = net.hostAddressText();
+                    gs.screen = GameScreen::Lobby;
                     setMouseCaptured(false);
                 } else {
-                    gs.netStatusMsg = "FAILED TO BIND UDP PORT " + std::to_string(gs.netPort);
+                    gs.netStatusMsg = "FAILED TO BIND UDP PORT " + std::to_string(gs.netPort) + " (ALREADY HOSTING?)";
                 }
+                return;
+            case UIA_LOBBY_START:
+                if (net.role() == NetRole::Host) startNewMatch(true);
+                return;
+            case UIA_LOBBY_MAP_NEXT:
+            case UIA_LOBBY_MAP_PREV: {
+                if (net.role() != NetRole::Host) return;
+                int n = static_cast<int>(MapId::COUNT);
+                int d = (action == UIA_LOBBY_MAP_NEXT) ? 1 : n - 1;
+                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + d) % n);
+                bool ctfMap = (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF);
+                if (ctfMap) { gs.battleMode = BattleMode::CaptureTheFlag; if (gs.botCount < 3) gs.botCount = 3; }
+                else if (gs.battleMode == BattleMode::CaptureTheFlag) gs.battleMode = BattleMode::FreeForAll;
+                loadSelectedMap();
+                return;
+            }
+            case UIA_LOBBY_BOTS_DEC:
+            case UIA_LOBBY_BOTS_INC:
+                if (net.role() != NetRole::Host) return;
+                gs.botCount = std::clamp(gs.botCount + (action == UIA_LOBBY_BOTS_INC ? 1 : -1), 0, 5);
+                loadSelectedMap();
+                return;
+            case UIA_LOBBY_MODE:
+                if (net.role() != NetRole::Host) return;
+                gs.battleMode = static_cast<BattleMode>((static_cast<int>(gs.battleMode) + 1) % 3);
+                if (gs.battleMode == BattleMode::CaptureTheFlag) {
+                    if (gs.botCount < 3) gs.botCount = 3;
+                    if (gs.selectedMap != MapId::TwinBastions && gs.selectedMap != MapId::ReactorRiftCTF) gs.selectedMap = MapId::TwinBastions;
+                } else if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
+                    gs.selectedMap = MapId::Foundry;
+                }
+                loadSelectedMap();
+                return;
+            case UIA_LOBBY_DIFF:
+                if (net.role() != NetRole::Host) return;
+                gs.difficulty = static_cast<BotDifficulty>((static_cast<int>(gs.difficulty) + 1) % 3);
+                return;
+            case UIA_LOBBY_LIMIT:
+                if (net.role() != NetRole::Host) return;
+                if (gs.fragLimit < 10) { gs.fragLimit = 10; gs.ctfCaptureLimit = 5; }
+                else if (gs.fragLimit < 15) { gs.fragLimit = 15; gs.ctfCaptureLimit = 7; }
+                else if (gs.fragLimit < 25) { gs.fragLimit = 25; gs.ctfCaptureLimit = 10; }
+                else { gs.fragLimit = 5; gs.ctfCaptureLimit = 3; }
+                return;
+            case UIA_LOBBY_MUTATOR:
+                if (net.role() != NetRole::Host) return;
+                gs.mutatorMode = static_cast<MutatorMode>((static_cast<int>(gs.mutatorMode) + 1) % static_cast<int>(MutatorMode::COUNT));
+                return;
+            case UIA_LOBBY_LEAVE:
+                net.disconnect(gs);
+                gs.discoveredServers.clear();
+                loadSavedServers(gs);
+                gs.screen = GameScreen::Servers;
+                gs.netStatusMsg = "LEFT THE LOBBY";
                 return;
             case UIA_SRV_EDIT_NAME:
                 startTextEdit(&gs.serverNameInput, 22);
@@ -1080,7 +1194,8 @@ int main(int argc, char** argv) {
             case UIA_SRV_COPY_INVITE: {
                 std::string link = !gs.playitInviteAddr.empty()
                     ? ("riftfrag://" + gs.playitInviteAddr)
-                    : ("riftfrag://127.0.0.1:" + std::to_string(gs.netPort));
+                    : ("riftfrag://" + (gs.lobbyAddrText.empty() ? "127.0.0.1:" + std::to_string(gs.netPort)
+                                         : gs.lobbyAddrText.substr(0, gs.lobbyAddrText.find(' '))));
                 SDL_SetClipboardText(link.c_str());
                 gs.netStatusMsg = "COPIED INVITE TO CLIPBOARD: " + link;
                 return;
@@ -1189,6 +1304,7 @@ int main(int argc, char** argv) {
     double perfFreq = static_cast<double>(SDL_GetPerformanceFrequency());
     float fpsSmooth = 120.0f;
     bool wasMatchOver = false;
+    float lobbyAddrClock = 0.0f;
 
     while (running) {
 #ifdef _WIN32
@@ -1337,6 +1453,13 @@ int main(int argc, char** argv) {
                     } else if (key == SDLK_RETURN && !gs.discoveredServers.empty()) {
                         triggerAction(UIA_SRV_ROW_BASE + gs.selectedServerIdx);
                     }
+                } else if (gs.screen == GameScreen::Lobby) {
+                    if (key == SDLK_ESCAPE) triggerAction(UIA_LOBBY_LEAVE);
+                    else if (key == SDLK_RETURN) triggerAction(UIA_LOBBY_START);
+                    else if (key == SDLK_c) triggerAction(UIA_SRV_COPY_INVITE);
+                    else if (key == SDLK_p) triggerAction(UIA_SRV_PLAYIT_TOGGLE);
+                    else if (key == SDLK_LEFT) triggerAction(UIA_LOBBY_MAP_PREV);
+                    else if (key == SDLK_RIGHT) triggerAction(UIA_LOBBY_MAP_NEXT);
                 } else if (gs.screen == GameScreen::IntroCinematic) {
                     if (key == SDLK_SPACE || key == SDLK_RETURN) triggerAction(UIA_SKIP_INTRO);
                     else if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
@@ -1395,6 +1518,26 @@ int main(int argc, char** argv) {
         } else if (gs.screen == GameScreen::Title || gs.screen == GameScreen::Customize ||
                    gs.screen == GameScreen::Profile || gs.screen == GameScreen::Options) {
             gs.titleOrbitAngle += dt * 0.24f;
+        } else if (gs.screen == GameScreen::Lobby) {
+            gs.titleOrbitAngle += dt * 0.22f;
+            if (net.role() == NetRole::Host) {
+                std::vector<PlayerInput> dummy(gs.bots.size());
+                net.hostPreSim(gs, dummy, dt);
+                net.hostPostSim(gs, dt);
+                lobbyAddrClock -= dt;
+                if (lobbyAddrClock <= 0.0f) { gs.lobbyAddrText = net.hostAddressText(); lobbyAddrClock = 3.0f; }
+                gs.lobbyServerName = gs.serverNameInput;
+                gs.netStatusMsg = net.statusText();
+            } else if (net.role() == NetRole::Client) {
+                PlayerInput emptyIn{};
+                if (net.clientUpdate(gs, emptyIn, dt)) {
+                    gs.map = buildArenaMap(gs.selectedMap);
+                    renderer.uploadMap(gs.map);
+                }
+                gs.netStatusMsg = net.statusText();
+            } else {
+                gs.screen = GameScreen::Servers;
+            }
         } else if (gs.screen == GameScreen::IntroCinematic) {
             if (net.role() == NetRole::Client) {
                 PlayerInput emptyIn{};

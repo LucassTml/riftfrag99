@@ -536,7 +536,8 @@ enum class GameScreen : int {
     IntroCinematic = 5,
     Playing = 6,
     Paused = 7,
-    MatchOver = 8
+    MatchOver = 8,
+    Lobby = 9      // Multiplayer pre-match lobby (host configures, clients wait)
 };
 
 enum class NetRole : int {
@@ -820,7 +821,18 @@ enum UIAction : int {
     UIA_SRV_EDIT_IP,
     UIA_SRV_JOIN_IP,
     UIA_SRV_PASTE_JOIN,
-    UIA_SRV_ROW_BASE = 420, // +0..7
+    UIA_SRV_ROW_BASE = 420, // +0..15
+
+    UIA_LOBBY_START = 440,
+    UIA_LOBBY_MAP_PREV,
+    UIA_LOBBY_MAP_NEXT,
+    UIA_LOBBY_BOTS_DEC,
+    UIA_LOBBY_BOTS_INC,
+    UIA_LOBBY_MODE,
+    UIA_LOBBY_DIFF,
+    UIA_LOBBY_LIMIT,
+    UIA_LOBBY_MUTATOR,
+    UIA_LOBBY_LEAVE,
     // Pause & MatchOver
     UIA_RESUME = 500,
     UIA_RESTART_MATCH,
@@ -1137,6 +1149,8 @@ struct GameState {
 
     // Multiplayer / Playit.gg / Git Updater UI state
     std::string serverNameInput = "RIFTFRAG ARENA";
+    std::string lobbyServerName;   // name shown in the lobby (host: own name, client: from host)
+    std::string lobbyAddrText;     // host only: LAN addresses friends can type to join
     std::string connectIpInput = "127.0.0.1:27960";
     uint16_t netPort = 27960;
     int selectedServerIdx = 0;

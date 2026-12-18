@@ -5286,6 +5286,209 @@ struct Renderer::Impl {
     }
 
     // ------------------------------------------------------------------------
+    // Multiplayer Lobby: host picks map / mode / bots and waits for players; clients see it live
+    // ------------------------------------------------------------------------
+
+    void renderLobbyOverlay(const GameState& gs, int W, int H, float t) {
+        const float s = clampf(std::min(static_cast<float>(H) / 720.0f, static_cast<float>(W) / 1000.0f), 0.55f, 1.85f);
+        const float wf = static_cast<float>(W);
+        const float hf = static_cast<float>(H);
+        const float cx = wf * 0.5f;
+        const bool isHost = (gs.netRole == NetRole::Host);
+
+        drawRect(0.0f, 0.0f, wf, hf, 0.02f, 0.02f, 0.06f, 0.84f);
+
+        std::string title = isHost ? "HOST LOBBY" : "GAME LOBBY";
+        drawTextCentered(cx, 12.0f * s, 2.8f * s, title, 0.30f, 0.94f, 1.0f);
+        std::string sname = gs.lobbyServerName.empty() ? gs.serverNameInput : gs.lobbyServerName;
+        drawTextCentered(cx, 44.0f * s, 1.35f * s, sname, 1.0f, 0.88f, 0.30f);
+        drawRect(cx - 320.0f * s, 66.0f * s, 640.0f * s, 2.0f * s, 0.24f, 0.86f, 1.0f, 0.85f);
+
+        const float panelW = std::min(wf - 40.0f * s, 960.0f * s);
+        const float px = cx - panelW * 0.5f;
+        const float topY = 78.0f * s;
+        const float gap = 12.0f * s;
+        const float leftW = panelW * 0.56f;
+        const float rightW = panelW - leftW - gap;
+        const float rx0 = px + leftW + gap;
+
+        // ---- LEFT: MATCH SETTINGS ----
+        float setH = 270.0f * s;
+        drawRect(px, topY, leftW, setH, 0.04f, 0.05f, 0.10f, 0.93f);
+        drawRectOutline(px, topY, leftW, setH, 2.0f * s, 1.0f, 0.84f, 0.24f, 0.86f);
+        drawText(px + 14.0f * s, topY + 10.0f * s, 1.30f * s,
+                 isHost ? "MATCH SETTINGS" : "MATCH SETTINGS (HOST CHOOSES)", 1.0f, 0.86f, 0.24f);
+
+        const float lblX = px + 16.0f * s;
+        const float ctlX = px + 132.0f * s;
+        const float ctlW = leftW - 148.0f * s;
+        const float rowH = 30.0f * s;
+        float y = topY + 40.0f * s;
+        const Vec3 bg{0.07f, 0.10f, 0.17f}, bd{0.35f, 0.80f, 0.98f}, tx{0.96f, 0.99f, 1.0f};
+
+        auto valueBox = [&](float yy, const std::string& txt, int action, Vec3 b, Vec3 c) {
+            if (isHost && action != 0) {
+                drawButton(ctlX, yy, ctlW, rowH, action, txt, 1.12f * s, b * 0.30f, c, tx, false);
+            } else {
+                drawRect(ctlX, yy, ctlW, rowH, b.x * 0.2f, b.y * 0.2f, b.z * 0.2f, 0.9f);
+                drawRectOutline(ctlX, yy, ctlW, rowH, 1.2f * s, c.x, c.y, c.z, 0.55f);
+                drawTextCentered(ctlX + ctlW * 0.5f, yy + 9.0f * s, 1.10f * s, txt, tx.x, tx.y, tx.z);
+            }
+        };
+
+        // MAP  [<] name [>]
+        drawText(lblX, y + 9.0f * s, 1.12f * s, "MAP", 0.74f, 0.84f, 0.96f);
+        if (isHost) {
+            float arrowW = 34.0f * s;
+            drawButton(ctlX, y, arrowW, rowH, UIA_LOBBY_MAP_PREV, "<", 1.3f * s, bg, bd, tx, false);
+            drawButton(ctlX + ctlW - arrowW, y, arrowW, rowH, UIA_LOBBY_MAP_NEXT, ">", 1.3f * s, bg, bd, tx, false);
+            drawRect(ctlX + arrowW + 4.0f * s, y, ctlW - 2.0f * arrowW - 8.0f * s, rowH, 0.05f, 0.07f, 0.12f, 0.9f);
+            drawTextCentered(ctlX + ctlW * 0.5f, y + 9.0f * s, 1.12f * s, mapDisplayName(gs.selectedMap), 1.0f, 0.92f, 0.45f);
+        } else {
+            valueBox(y, mapDisplayName(gs.selectedMap), 0, bg, bd);
+        }
+        y += rowH + 8.0f * s;
+
+        drawText(lblX, y + 9.0f * s, 1.12f * s, "MODE", 0.74f, 0.84f, 0.96f);
+        valueBox(y, std::string(battleModeName(gs.battleMode)) + "", UIA_LOBBY_MODE, bg, bd);
+        y += rowH + 8.0f * s;
+
+        drawText(lblX, y + 9.0f * s, 1.12f * s, "BOTS", 0.74f, 0.84f, 0.96f);
+        if (isHost) {
+            float arrowW = 34.0f * s;
+            drawButton(ctlX, y, arrowW, rowH, UIA_LOBBY_BOTS_DEC, "-", 1.3f * s, bg, bd, tx, false);
+            drawButton(ctlX + ctlW - arrowW, y, arrowW, rowH, UIA_LOBBY_BOTS_INC, "+", 1.3f * s, bg, bd, tx, false);
+            drawRect(ctlX + arrowW + 4.0f * s, y, ctlW - 2.0f * arrowW - 8.0f * s, rowH, 0.05f, 0.07f, 0.12f, 0.9f);
+            std::string bt = gs.botCount == 0 ? "NO BOTS" : (std::to_string(gs.botCount) + (gs.botCount == 1 ? " BOT" : " BOTS"));
+            drawTextCentered(ctlX + ctlW * 0.5f, y + 9.0f * s, 1.12f * s, bt, 0.62f, 1.0f, 0.78f);
+        } else {
+            int nb = 0;
+            for (const auto& b : gs.bots) if (b.isBot) ++nb;
+            valueBox(y, nb == 0 ? "NO BOTS" : (std::to_string(nb) + (nb == 1 ? " BOT" : " BOTS")), 0, bg, bd);
+        }
+        y += rowH + 8.0f * s;
+
+        if (isHost) {
+            static const char* diffN[3] = {"RECRUIT (EASY)", "DUELIST (MED)", "NIGHTMARE (HARD)"};
+            drawText(lblX, y + 9.0f * s, 1.12f * s, "SKILL", 0.74f, 0.84f, 0.96f);
+            valueBox(y, std::string(diffN[std::clamp(static_cast<int>(gs.difficulty), 0, 2)]) + "", UIA_LOBBY_DIFF, bg, bd);
+            y += rowH + 8.0f * s;
+        }
+
+        drawText(lblX, y + 9.0f * s, 1.12f * s, "SCORE", 0.74f, 0.84f, 0.96f);
+        {
+            std::string lim = (gs.battleMode == BattleMode::CaptureTheFlag)
+                            ? ("FIRST TO " + std::to_string(gs.ctfCaptureLimit) + " CAPTURES")
+                            : ("FIRST TO " + std::to_string(gs.fragLimit) + " FRAGS");
+            valueBox(y, lim + "", UIA_LOBBY_LIMIT, bg, bd);
+        }
+        y += rowH + 8.0f * s;
+
+        drawText(lblX, y + 9.0f * s, 1.12f * s, "MUTATOR", 0.74f, 0.84f, 0.96f);
+        valueBox(y, std::string(mutatorModeName(gs.mutatorMode)) + "", UIA_LOBBY_MUTATOR,
+                 {0.8f, 0.4f, 1.0f}, {0.82f, 0.45f, 1.0f});
+
+        // ---- RIGHT: PLAYER LIST ----
+        {
+            float h = setH;
+            drawRect(rx0, topY, rightW, h, 0.04f, 0.05f, 0.10f, 0.93f);
+            drawRectOutline(rx0, topY, rightW, h, 2.0f * s, 0.32f, 1.0f, 0.68f, 0.80f);
+
+            struct Row { std::string name; std::string tag; Vec3 col; };
+            std::vector<Row> rows;
+            auto teamCol = [&](int team, Vec3 fallback) {
+                if (gs.battleMode == BattleMode::FreeForAll) return fallback;
+                return team == 1 ? Vec3{1.0f, 0.45f, 0.40f} : team == 2 ? Vec3{0.45f, 0.65f, 1.0f} : fallback;
+            };
+            std::string myName = gs.player.name.empty() ? "PLAYER" : gs.player.name;
+            rows.push_back({myName, isHost ? "HOST (YOU)" : "YOU", teamCol(gs.player.team, {0.45f, 1.0f, 0.70f})});
+            int humans = 1;
+            for (const auto& b : gs.bots) {
+                if (b.id == gs.player.id) continue;
+                if (b.isBot) continue;
+                ++humans;
+                std::string tag = (b.id == 0 && !isHost) ? "HOST" : "PLAYER";
+                rows.push_back({b.name, tag, teamCol(b.team, {0.45f, 0.90f, 1.0f})});
+            }
+            int bots = 0;
+            for (const auto& b : gs.bots) {
+                if (!b.isBot) continue;
+                ++bots;
+                rows.push_back({b.name, "BOT", teamCol(b.team, {0.62f, 0.66f, 0.74f})});
+            }
+            char hdr[64];
+            std::snprintf(hdr, sizeof(hdr), "PLAYERS: %d + %d BOTS", humans, bots);
+            drawText(rx0 + 14.0f * s, topY + 10.0f * s, 1.20f * s, hdr, 0.35f, 1.0f, 0.68f);
+
+            float ry = topY + 38.0f * s;
+            int maxRows = std::max(1, static_cast<int>((h - 48.0f * s) / (26.0f * s)));
+            for (int i = 0; i < static_cast<int>(rows.size()) && i < maxRows; ++i) {
+                drawRect(rx0 + 10.0f * s, ry, rightW - 20.0f * s, 23.0f * s, 0.07f, 0.09f, 0.15f, 0.92f);
+                drawRect(rx0 + 10.0f * s, ry, 4.0f * s, 23.0f * s, rows[i].col.x, rows[i].col.y, rows[i].col.z, 0.95f);
+                drawText(rx0 + 22.0f * s, ry + 7.0f * s, 1.05f * s, rows[i].name.substr(0, 16), rows[i].col.x, rows[i].col.y, rows[i].col.z);
+                drawTextRight(rx0 + rightW - 18.0f * s, ry + 7.0f * s, 0.98f * s, rows[i].tag, 0.72f, 0.82f, 0.92f);
+                ry += 26.0f * s;
+            }
+            if (isHost && humans == 1) {
+                float pulse = 0.55f + 0.45f * std::sin(t * 3.5f);
+                drawTextCentered(rx0 + rightW * 0.5f, topY + h - 22.0f * s, 1.0f * s,
+                                 "WAITING FOR PLAYERS TO JOIN...", 0.55f, 0.88f, 0.98f, pulse);
+            }
+        }
+
+        // ---- JOIN INFO (host) / CONNECTION INFO (client) ----
+        float infoY = topY + setH + gap;
+        float infoH = 128.0f * s;
+        drawRect(px, infoY, panelW, infoH, 0.04f, 0.05f, 0.10f, 0.93f);
+        drawRectOutline(px, infoY, panelW, infoH, 1.8f * s, 0.28f, 0.92f, 1.0f, 0.85f);
+        if (isHost) {
+            drawText(px + 14.0f * s, infoY + 9.0f * s, 1.25f * s, "JOIN ADDRESS (SERVERS > JOIN IP)", 0.30f, 0.95f, 1.0f);
+            std::string addr = gs.lobbyAddrText.empty() ? "(no network found - connect to Wi-Fi/LAN)" : gs.lobbyAddrText;
+            drawText(px + 14.0f * s, infoY + 32.0f * s, 1.55f * s, addr, 1.0f, 0.92f, 0.35f);
+            drawText(px + 14.0f * s, infoY + 62.0f * s, 0.88f * s,
+                     "SAME WI-FI: THE GAME APPEARS IN FRIENDS' SERVER LIST.", 0.72f, 0.84f, 0.95f);
+            drawText(px + 14.0f * s, infoY + 78.0f * s, 0.88f * s,
+                     "BLOCKED? WIN: allow_firewall_windows.bat  LINUX: ./open_firewall_linux.sh", 1.0f, 0.78f, 0.45f);
+            bool pActive = gs.playitRunning;
+            std::string pl = !gs.playitInviteAddr.empty() ? ("INTERNET INVITE: " + gs.playitInviteAddr)
+                           : (pActive ? "PLAYIT: STARTING..." : "INTERNET: RADMIN/HAMACHI/TAILSCALE IP OR PLAYIT");
+            drawText(px + 14.0f * s, infoY + 96.0f * s, 0.88f * s, pl, 0.45f, 1.0f, 0.72f);
+            float bw = 170.0f * s;
+            drawButton(px + panelW - bw - 12.0f * s, infoY + 8.0f * s, bw, 28.0f * s, UIA_SRV_COPY_INVITE, "[C] COPY INVITE", 0.95f * s,
+                       {0.10f, 0.18f, 0.24f}, {0.32f, 0.96f, 1.0f}, {0.72f, 1.0f, 1.0f}, false);
+            drawButton(px + panelW - bw - 12.0f * s, infoY + 42.0f * s, bw, 28.0f * s, UIA_SRV_PLAYIT_TOGGLE,
+                       pActive ? "[P] PLAYIT: STOP" : "[P] PLAYIT TUNNEL", 0.95f * s,
+                       pActive ? Vec3{0.06f, 0.28f, 0.16f} : Vec3{0.08f, 0.14f, 0.22f},
+                       pActive ? Vec3{0.24f, 1.0f, 0.58f} : Vec3{0.28f, 0.88f, 1.0f}, {0.9f, 1.0f, 1.0f}, pActive);
+        } else {
+            drawText(px + 14.0f * s, infoY + 9.0f * s, 1.25f * s, "CONNECTED", 0.30f, 0.95f, 0.60f);
+            drawText(px + 14.0f * s, infoY + 40.0f * s, 1.3f * s, "THE HOST CONTROLS THE MAP, MODE AND BOTS.", 0.85f, 0.92f, 1.0f);
+            char pg[64];
+            std::snprintf(pg, sizeof(pg), "PING: %d MS", gs.currentPingMs);
+            drawText(px + 14.0f * s, infoY + 70.0f * s, 1.15f * s, pg, 0.55f, 1.0f, 0.75f);
+        }
+
+        // ---- FOOTER ----
+        float btnH = 44.0f * s;
+        float btnY = hf - btnH - 12.0f * s;
+        float leaveW = 230.0f * s;
+        drawButton(px, btnY, leaveW, btnH, UIA_LOBBY_LEAVE, "[ESC] LEAVE LOBBY", 1.2f * s,
+                   {0.20f, 0.08f, 0.10f}, {1.0f, 0.38f, 0.38f}, {1.0f, 0.88f, 0.88f}, false);
+        if (isHost) {
+            float stW = panelW - leaveW - 14.0f * s;
+            drawButton(px + leaveW + 14.0f * s, btnY, stW, btnH, UIA_LOBBY_START, "[ENTER] START MATCH", 1.6f * s,
+                       {0.05f, 0.30f, 0.14f}, {0.32f, 1.0f, 0.55f}, {0.85f, 1.0f, 0.90f}, true);
+        } else {
+            float pulse = 0.6f + 0.4f * std::sin(t * 3.0f);
+            drawTextCentered(px + leaveW + (panelW - leaveW) * 0.5f, btnY + 14.0f * s, 1.5f * s,
+                             "WAITING FOR HOST TO START THE MATCH...", 0.55f, 0.90f, 1.0f, pulse);
+        }
+        if (!gs.netStatusMsg.empty()) {
+            drawTextCentered(cx, btnY - 16.0f * s, 0.95f * s, "STATUS: " + gs.netStatusMsg, 0.62f, 0.86f, 0.96f);
+        }
+    }
+
+    // ------------------------------------------------------------------------
     // Title Screen, Pause Menu & Match Over Overlay (V4 Clickable PS2 Edition!)
     // ------------------------------------------------------------------------
 
@@ -5697,6 +5900,7 @@ struct Renderer::Impl {
                                   gs.screen == GameScreen::Customize ||
                                   gs.screen == GameScreen::Profile ||
                                   gs.screen == GameScreen::Servers ||
+                                  gs.screen == GameScreen::Lobby ||
                                   (gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Title));
         float t = isMenuOrbit
                 ? (gs.titleOrbitAngle * 1.6f + animClock * 0.25f)
@@ -5946,6 +6150,9 @@ struct Renderer::Impl {
                 break;
             case GameScreen::Servers:
                 renderServersOverlay(gs, windowW, windowH, t);
+                break;
+            case GameScreen::Lobby:
+                renderLobbyOverlay(gs, windowW, windowH, t);
                 break;
             case GameScreen::IntroCinematic:
                 renderIntroCinematicOverlay(gs, windowW, windowH, t);

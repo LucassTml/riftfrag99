@@ -25,6 +25,10 @@ A blazing-fast native C++20 / SDL2 / OpenGL 3.3 Core **PS2-era Online Arena FPS*
 | Internet, no install other than playit | **playit.gg** tunnel (`setup_playit.bat` / `./setup_playit.sh`, then SERVERS -> 1-CLICK PLAYIT.GG) | Create a UDP tunnel to `127.0.0.1:27960` |
 | Internet, you control the router | Forward **UDP 27960** to the host PC; friend joins `your.public.ip:27960` | Router setting |
 
+**Linux firewall:** if friends can't join or can't see your game, run `./open_firewall_linux.sh` once (opens UDP 27960-27961 in firewalld/ufw).
+
+**Flow:** SERVERS -> HOST NOW opens the **Host Lobby** (pick map, mode, bots, see the join IP and who joined) -> START MATCH. Friends click your game in SERVERS (or type the IP) and wait in the lobby.
+
 Ports: game `UDP 27960`, LAN discovery `UDP 27961`. Host and clients must run the same version.
 
 ## Easy Internet Play with Friends Far Away (`playit.gg`)

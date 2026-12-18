@@ -22,7 +22,7 @@ jobs:
       - name: Package Linux zip
         run: |
           mkdir -p dist/riftfrag-linux
-          cp -r riftfrag play.sh host_24_7_server.sh riftfrag-server.service setup_playit.sh setup_git_repo.sh update.sh README.md assets dist/riftfrag-linux/
+          cp -r riftfrag play.sh host_24_7_server.sh open_firewall_linux.sh riftfrag-server.service setup_playit.sh setup_git_repo.sh update.sh README.md assets dist/riftfrag-linux/
           cd dist && zip -r ../riftfrag-v4-linux-x86_64.zip riftfrag-linux
       - uses: actions/upload-artifact@v4
         with:
