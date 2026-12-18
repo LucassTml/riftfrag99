@@ -1,9 +1,12 @@
-name: Build Linux & Windows Release Zips
+name: Build & Publish Linux + Windows Release
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-linux:
@@ -14,10 +17,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libgl1-mesa-dev zip
       - name: Build Linux binary
         run: make -j$(nproc)
-      - name: Package Linux zip (with spoken voices + 24/7 server scripts)
+      - name: Run headless smoke test
+        run: ./riftfrag --smoke-test
+      - name: Package Linux zip
         run: |
           mkdir -p dist/riftfrag-linux
-          cp -r riftfrag play.sh host_24_7_server.sh riftfrag-server.service setup_playit.sh update.sh README.md assets dist/riftfrag-linux/
+          cp -r riftfrag play.sh host_24_7_server.sh riftfrag-server.service setup_playit.sh setup_git_repo.sh update.sh README.md assets dist/riftfrag-linux/
           cd dist && zip -r ../riftfrag-v4-linux-x86_64.zip riftfrag-linux
       - uses: actions/upload-artifact@v4
         with:
@@ -42,6 +47,8 @@ jobs:
             src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp \
             src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp \
             -o riftfrag.exe $(pkg-config --cflags --libs sdl2) -lopengl32 -lws2_32 -static-libgcc -static-libstdc++
+      - name: Run Windows headless smoke test
+        run: ./riftfrag.exe --smoke-test
       - name: Package Windows zip (with SDL2.dll + spoken voices)
         run: |
           mkdir -p dist/riftfrag-windows
@@ -51,3 +58,30 @@ jobs:
         with:
           name: riftfrag-v4-windows-x64
           path: riftfrag-v4-windows-x64.zip
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: riftfrag-v4-linux-x86_64
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: riftfrag-v4-windows-x64
+          path: release-assets
+      - name: Create or update GitHub Release with Linux & Windows zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.zip --clobber
+          else
+            gh release create "$TAG" release-assets/*.zip \
+              --title "RIFTFRAG '99 $TAG (Linux + Windows)" \
+              --notes "Native PS2-era Online Arena & CTF FPS. Includes ready-to-run Linux x86_64 zip and Windows x64 (.exe + SDL2.dll) zip with all 7 maps, 10 weapons, spoken English announcer/bot voices, 1-click Playit.gg multiplayer, and 24/7 dedicated server mode."
+          fi

@@ -12,8 +12,8 @@
 
 #include <SDL2/SDL.h>
 #define GL_GLEXT_PROTOTYPES 0
-#include <GL/gl.h>
-#include <GL/glext.h>
+#include <SDL2/SDL_opengl.h>
+#include <SDL2/SDL_opengl_glext.h>
 
 // Minimal self-contained cross-platform (Linux Wayland/X11 + Windows WGL)
 // OpenGL 3.3 Core function loader via SDL_GL_GetProcAddress.
