@@ -1,0 +1,14 @@
+[Unit]
+Description=RIFTFRAG '99 24/7 Dedicated Arena & CTF Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/churros/Downloads/agy stuff/riftfrag
+ExecStart=/home/churros/Downloads/agy stuff/riftfrag/riftfrag --dedicated --port 27960 --bots 3 --fraglimit 15 --name "RIFTFRAG 24/7 PUBLIC" --playit
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

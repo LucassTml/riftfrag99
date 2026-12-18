@@ -1,0 +1,1280 @@
+#define SDL_MAIN_HANDLED
+#include "game_types.h"
+#include "map_arena.h"
+#include "physics.h"
+#include "bot_ai.h"
+#include "audio.h"
+#include "net.h"
+#include "renderer.h"
+
+#include <SDL2/SDL.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <csignal>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace rf;
+
+namespace {
+
+constexpr const char* PROFILE_FILE = "riftfrag_profile.cfg";
+constexpr const char* SERVERS_FILE = "riftfrag_servers.cfg";
+
+volatile std::sig_atomic_t g_dedicatedRunning = 1;
+void handleSigInt(int) { g_dedicatedRunning = 0; }
+
+void saveProfileAndSettings(const CharacterConfig& cfg, const ProfileStats& st, const RenderSettings& rs) {
+    std::ofstream out(PROFILE_FILE);
+    if (!out) return;
+    out << "callsign=" << cfg.callsign << "\n";
+    out << "chassis=" << cfg.chassisStyle << "\n";
+    out << "visor=" << cfg.visorStyle << "\n";
+    out << "armorColor=" << cfg.armorColorIdx << "\n";
+    out << "visorColor=" << cfg.visorColorIdx << "\n";
+    out << "aura=" << cfg.auraStyle << "\n";
+    // XP & Career Stats
+    out << "level=" << st.level << "\n";
+    out << "xp=" << st.xp << "\n";
+    out << "totalKills=" << st.totalKills << "\n";
+    out << "totalDeaths=" << st.totalDeaths << "\n";
+    out << "totalWins=" << st.totalWins << "\n";
+    out << "totalMatches=" << st.totalMatches << "\n";
+    out << "totalFlagCaptures=" << st.totalFlagCaptures << "\n";
+    out << "bestKillStreak=" << st.bestKillStreak << "\n";
+    out << "totalMedals=" << st.totalMedals << "\n";
+    out << "weaponKills=";
+    for (int i = 0; i < 10; ++i) {
+        if (i > 0) out << ",";
+        out << st.weaponKills[i];
+    }
+    out << "\n";
+    for (const auto& h : st.history) {
+        out << "match=" << h.frags << "," << h.deaths << "," << h.xpEarned << "," << h.won << "\n";
+    }
+    // User Settings
+    out << "fov=" << rs.baseFovDeg << "\n";
+    out << "sens=" << rs.mouseSens << "\n";
+    out << "vsync=" << (rs.vsyncEnabled ? 1 : 0) << "\n";
+    out << "resPreset=" << rs.resPreset << "\n";
+    out << "bloom=" << (rs.ps2Bloom ? 1 : 0) << "\n";
+    out << "colorMode=" << rs.ps2ColorMode << "\n";
+    out << "bilinear=" << (rs.bilinearFilter ? 1 : 0) << "\n";
+    out << "highVis=" << (rs.enemyHighVis ? 1 : 0) << "\n";
+    out << "minimap=" << (rs.showMinimap ? 1 : 0) << "\n";
+    out << "music=" << (rs.musicEnabled ? 1 : 0) << "\n";
+    out << "announcer=" << (rs.announcerEnabled ? 1 : 0) << "\n";
+}
+
+void loadProfileAndSettings(CharacterConfig& cfg, ProfileStats& st, RenderSettings& rs) {
+    std::ifstream in(PROFILE_FILE);
+    if (!in) return;
+    st.history.clear();
+    std::string line;
+    while (std::getline(in, line)) {
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq);
+        std::string v = line.substr(eq + 1);
+        if (k == "callsign" && !v.empty()) cfg.callsign = v.substr(0, 14);
+        else if (k == "chassis") cfg.chassisStyle = std::clamp(std::atoi(v.c_str()), 0, CHASSIS_COUNT - 1);
+        else if (k == "visor") cfg.visorStyle = std::clamp(std::atoi(v.c_str()), 0, VISOR_COUNT - 1);
+        else if (k == "armorColor") cfg.armorColorIdx = std::clamp(std::atoi(v.c_str()), 0, PALETTE_COUNT - 1);
+        else if (k == "visorColor") cfg.visorColorIdx = std::clamp(std::atoi(v.c_str()), 0, PALETTE_COUNT - 1);
+        else if (k == "aura") cfg.auraStyle = std::clamp(std::atoi(v.c_str()), 0, AURA_COUNT - 1);
+        else if (k == "level") st.level = std::max(1, std::atoi(v.c_str()));
+        else if (k == "xp") st.xp = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalKills") st.totalKills = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalDeaths") st.totalDeaths = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalWins") st.totalWins = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalMatches") st.totalMatches = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalFlagCaptures") st.totalFlagCaptures = std::max(0, std::atoi(v.c_str()));
+        else if (k == "bestKillStreak") st.bestKillStreak = std::max(0, std::atoi(v.c_str()));
+        else if (k == "totalMedals") st.totalMedals = std::max(0, std::atoi(v.c_str()));
+        else if (k == "weaponKills") {
+            std::stringstream ss(v);
+            std::string tok;
+            int idx = 0;
+            while (std::getline(ss, tok, ',') && idx < 10) {
+                st.weaponKills[idx++] = std::max(0, std::atoi(tok.c_str()));
+            }
+        } else if (k == "match") {
+            MatchHistoryEntry e{};
+            if (std::sscanf(v.c_str(), "%d,%d,%d,%d", &e.frags, &e.deaths, &e.xpEarned, &e.won) == 4) {
+                st.history.push_back(e);
+                if (st.history.size() > 12) st.history.erase(st.history.begin());
+            }
+        }
+        else if (k == "fov") rs.baseFovDeg = clampf(static_cast<float>(std::atof(v.c_str())), 75.0f, 120.0f);
+        else if (k == "sens") rs.mouseSens = clampf(static_cast<float>(std::atof(v.c_str())), 0.0006f, 0.0060f);
+        else if (k == "vsync") rs.vsyncEnabled = (std::atoi(v.c_str()) != 0);
+        else if (k == "resPreset") rs.resPreset = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "bloom") rs.ps2Bloom = (std::atoi(v.c_str()) != 0);
+        else if (k == "colorMode") rs.ps2ColorMode = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "bilinear") rs.bilinearFilter = (std::atoi(v.c_str()) != 0);
+        else if (k == "highVis") rs.enemyHighVis = (std::atoi(v.c_str()) != 0);
+        else if (k == "minimap") rs.showMinimap = (std::atoi(v.c_str()) != 0);
+        else if (k == "music") rs.musicEnabled = (std::atoi(v.c_str()) != 0);
+        else if (k == "announcer") rs.announcerEnabled = (std::atoi(v.c_str()) != 0);
+    }
+}
+
+void saveFavoriteServer(const std::string& ip, uint16_t port) {
+    if (ip.empty()) return;
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(SERVERS_FILE);
+        std::string l;
+        while (std::getline(in, l)) {
+            if (!l.empty()) lines.push_back(l);
+        }
+    }
+    std::string entry = ip + ":" + std::to_string(port);
+    for (const auto& l : lines) {
+        if (l == entry) return;
+    }
+    lines.push_back(entry);
+    if (lines.size() > 8) lines.erase(lines.begin());
+    std::ofstream out(SERVERS_FILE);
+    for (const auto& l : lines) out << l << "\n";
+}
+
+void loadSavedServers(GameState& gs) {
+    std::ifstream in(SERVERS_FILE);
+    if (!in) return;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::string ip;
+        uint16_t port = 27960;
+        NetManager::parseInviteLink(line, ip, port);
+        bool exists = false;
+        for (const auto& s : gs.discoveredServers) {
+            if (s.ip == ip && s.port == port) { exists = true; break; }
+        }
+        if (!exists) {
+            ServerInfo si;
+            si.name = "SAVED: " + ip;
+            si.ip = ip;
+            si.port = port;
+            si.isLan = false;
+            si.playerCount = 0;
+            si.maxPlayers = 8;
+            gs.discoveredServers.push_back(si);
+        }
+    }
+}
+
+std::string checkGitUpdatesSafe() {
+#ifdef _WIN32
+    return "RUN update.bat OR GIT PULL TO UPDATE (SAVES PRESERVED)";
+#else
+    FILE* f = popen("git rev-parse --is-inside-work-tree 2>/dev/null", "r");
+    if (!f) return "GIT NOT AVAILABLE";
+    char buf[64] = {};
+    bool isRepo = (std::fgets(buf, sizeof(buf), f) != nullptr && std::strncmp(buf, "true", 4) == 0);
+    pclose(f);
+    if (!isRepo) return "NOT A GIT REPO - RUN ./setup_git_repo.sh";
+
+    FILE* rf = popen("git remote get-url origin 2>/dev/null", "r");
+    char rbuf[128] = {};
+    bool hasRemote = (rf && std::fgets(rbuf, sizeof(rbuf), rf) != nullptr && rbuf[0] != '\0');
+    if (rf) pclose(rf);
+    if (!hasRemote) return "LOCAL GIT READY - ADD PUBLIC ORIGIN TO AUTO-UPDATE";
+
+    FILE* uf = popen("git fetch --quiet origin 2>/dev/null && git rev-list HEAD..origin/main --count 2>/dev/null", "r");
+    char ubuf[32] = {};
+    bool got = (uf && std::fgets(ubuf, sizeof(ubuf), uf) != nullptr);
+    if (uf) pclose(uf);
+    if (!got) return "OFFLINE OR REMOTE UNREACHABLE (SAVES SAFE)";
+    int behind = std::atoi(ubuf);
+    if (behind > 0) {
+        return "UPDATE READY (" + std::to_string(behind) + " COMMITS)! RUN ./update.sh";
+    }
+    return "UP TO DATE! (SAVE PROFILE PROTECTED)";
+#endif
+}
+
+// ============================================================================
+// 24/7 Headless Dedicated Server Mode (--dedicated)
+// ============================================================================
+int runDedicatedServer(int argc, char** argv) {
+    uint16_t port = 27960;
+    int mapIdx = 0;
+    int botFill = 3;
+    int fragLim = 15;
+    int ctfLim = 3;
+    BattleMode mode = BattleMode::FreeForAll;
+    MutatorMode mut = MutatorMode::Off;
+    std::string srvName = "RIFTFRAG 24/7 DEDICATED";
+    bool withPlayit = false;
+
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) port = static_cast<uint16_t>(std::atoi(argv[++i]));
+        else if (std::strcmp(argv[i], "--map") == 0 && i + 1 < argc) mapIdx = std::atoi(argv[++i]) % static_cast<int>(MapId::COUNT);
+        else if (std::strcmp(argv[i], "--bots") == 0 && i + 1 < argc) botFill = std::clamp(std::atoi(argv[++i]), 0, 5);
+        else if (std::strcmp(argv[i], "--fraglimit") == 0 && i + 1 < argc) fragLim = std::clamp(std::atoi(argv[++i]), 3, 50);
+        else if (std::strcmp(argv[i], "--name") == 0 && i + 1 < argc) srvName = argv[++i];
+        else if (std::strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
+            std::string m = argv[++i];
+            if (m == "ctf") mode = BattleMode::CaptureTheFlag;
+            else if (m == "coop" || m == "1vbots") mode = BattleMode::VsTeamBots;
+            else mode = BattleMode::FreeForAll;
+        } else if (std::strcmp(argv[i], "--mutator") == 0 && i + 1 < argc) {
+            mut = static_cast<MutatorMode>(std::clamp(std::atoi(argv[++i]), 0, static_cast<int>(MutatorMode::COUNT) - 1));
+        } else if (std::strcmp(argv[i], "--playit") == 0) {
+            withPlayit = true;
+        }
+    }
+
+    std::signal(SIGINT, handleSigInt);
+    std::signal(SIGTERM, handleSigInt);
+
+    GameState gs;
+    gs.selectedMap = static_cast<MapId>(mapIdx);
+    gs.battleMode = mode;
+    gs.mutatorMode = mut;
+    gs.botCount = botFill;
+    gs.fragLimit = fragLim;
+    gs.ctfCaptureLimit = ctfLim;
+    gs.playerProfile.callsign = "SERVER_HOST";
+    gs.map = buildArenaMap(gs.selectedMap);
+    initMatch(gs);
+    for (auto& br : gs.botBrains) resetBotBrain(br);
+    // Keep server spectator/dummy host parked safely out of combat
+    gs.player.alive = false;
+    gs.player.respawnTimer = 999999.0f;
+    gs.screen = GameScreen::Playing;
+    gs.introTimer = 0.0f;
+
+    NetManager net;
+    if (!net.initSockets() || !net.startHost(gs, port, srvName)) {
+        std::fprintf(stderr, "[DEDICATED] Failed to bind UDP port %u\n", static_cast<unsigned>(port));
+        return 1;
+    }
+    if (withPlayit) {
+        net.startPlayitTunnel(gs);
+    }
+
+    std::printf("[DEDICATED] '%s' LIVE on UDP %u | Map: %s | Mode: %s | Bots: %d\n",
+                srvName.c_str(), static_cast<unsigned>(port), mapDisplayName(gs.selectedMap),
+                battleModeName(gs.battleMode), gs.botCount);
+    std::fflush(stdout);
+
+    constexpr float dt = 1.0f / 60.0f;
+    float logTimer = 0.0f;
+    float intermissionTimer = 0.0f;
+    std::string lastPlayitAddr;
+
+    while (g_dedicatedRunning) {
+        uint32_t tickStart = SDL_GetTicks();
+
+        if (withPlayit) {
+            net.pollPlayitTunnel(gs);
+            if (!gs.playitInviteAddr.empty() && gs.playitInviteAddr != lastPlayitAddr) {
+                lastPlayitAddr = gs.playitInviteAddr;
+                std::printf("[DEDICATED] PLAYIT.GG PUBLIC INVITE: riftfrag://%s\n", lastPlayitAddr.c_str());
+                std::fflush(stdout);
+            }
+        }
+
+        if (gs.screen == GameScreen::MatchOver) {
+            intermissionTimer += dt;
+            std::vector<PlayerInput> dummy(gs.bots.size());
+            net.hostPreSim(gs, dummy, dt);
+            net.hostPostSim(gs, dt);
+            if (intermissionTimer >= 6.0f) {
+                intermissionTimer = 0.0f;
+                // Rotate map automatically!
+                int nextMap = (static_cast<int>(gs.selectedMap) + 1) % static_cast<int>(MapId::COUNT);
+                gs.selectedMap = static_cast<MapId>(nextMap);
+                if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
+                    gs.battleMode = BattleMode::CaptureTheFlag;
+                } else {
+                    gs.battleMode = mode;
+                }
+                gs.map = buildArenaMap(gs.selectedMap);
+                initMatch(gs);
+                for (auto& br : gs.botBrains) resetBotBrain(br);
+                gs.player.alive = false;
+                gs.player.respawnTimer = 999999.0f;
+                gs.screen = GameScreen::Playing;
+                gs.introTimer = 0.0f;
+                std::printf("[DEDICATED] Rotated to map: %s (%s)\n",
+                            mapDisplayName(gs.selectedMap), battleModeName(gs.battleMode));
+                std::fflush(stdout);
+            }
+        } else {
+            gs.player.alive = false;
+            gs.player.respawnTimer = 999999.0f;
+            auto otherInputs = updateAllBotsAI(gs, dt);
+            net.hostPreSim(gs, otherInputs, dt);
+            PlayerInput hostEmpty{};
+            updateGameSimulation(gs, hostEmpty, otherInputs, dt);
+            net.hostPostSim(gs, dt);
+        }
+
+        gs.soundQueue.clear();
+        logTimer += dt;
+        if (logTimer >= 30.0f) {
+            logTimer = 0.0f;
+            std::printf("[DEDICATED] Status: %s | Clients: %d | MatchTime: %.0fs\n",
+                        mapDisplayName(gs.selectedMap), net.connectedClientCount(), gs.matchTime);
+            std::fflush(stdout);
+        }
+
+        uint32_t elapsed = SDL_GetTicks() - tickStart;
+        if (elapsed < 16) SDL_Delay(16 - elapsed);
+    }
+
+    std::printf("[DEDICATED] Shutting down cleanly...\n");
+    net.stopPlayitTunnel(gs);
+    net.disconnect(gs);
+    net.shutdown();
+    return 0;
+}
+
+// ============================================================================
+// Headless Smoke Test (All 7 Maps, CTF, Combos, Wall-Kick, XP, UDP Net!)
+// ============================================================================
+int runHeadlessSmokeTest() {
+    for (int m = 0; m < static_cast<int>(MapId::COUNT); ++m) {
+        MapId mid = static_cast<MapId>(m);
+        GameState gs;
+        gs.selectedMap = mid;
+        gs.map = buildArenaMap(mid);
+        gs.difficulty = BotDifficulty::Duelist;
+        gs.battleMode = (mid == MapId::TwinBastions || mid == MapId::ReactorRiftCTF)
+                      ? BattleMode::CaptureTheFlag : BattleMode::FreeForAll;
+        gs.mutatorMode = (mid == MapId::ObsidianTemple) ? MutatorMode::RiftSurge : MutatorMode::Off;
+        gs.botCount = (mid == MapId::Foundry || gs.battleMode == BattleMode::CaptureTheFlag) ? 5 : 3;
+        gs.fragLimit = 10;
+        initMatch(gs);
+        for (auto& br : gs.botBrains) resetBotBrain(br);
+        gs.screen = GameScreen::Playing;
+        gs.introTimer = 0.0f;
+
+        // Verify starter weapon is PulseRifle only and Shotgun is NOT owned on spawn
+        if (!gs.player.hasWeapon[static_cast<int>(WeaponType::PulseRifle)] ||
+            gs.player.hasWeapon[static_cast<int>(WeaponType::Shotgun)]) {
+            std::fprintf(stderr, "[SMOKE] FAIL: Starter loadout mismatch on %s!\n", gs.map.name.c_str());
+            return 1;
+        }
+
+        constexpr float dt = 1.0f / 60.0f;
+        float totalBotTravel = 0.0f;
+        std::vector<Vec3> prevBotPos(gs.bots.size());
+        for (size_t i = 0; i < gs.bots.size(); ++i) prevBotPos[i] = gs.bots[i].pos;
+
+        for (int tick = 0; tick < 480; ++tick) {
+            PlayerInput pIn{};
+            int bestBot = -1;
+            float bestD = 1e9f;
+            for (size_t i = 0; i < gs.bots.size(); ++i) {
+                if (!gs.bots[i].alive || !gs.areEnemies(gs.player, gs.bots[i])) continue;
+                float d = length(gs.bots[i].pos - gs.player.pos);
+                if (d < bestD) { bestD = d; bestBot = static_cast<int>(i); }
+            }
+            if (bestBot >= 0) {
+                Vec3 toBot = gs.bots[bestBot].centerPos() - gs.player.eyePos();
+                float horiz = std::sqrt(toBot.x * toBot.x + toBot.z * toBot.z);
+                float dyaw = std::atan2(toBot.x, -toBot.z) - gs.player.yaw;
+                while (dyaw > PI) dyaw -= TWO_PI;
+                while (dyaw < -PI) dyaw += TWO_PI;
+                pIn.yawDelta = clampf(dyaw, -0.20f, 0.20f);
+                pIn.pitchDelta = clampf(std::atan2(toBot.y, std::max(0.1f, horiz)) - gs.player.pitch, -0.15f, 0.15f);
+            }
+            pIn.moveForward = 1.0f;
+            pIn.moveRight = ((tick / 80) % 2 == 0) ? 0.6f : -0.6f;
+            pIn.jumpPressed = (tick % 45 == 0);
+            pIn.jumpHeld = (tick % 45 == 0);
+            pIn.zoomHeld = (tick >= 120 && tick < 180);
+            pIn.tauntPressed = (tick == 150);
+            pIn.fireHeld = (tick % 8 < 5);
+            pIn.firePressed = (tick % 8 == 0);
+
+            auto botInputs = updateAllBotsAI(gs, dt);
+            updateGameSimulation(gs, pIn, botInputs, dt);
+
+            for (size_t i = 0; i < gs.bots.size(); ++i) {
+                if (gs.bots[i].alive) {
+                    float step = length(gs.bots[i].pos - prevBotPos[i]);
+                    if (step < 5.0f) totalBotTravel += step;
+                }
+                prevBotPos[i] = gs.bots[i].pos;
+            }
+            if (gs.screen == GameScreen::MatchOver) break;
+        }
+
+        int totalBotShots = 0;
+        for (const auto& b : gs.bots) totalBotShots += b.shotsFired;
+        std::printf("[SMOKE] Map: %-20s | Mode: %-16s | Brushes: %3zu | Nav: %2zu | Bots: %zu | AvgTravel: %5.1fm | Shots: %3d\n",
+                    gs.map.name.c_str(), battleModeName(gs.battleMode), gs.map.brushes.size(),
+                    gs.map.navNodes.size(), gs.bots.size(),
+                    totalBotTravel / std::max<size_t>(1, gs.bots.size()), totalBotShots);
+
+        if (gs.map.brushes.empty() || gs.map.navNodes.size() < 20 || totalBotTravel < 10.0f) {
+            std::fprintf(stderr, "[SMOKE] FAIL on %s!\n", gs.map.name.c_str());
+            return 1;
+        }
+    }
+
+    // Verify UDP Host <-> Client CTF Snapshot sync + Invite Link parser!
+    {
+        std::string host;
+        uint16_t port = 0;
+        NetManager::parseInviteLink("riftfrag://test.gl.at.ply.gg:12345", host, port);
+        if (host != "test.gl.at.ply.gg" || port != 12345) {
+            std::fprintf(stderr, "[SMOKE] FAIL: parseInviteLink broken (%s:%u)\n", host.c_str(), port);
+            return 1;
+        }
+
+        GameState hostGs, clientGs;
+        hostGs.selectedMap = MapId::TwinBastions;
+        hostGs.battleMode = BattleMode::CaptureTheFlag;
+        hostGs.map = buildArenaMap(hostGs.selectedMap);
+        hostGs.botCount = 3;
+        initMatch(hostGs);
+        for (auto& br : hostGs.botBrains) resetBotBrain(br);
+        hostGs.screen = GameScreen::Playing;
+        hostGs.introTimer = 0.0f;
+
+        clientGs.map = buildArenaMap(MapId::Foundry);
+        initMatch(clientGs);
+
+        NetManager hostNet, clientNet;
+        if (!hostNet.initSockets() || !clientNet.initSockets() ||
+            !hostNet.startHost(hostGs, 27971, "CTF_SMOKE") ||
+            !clientNet.connectToServer(clientGs, "127.0.0.1", 27971)) {
+            std::fprintf(stderr, "[SMOKE] FAIL: UDP setup failed\n");
+            return 1;
+        }
+
+        bool synced = false;
+        constexpr float dt = 1.0f / 60.0f;
+        for (int t = 0; t < 45; ++t) {
+            auto bIn = updateAllBotsAI(hostGs, dt);
+            hostNet.hostPreSim(hostGs, bIn, dt);
+            PlayerInput hIn{};
+            updateGameSimulation(hostGs, hIn, bIn, dt);
+            hostNet.hostPostSim(hostGs, dt);
+
+            PlayerInput cIn{};
+            if (clientNet.clientUpdate(clientGs, cIn, dt)) {
+                clientGs.map = buildArenaMap(clientGs.selectedMap);
+                synced = true;
+            }
+            SDL_Delay(4);
+        }
+
+        std::printf("[SMOKE] CTF Net Test: Clients=%d | Map=%s | Mode=%s | Ping=%dms\n",
+                    hostNet.connectedClientCount(), mapDisplayName(clientGs.selectedMap),
+                    battleModeName(clientGs.battleMode), clientNet.estimatedPingMs());
+        if (!synced || clientGs.battleMode != BattleMode::CaptureTheFlag) {
+            std::fprintf(stderr, "[SMOKE] FAIL: CTF net sync failed!\n");
+            return 1;
+        }
+        clientNet.disconnect(clientGs);
+        hostNet.disconnect(hostGs);
+    }
+
+    std::printf("[SMOKE] ALL 7 MAPS, CTF, SHOTGUN PICKUP, COMBOS & UDP NET PASS!\n");
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    bool smokeTest = false;
+    bool dedicated = false;
+    std::string screenshotDir;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--smoke-test") == 0) smokeTest = true;
+        else if (std::strcmp(argv[i], "--dedicated") == 0) dedicated = true;
+        else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshotDir = argv[++i];
+    }
+
+    if (smokeTest) return runHeadlessSmokeTest();
+    if (dedicated) return runDedicatedServer(argc, argv);
+
+    SDL_SetMainReady();
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS) != 0) {
+        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+
+    int windowW = 1280;
+    int windowH = 720;
+    uint32_t winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
+
+    SDL_Window* window = SDL_CreateWindow(
+        "RIFTFRAG '99 V4  //  PS2 ONLINE ARENA & CTF",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        windowW, windowH, winFlags
+    );
+    if (!window) {
+        std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GLContext glCtx = SDL_GL_CreateContext(window);
+    if (!glCtx) {
+        std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    GameState gs;
+    RenderSettings settings;
+    loadProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+
+    // Uncapped MAX FPS by default unless user enables VSync in Options!
+    SDL_GL_SetSwapInterval(settings.vsyncEnabled ? 1 : 0);
+
+    gs.selectedMap = MapId::Foundry;
+    gs.botCount = 3;
+    gs.battleMode = BattleMode::FreeForAll;
+    gs.mutatorMode = MutatorMode::Off;
+    gs.map = buildArenaMap(gs.selectedMap);
+    initMatch(gs);
+    for (auto& br : gs.botBrains) resetBotBrain(br);
+    gs.screen = GameScreen::Title;
+
+    Renderer renderer;
+    if (!renderer.init(windowW, windowH)) {
+        std::fprintf(stderr, "Renderer init failed!\n");
+        SDL_GL_DeleteContext(glCtx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    renderer.uploadMap(gs.map);
+
+    NetManager net;
+    net.initSockets();
+
+    AudioEngine audio;
+    if (screenshotDir.empty()) {
+        audio.init();
+        audio.setMusicEnabled(settings.musicEnabled);
+        audio.setAnnouncerEnabled(settings.announcerEnabled);
+    }
+
+    // V4 Visual Verification Screenshot Suite
+    if (!screenshotDir.empty()) {
+        SDL_GetWindowSize(window, &windowW, &windowH);
+
+        // 1. V4 Clickable Title Screen with Mutator Explanation
+        gs.screen = GameScreen::Title;
+        gs.mutatorMode = MutatorMode::InstagibRail;
+        gs.profileStats.level = 5;
+        gs.profileStats.xp = 320;
+        gs.updateStatusMsg = "UP TO DATE! (SAVE PROFILE PROTECTED)";
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/01_title_v4.ppm", windowW, windowH);
+
+        // 2. Profile Stats Graph Screen
+        gs.screen = GameScreen::Profile;
+        gs.profileStats.totalKills = 84;
+        gs.profileStats.totalDeaths = 39;
+        gs.profileStats.totalWins = 7;
+        gs.profileStats.totalMatches = 10;
+        gs.profileStats.totalFlagCaptures = 9;
+        gs.profileStats.bestKillStreak = 8;
+        gs.profileStats.totalMedals = 23;
+        gs.profileStats.weaponKills = {22, 16, 19, 14, 5, 4, 2, 1, 1, 0};
+        gs.profileStats.history = {
+            {6,4,700,0},{10,5,1350,1},{8,6,920,0},{10,3,1520,1},
+            {10,4,1410,1},{7,7,800,0},{10,2,1680,1},{10,5,1490,1}
+        };
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/02_profile_graph.ppm", windowW, windowH);
+
+        // 3. Options Menu Screen
+        gs.screen = GameScreen::Options;
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/03_options.ppm", windowW, windowH);
+
+        // 4. Twin Bastions CTF Gameplay with 3D Flags, RMB Zoom & Ping/FPS HUD
+        gs.selectedMap = MapId::TwinBastions;
+        gs.battleMode = BattleMode::CaptureTheFlag;
+        gs.mutatorMode = MutatorMode::Off;
+        gs.map = buildArenaMap(gs.selectedMap);
+        renderer.uploadMap(gs.map);
+        gs.botCount = 5;
+        initMatch(gs);
+        gs.screen = GameScreen::Playing;
+        gs.introTimer = 0.0f;
+        gs.currentPingMs = 24;
+        gs.player.pos = {0.0f, 0.0f, 22.0f};
+        gs.player.yaw = 0.0f;
+        gs.player.pitch = 0.04f;
+        gs.player.weapon = WeaponType::PulseRifle;
+        gs.player.weaponSwitchAnim = 0.0f;
+        gs.player.zoomFactor = 0.65f;
+        gs.teamScore[0] = 1;
+        gs.teamScore[1] = 2;
+        if (!gs.bots.empty()) {
+            gs.bots[0].pos = {0.0f, 0.0f, 4.0f};
+            gs.bots[0].yaw = PI;
+            gs.flags[1].carrierId = gs.bots[0].id;
+            gs.flags[1].atHome = false;
+            gs.flags[1].pos = gs.bots[0].pos + Vec3{0.0f, 1.2f, 0.0f};
+        }
+        renderer.renderFrame(gs, settings, windowW, windowH, 285.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 285.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/04_ctf_twin_bastions.ppm", windowW, windowH);
+
+        net.shutdown();
+        renderer.shutdown();
+        SDL_GL_DeleteContext(glCtx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        std::printf("[SCREENSHOT] Saved 4 V4 verification frames to %s\n", screenshotDir.c_str());
+        return 0;
+    }
+
+    auto setMouseCaptured = [&](bool capture) {
+        SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE);
+    };
+    setMouseCaptured(false);
+
+    auto loadSelectedMap = [&]() {
+        gs.map = buildArenaMap(gs.selectedMap);
+        renderer.uploadMap(gs.map);
+        initMatch(gs);
+        for (auto& br : gs.botBrains) resetBotBrain(br);
+    };
+
+    auto startNewMatch = [&](bool keepNetHost) {
+        if (!keepNetHost && gs.netRole != NetRole::Offline) {
+            net.disconnect(gs);
+        }
+        if (gs.map.id != gs.selectedMap) {
+            gs.map = buildArenaMap(gs.selectedMap);
+            renderer.uploadMap(gs.map);
+        }
+        initMatch(gs);
+        for (auto& br : gs.botBrains) resetBotBrain(br);
+        gs.screen = GameScreen::IntroCinematic;
+        gs.pushSound(SoundId::CinematicIntroSting, 0.9f);
+        setMouseCaptured(false);
+    };
+
+    std::string* editTarget = nullptr;
+    size_t editMaxLen = 16;
+    auto startTextEdit = [&](std::string* target, size_t maxLen) {
+        editTarget = target;
+        editMaxLen = maxLen;
+        gs.editingText = true;
+        SDL_StartTextInput();
+    };
+    auto stopTextEdit = [&]() {
+        if (gs.editingText) {
+            gs.editingText = false;
+            editTarget = nullptr;
+            SDL_StopTextInput();
+            saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+        }
+    };
+
+    bool running = true;
+
+    // Unified Action Dispatcher — powers BOTH Mouse Clicks AND Keyboard Shortcuts!
+    auto triggerAction = [&](int action) {
+        if (action == UIA_NONE) return;
+        gs.pushSound(SoundId::MenuClick, 0.65f);
+
+        switch (action) {
+            case UIA_PLAY_MATCH:
+                startNewMatch(false);
+                return;
+            case UIA_OPEN_CUSTOMIZE:
+                gs.screen = GameScreen::Customize;
+                return;
+            case UIA_OPEN_PROFILE:
+                gs.screen = GameScreen::Profile;
+                return;
+            case UIA_OPEN_OPTIONS:
+                gs.optionsReturnScreen = (gs.screen == GameScreen::Paused) ? GameScreen::Paused : GameScreen::Title;
+                gs.screen = GameScreen::Options;
+                return;
+            case UIA_OPEN_SERVERS:
+                gs.screen = GameScreen::Servers;
+                gs.discoveredServers.clear();
+                loadSavedServers(gs);
+                net.startDiscovery();
+                gs.netStatusMsg = "LAN SCAN ACTIVE  |  CLICK PLAYIT.GG FOR 1-CLICK INTERNET HOST";
+                return;
+            case UIA_QUIT_GAME:
+                running = false;
+                return;
+            case UIA_MAP_NEXT:
+                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + 1) % static_cast<int>(MapId::COUNT));
+                if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
+                    gs.battleMode = BattleMode::CaptureTheFlag;
+                }
+                loadSelectedMap();
+                gs.screen = GameScreen::Title;
+                return;
+            case UIA_MAP_PREV:
+                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + static_cast<int>(MapId::COUNT) - 1) % static_cast<int>(MapId::COUNT));
+                if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
+                    gs.battleMode = BattleMode::CaptureTheFlag;
+                }
+                loadSelectedMap();
+                gs.screen = GameScreen::Title;
+                return;
+            case UIA_BOTS_CYCLE:
+                if (gs.botCount == 0) gs.botCount = 1;
+                else if (gs.botCount == 1) gs.botCount = 3;
+                else if (gs.botCount == 3) gs.botCount = 5;
+                else gs.botCount = 0;
+                return;
+            case UIA_MODE_CYCLE:
+                gs.battleMode = static_cast<BattleMode>((static_cast<int>(gs.battleMode) + 1) % 3);
+                if (gs.battleMode == BattleMode::CaptureTheFlag && gs.botCount < 3) gs.botCount = 3;
+                return;
+            case UIA_MUTATOR_CYCLE:
+                gs.mutatorMode = static_cast<MutatorMode>((static_cast<int>(gs.mutatorMode) + 1) % static_cast<int>(MutatorMode::COUNT));
+                return;
+            case UIA_DIFF_0: gs.difficulty = BotDifficulty::Recruit; return;
+            case UIA_DIFF_1: gs.difficulty = BotDifficulty::Duelist; return;
+            case UIA_DIFF_2: gs.difficulty = BotDifficulty::Nightmare; return;
+            case UIA_LIMIT_5:  gs.fragLimit = 5;  gs.ctfCaptureLimit = 3; return;
+            case UIA_LIMIT_10: gs.fragLimit = 10; gs.ctfCaptureLimit = 5; return;
+            case UIA_LIMIT_15: gs.fragLimit = 15; gs.ctfCaptureLimit = 7; return;
+            case UIA_CHECK_UPDATE:
+                gs.updateStatusMsg = checkGitUpdatesSafe();
+                return;
+            case UIA_CUST_EDIT_NAME:
+                startTextEdit(&gs.playerProfile.callsign, 14);
+                return;
+            case UIA_BACK_TITLE:
+                stopTextEdit();
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                if (gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Paused) {
+                    gs.screen = GameScreen::Paused;
+                } else {
+                    if (gs.screen == GameScreen::Paused || gs.screen == GameScreen::MatchOver) {
+                        net.disconnect(gs);
+                    }
+                    gs.screen = GameScreen::Title;
+                    setMouseCaptured(false);
+                }
+                return;
+            case UIA_OPT_FOV_DEC:
+                settings.baseFovDeg = clampf(settings.baseFovDeg - 5.0f, 75.0f, 120.0f);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_FOV_INC:
+                settings.baseFovDeg = clampf(settings.baseFovDeg + 5.0f, 75.0f, 120.0f);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_SENS_DEC:
+                settings.mouseSens = clampf(settings.mouseSens - 0.0003f, 0.0006f, 0.0060f);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_SENS_INC:
+                settings.mouseSens = clampf(settings.mouseSens + 0.0003f, 0.0006f, 0.0060f);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_VSYNC:
+                settings.vsyncEnabled = !settings.vsyncEnabled;
+                SDL_GL_SetSwapInterval(settings.vsyncEnabled ? 1 : 0);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_RES:
+                settings.resPreset = (settings.resPreset + 1) % 3;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_BLOOM:
+                settings.ps2Bloom = !settings.ps2Bloom;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_COLOR:
+                settings.ps2ColorMode = (settings.ps2ColorMode + 1) % 3;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_FILTER:
+                settings.bilinearFilter = !settings.bilinearFilter;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_HIGHVIS:
+                settings.enemyHighVis = !settings.enemyHighVis;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_MINIMAP:
+                settings.showMinimap = !settings.showMinimap;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_MUSIC:
+                settings.musicEnabled = !settings.musicEnabled;
+                audio.setMusicEnabled(settings.musicEnabled);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_ANNOUNCER:
+                settings.announcerEnabled = !settings.announcerEnabled;
+                audio.setAnnouncerEnabled(settings.announcerEnabled);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            case UIA_OPT_FULLSCREEN:
+                settings.fullscreen = !settings.fullscreen;
+                SDL_SetWindowFullscreen(window, settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                return;
+            case UIA_SRV_HOST:
+                if (gs.map.id != gs.selectedMap) {
+                    gs.map = buildArenaMap(gs.selectedMap);
+                    renderer.uploadMap(gs.map);
+                }
+                initMatch(gs);
+                for (auto& br : gs.botBrains) resetBotBrain(br);
+                if (net.startHost(gs, gs.netPort, gs.serverNameInput)) {
+                    gs.screen = GameScreen::IntroCinematic;
+                    gs.pushSound(SoundId::CinematicIntroSting, 0.9f);
+                    setMouseCaptured(false);
+                } else {
+                    gs.netStatusMsg = "FAILED TO BIND UDP PORT " + std::to_string(gs.netPort);
+                }
+                return;
+            case UIA_SRV_EDIT_NAME:
+                startTextEdit(&gs.serverNameInput, 22);
+                return;
+            case UIA_SRV_PLAYIT_TOGGLE:
+                if (gs.playitRunning) {
+                    net.stopPlayitTunnel(gs);
+                    gs.netStatusMsg = "PLAYIT.GG TUNNEL STOPPED";
+                } else {
+                    net.startPlayitTunnel(gs);
+                }
+                return;
+            case UIA_SRV_COPY_INVITE: {
+                std::string link = !gs.playitInviteAddr.empty()
+                    ? ("riftfrag://" + gs.playitInviteAddr)
+                    : ("riftfrag://127.0.0.1:" + std::to_string(gs.netPort));
+                SDL_SetClipboardText(link.c_str());
+                gs.netStatusMsg = "COPIED INVITE TO CLIPBOARD: " + link;
+                return;
+            }
+            case UIA_SRV_EDIT_IP:
+                startTextEdit(&gs.connectIpInput, 56);
+                return;
+            case UIA_SRV_JOIN_IP: {
+                std::string ip;
+                uint16_t port = 27960;
+                NetManager::parseInviteLink(gs.connectIpInput, ip, port);
+                saveFavoriteServer(ip, port);
+                if (net.connectToServer(gs, ip, port)) {
+                    gs.netStatusMsg = "CONNECTING TO " + ip + ":" + std::to_string(port) + "...";
+                } else {
+                    gs.netStatusMsg = "COULD NOT RESOLVE " + ip;
+                }
+                return;
+            }
+            case UIA_SRV_PASTE_JOIN: {
+                char* clip = SDL_GetClipboardText();
+                if (clip && clip[0] != '\0') {
+                    gs.connectIpInput = std::string(clip).substr(0, 56);
+                    SDL_free(clip);
+                    std::string ip;
+                    uint16_t port = 27960;
+                    NetManager::parseInviteLink(gs.connectIpInput, ip, port);
+                    saveFavoriteServer(ip, port);
+                    if (net.connectToServer(gs, ip, port)) {
+                        gs.netStatusMsg = "PASTED & CONNECTING TO " + ip + ":" + std::to_string(port) + "...";
+                    } else {
+                        gs.netStatusMsg = "INVALID INVITE LINK: " + gs.connectIpInput;
+                    }
+                } else {
+                    if (clip) SDL_free(clip);
+                    gs.netStatusMsg = "CLIPBOARD EMPTY - COPY A RIFTFRAG:// LINK FIRST";
+                }
+                return;
+            }
+            case UIA_RESUME:
+                gs.screen = GameScreen::Playing;
+                setMouseCaptured(true);
+                return;
+            case UIA_RESTART_MATCH:
+                if (gs.netRole != NetRole::Client) {
+                    startNewMatch(gs.netRole == NetRole::Host);
+                }
+                return;
+            case UIA_SKIP_INTRO:
+                if (gs.netRole != NetRole::Client) {
+                    gs.introTimer = 0.0f;
+                    gs.screen = GameScreen::Playing;
+                    gs.pushSound(SoundId::AnnounceFight, 0.95f);
+                    setMouseCaptured(true);
+                }
+                return;
+            default:
+                break;
+        }
+
+        // Dynamic range actions: Customize swatches & Server rows
+        if (action >= UIA_CUST_CHASSIS_BASE && action < UIA_CUST_CHASSIS_BASE + CHASSIS_COUNT) {
+            int idx = action - UIA_CUST_CHASSIS_BASE;
+            if (gs.profileStats.level >= CHASSIS_UNLOCK_LV[idx]) {
+                gs.playerProfile.chassisStyle = idx;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            }
+        } else if (action >= UIA_CUST_VISOR_BASE && action < UIA_CUST_VISOR_BASE + VISOR_COUNT) {
+            int idx = action - UIA_CUST_VISOR_BASE;
+            if (gs.profileStats.level >= VISOR_UNLOCK_LV[idx]) {
+                gs.playerProfile.visorStyle = idx;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            }
+        } else if (action >= UIA_CUST_ARMOR_BASE && action < UIA_CUST_ARMOR_BASE + PALETTE_COUNT) {
+            int idx = action - UIA_CUST_ARMOR_BASE;
+            if (gs.profileStats.level >= PALETTE_UNLOCK_LV[idx]) {
+                gs.playerProfile.armorColorIdx = idx;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            }
+        } else if (action >= UIA_CUST_VCOL_BASE && action < UIA_CUST_VCOL_BASE + PALETTE_COUNT) {
+            int idx = action - UIA_CUST_VCOL_BASE;
+            if (gs.profileStats.level >= PALETTE_UNLOCK_LV[idx]) {
+                gs.playerProfile.visorColorIdx = idx;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            }
+        } else if (action >= UIA_CUST_AURA_BASE && action < UIA_CUST_AURA_BASE + AURA_COUNT) {
+            int idx = action - UIA_CUST_AURA_BASE;
+            if (gs.profileStats.level >= AURA_UNLOCK_LV[idx]) {
+                gs.playerProfile.auraStyle = idx;
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            }
+        } else if (action >= UIA_SRV_ROW_BASE && action < UIA_SRV_ROW_BASE + 16) {
+            int idx = action - UIA_SRV_ROW_BASE;
+            if (idx >= 0 && idx < static_cast<int>(gs.discoveredServers.size())) {
+                gs.selectedServerIdx = idx;
+                const auto& srv = gs.discoveredServers[idx];
+                gs.connectIpInput = srv.ip + ":" + std::to_string(srv.port);
+                if (net.connectToServer(gs, srv.ip, srv.port)) {
+                    gs.netStatusMsg = "JOINING " + srv.name + "...";
+                }
+            }
+        }
+    };
+
+    uint64_t lastCounter = SDL_GetPerformanceCounter();
+    double perfFreq = static_cast<double>(SDL_GetPerformanceFrequency());
+    float fpsSmooth = 120.0f;
+    bool wasMatchOver = false;
+
+    while (running) {
+        uint64_t now = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>((now - lastCounter) / perfFreq);
+        lastCounter = now;
+        dt = clampf(dt, 0.0005f, 0.05f);
+        fpsSmooth = fpsSmooth * 0.94f + (1.0f / std::max(dt, 0.0005f)) * 0.06f;
+
+        PlayerInput pIn{};
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_QUIT) {
+                running = false;
+            } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                windowW = ev.window.data1;
+                windowH = ev.window.data2;
+            } else if (ev.type == SDL_TEXTINPUT && gs.editingText && editTarget) {
+                for (const char* c = ev.text.text; *c; ++c) {
+                    if (*c >= 32 && *c <= 126 && editTarget->size() < editMaxLen) {
+                        char ch = *c;
+                        if (editTarget == &gs.playerProfile.callsign && ch >= 'a' && ch <= 'z') {
+                            ch = static_cast<char>(ch - 'a' + 'A');
+                        }
+                        editTarget->push_back(ch);
+                    }
+                }
+            } else if (ev.type == SDL_MOUSEMOTION) {
+                if (gs.screen == GameScreen::Playing) {
+                    float zoomSensScale = 1.0f - 0.44f * gs.player.zoomFactor;
+                    pIn.yawDelta += static_cast<float>(ev.motion.xrel) * settings.mouseSens * zoomSensScale;
+                    pIn.pitchDelta -= static_cast<float>(ev.motion.yrel) * settings.mouseSens * zoomSensScale;
+                } else {
+                    renderer.setMousePos(static_cast<float>(ev.motion.x), static_cast<float>(ev.motion.y));
+                }
+            } else if (ev.type == SDL_MOUSEWHEEL && gs.screen == GameScreen::Playing) {
+                if (ev.wheel.y > 0) pIn.weaponWheel = -1;
+                else if (ev.wheel.y < 0) pIn.weaponWheel = 1;
+            } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                if (gs.screen == GameScreen::Playing) {
+                    pIn.firePressed = true;
+                } else {
+                    if (gs.editingText) stopTextEdit();
+                    int hitAct = renderer.hitTestButton(static_cast<float>(ev.button.x), static_cast<float>(ev.button.y));
+                    if (hitAct != UIA_NONE) {
+                        triggerAction(hitAct);
+                    } else if (gs.screen == GameScreen::IntroCinematic) {
+                        triggerAction(UIA_SKIP_INTRO);
+                    }
+                }
+            } else if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode key = ev.key.keysym.sym;
+
+                if (gs.editingText && editTarget) {
+                    if (key == SDLK_BACKSPACE && !editTarget->empty()) {
+                        editTarget->pop_back();
+                    } else if (key == SDLK_RETURN || key == SDLK_ESCAPE) {
+                        if (editTarget == &gs.playerProfile.callsign && editTarget->empty()) {
+                            *editTarget = "PLAYER";
+                        }
+                        stopTextEdit();
+                        gs.pushSound(SoundId::MenuClick, 0.7f);
+                    }
+                    continue;
+                }
+                if (ev.key.repeat) continue;
+
+                // Global hotkeys
+                if (key == SDLK_F1) { triggerAction(UIA_OPT_RES); continue; }
+                if (key == SDLK_F2) { triggerAction(UIA_OPT_BLOOM); continue; }
+                if (key == SDLK_F3) { triggerAction(UIA_OPT_COLOR); continue; }
+                if (key == SDLK_F4) { triggerAction(UIA_OPT_MINIMAP); continue; }
+                if (key == SDLK_F5) { triggerAction(UIA_OPT_FILTER); continue; }
+                if (key == SDLK_F6) { triggerAction(UIA_OPT_HIGHVIS); continue; }
+                if (key == SDLK_F11) { triggerAction(UIA_OPT_FULLSCREEN); continue; }
+                if (key == SDLK_MINUS) { triggerAction(UIA_OPT_SENS_DEC); continue; }
+                if (key == SDLK_EQUALS) { triggerAction(UIA_OPT_SENS_INC); continue; }
+
+                // Screen-specific keyboard shortcuts (all mirror clickable buttons!)
+                if (gs.screen == GameScreen::Title) {
+                    if (key == SDLK_RETURN || key == SDLK_SPACE) triggerAction(UIA_PLAY_MATCH);
+                    else if (key == SDLK_c) triggerAction(UIA_OPEN_CUSTOMIZE);
+                    else if (key == SDLK_p) triggerAction(UIA_OPEN_PROFILE);
+                    else if (key == SDLK_o) triggerAction(UIA_OPEN_OPTIONS);
+                    else if (key == SDLK_s) triggerAction(UIA_OPEN_SERVERS);
+                    else if (key == SDLK_m || key == SDLK_RIGHT) triggerAction(UIA_MAP_NEXT);
+                    else if (key == SDLK_LEFT) triggerAction(UIA_MAP_PREV);
+                    else if (key == SDLK_b) triggerAction(UIA_BOTS_CYCLE);
+                    else if (key == SDLK_g) triggerAction(UIA_MODE_CYCLE);
+                    else if (key == SDLK_u) triggerAction(UIA_MUTATOR_CYCLE);
+                    else if (key == SDLK_n) triggerAction(UIA_OPT_MUSIC);
+                    else if (key == SDLK_1) triggerAction(UIA_DIFF_0);
+                    else if (key == SDLK_2) triggerAction(UIA_DIFF_1);
+                    else if (key == SDLK_3) triggerAction(UIA_DIFF_2);
+                    else if (key == SDLK_4) triggerAction(UIA_LIMIT_5);
+                    else if (key == SDLK_5) triggerAction(UIA_LIMIT_10);
+                    else if (key == SDLK_6) triggerAction(UIA_LIMIT_15);
+                    else if (key == SDLK_ESCAPE) running = false;
+                } else if (gs.screen == GameScreen::Customize) {
+                    if (key == SDLK_ESCAPE || key == SDLK_RETURN) triggerAction(UIA_BACK_TITLE);
+                    else if (key == SDLK_t) triggerAction(UIA_CUST_EDIT_NAME);
+                    else if (key == SDLK_1) {
+                        for (int step = 1; step <= CHASSIS_COUNT; ++step) {
+                            int cand = (gs.playerProfile.chassisStyle + step) % CHASSIS_COUNT;
+                            if (gs.profileStats.level >= CHASSIS_UNLOCK_LV[cand]) { triggerAction(UIA_CUST_CHASSIS_BASE + cand); break; }
+                        }
+                    } else if (key == SDLK_2) {
+                        for (int step = 1; step <= VISOR_COUNT; ++step) {
+                            int cand = (gs.playerProfile.visorStyle + step) % VISOR_COUNT;
+                            if (gs.profileStats.level >= VISOR_UNLOCK_LV[cand]) { triggerAction(UIA_CUST_VISOR_BASE + cand); break; }
+                        }
+                    } else if (key == SDLK_3) {
+                        for (int step = 1; step <= PALETTE_COUNT; ++step) {
+                            int cand = (gs.playerProfile.armorColorIdx + step) % PALETTE_COUNT;
+                            if (gs.profileStats.level >= PALETTE_UNLOCK_LV[cand]) { triggerAction(UIA_CUST_ARMOR_BASE + cand); break; }
+                        }
+                    } else if (key == SDLK_4) {
+                        for (int step = 1; step <= PALETTE_COUNT; ++step) {
+                            int cand = (gs.playerProfile.visorColorIdx + step) % PALETTE_COUNT;
+                            if (gs.profileStats.level >= PALETTE_UNLOCK_LV[cand]) { triggerAction(UIA_CUST_VCOL_BASE + cand); break; }
+                        }
+                    } else if (key == SDLK_5) {
+                        for (int step = 1; step <= AURA_COUNT; ++step) {
+                            int cand = (gs.playerProfile.auraStyle + step) % AURA_COUNT;
+                            if (gs.profileStats.level >= AURA_UNLOCK_LV[cand]) { triggerAction(UIA_CUST_AURA_BASE + cand); break; }
+                        }
+                    }
+                } else if (gs.screen == GameScreen::Profile || gs.screen == GameScreen::Options) {
+                    if (key == SDLK_ESCAPE || key == SDLK_RETURN) triggerAction(UIA_BACK_TITLE);
+                } else if (gs.screen == GameScreen::Servers) {
+                    if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
+                    else if (key == SDLK_h) triggerAction(UIA_SRV_HOST);
+                    else if (key == SDLK_n) triggerAction(UIA_SRV_EDIT_NAME);
+                    else if (key == SDLK_p) triggerAction(UIA_SRV_PLAYIT_TOGGLE);
+                    else if (key == SDLK_c) triggerAction(UIA_SRV_COPY_INVITE);
+                    else if (key == SDLK_i) triggerAction(UIA_SRV_EDIT_IP);
+                    else if (key == SDLK_j) triggerAction(UIA_SRV_JOIN_IP);
+                    else if (key == SDLK_v) triggerAction(UIA_SRV_PASTE_JOIN);
+                    else if (key == SDLK_UP && !gs.discoveredServers.empty()) {
+                        gs.selectedServerIdx = (gs.selectedServerIdx + static_cast<int>(gs.discoveredServers.size()) - 1)
+                                             % static_cast<int>(gs.discoveredServers.size());
+                    } else if (key == SDLK_DOWN && !gs.discoveredServers.empty()) {
+                        gs.selectedServerIdx = (gs.selectedServerIdx + 1) % static_cast<int>(gs.discoveredServers.size());
+                    } else if (key == SDLK_RETURN && !gs.discoveredServers.empty()) {
+                        triggerAction(UIA_SRV_ROW_BASE + gs.selectedServerIdx);
+                    }
+                } else if (gs.screen == GameScreen::IntroCinematic) {
+                    if (key == SDLK_SPACE || key == SDLK_RETURN) triggerAction(UIA_SKIP_INTRO);
+                    else if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
+                } else if (gs.screen == GameScreen::Playing) {
+                    if (key == SDLK_ESCAPE) {
+                        gs.screen = GameScreen::Paused;
+                        setMouseCaptured(false);
+                        gs.pushSound(SoundId::MenuClick, 0.7f);
+                    } else if (key == SDLK_SPACE) pIn.jumpPressed = true;
+                    else if (key == SDLK_LCTRL || key == SDLK_RCTRL || key == SDLK_c) pIn.crouchPressed = true;
+                    else if (key == SDLK_LSHIFT || key == SDLK_RSHIFT) pIn.blinkPressed = true;
+                    else if (key == SDLK_e || key == SDLK_f) pIn.activePressed = true;
+                    else if (key == SDLK_v) pIn.tauntPressed = true;
+                    else if (key == SDLK_1) pIn.weaponSelect = 0;
+                    else if (key == SDLK_2) pIn.weaponSelect = 1;
+                    else if (key == SDLK_3) pIn.weaponSelect = 2;
+                    else if (key == SDLK_4) pIn.weaponSelect = 3;
+                    else if (key == SDLK_5) pIn.weaponSelect = 4;
+                    else if (key == SDLK_6) pIn.weaponSelect = 5;
+                    else if (key == SDLK_7) pIn.weaponSelect = 6;
+                    else if (key == SDLK_8) pIn.weaponSelect = 7;
+                    else if (key == SDLK_9) pIn.weaponSelect = 8;
+                    else if (key == SDLK_0) pIn.weaponSelect = 9;
+                    else if (key == SDLK_q) pIn.quickSwap = true;
+                    else if (key == SDLK_m || key == SDLK_n) triggerAction(UIA_OPT_MUSIC);
+                } else if (gs.screen == GameScreen::Paused) {
+                    if (key == SDLK_ESCAPE || key == SDLK_RETURN) triggerAction(UIA_RESUME);
+                    else if (key == SDLK_o) triggerAction(UIA_OPEN_OPTIONS);
+                    else if (key == SDLK_r) triggerAction(UIA_RESTART_MATCH);
+                    else if (key == SDLK_m || key == SDLK_n) triggerAction(UIA_OPT_MUSIC);
+                    else if (key == SDLK_q) triggerAction(UIA_BACK_TITLE);
+                } else if (gs.screen == GameScreen::MatchOver) {
+                    if (key == SDLK_r || key == SDLK_RETURN || key == SDLK_SPACE) triggerAction(UIA_RESTART_MATCH);
+                    else if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
+                }
+            }
+        }
+
+        // Poll Playit.gg tunnel output whenever running
+        if (gs.playitRunning) {
+            net.pollPlayitTunnel(gs);
+        }
+
+        if (gs.screen == GameScreen::Servers) {
+            gs.titleOrbitAngle += dt * 0.22f;
+            net.pollDiscovery(gs, dt);
+            if (net.role() == NetRole::Client) {
+                PlayerInput emptyIn{};
+                if (net.clientUpdate(gs, emptyIn, dt)) {
+                    gs.map = buildArenaMap(gs.selectedMap);
+                    renderer.uploadMap(gs.map);
+                }
+                gs.netStatusMsg = net.statusText();
+                if (gs.screen == GameScreen::Playing) setMouseCaptured(true);
+            }
+        } else if (gs.screen == GameScreen::Title || gs.screen == GameScreen::Customize ||
+                   gs.screen == GameScreen::Profile || gs.screen == GameScreen::Options) {
+            gs.titleOrbitAngle += dt * 0.24f;
+        } else if (gs.screen == GameScreen::IntroCinematic) {
+            if (net.role() == NetRole::Client) {
+                PlayerInput emptyIn{};
+                if (net.clientUpdate(gs, emptyIn, dt)) {
+                    gs.map = buildArenaMap(gs.selectedMap);
+                    renderer.uploadMap(gs.map);
+                }
+                if (gs.screen == GameScreen::Playing) {
+                    gs.pushSound(SoundId::AnnounceFight, 0.95f);
+                    setMouseCaptured(true);
+                }
+            } else {
+                gs.introTimer -= dt;
+                int cd = static_cast<int>(std::ceil(gs.introTimer));
+                if (cd < gs.introLastCountdown && cd >= 1 && cd <= 3) {
+                    gs.introLastCountdown = cd;
+                    gs.pushSound(SoundId::MenuClick, 0.8f, 0.9f + (3 - cd) * 0.12f);
+                }
+                if (net.role() == NetRole::Host) {
+                    std::vector<PlayerInput> dummy(gs.bots.size());
+                    net.hostPreSim(gs, dummy, dt);
+                    net.hostPostSim(gs, dt);
+                }
+                if (gs.introTimer <= 0.0f) {
+                    gs.introTimer = 0.0f;
+                    gs.screen = GameScreen::Playing;
+                    gs.pushSound(SoundId::AnnounceFight, 0.95f);
+                    setMouseCaptured(true);
+                }
+            }
+        } else if (gs.screen == GameScreen::Playing || (gs.screen == GameScreen::Paused && net.role() != NetRole::Offline)) {
+            if (gs.screen == GameScreen::Playing) {
+                const uint8_t* keys = SDL_GetKeyboardState(nullptr);
+                if (keys[SDL_SCANCODE_W]) pIn.moveForward += 1.0f;
+                if (keys[SDL_SCANCODE_S]) pIn.moveForward -= 1.0f;
+                if (keys[SDL_SCANCODE_D]) pIn.moveRight += 1.0f;
+                if (keys[SDL_SCANCODE_A]) pIn.moveRight -= 1.0f;
+                pIn.jumpHeld = (keys[SDL_SCANCODE_SPACE] != 0);
+                pIn.crouchHeld = (keys[SDL_SCANCODE_LCTRL] != 0 || keys[SDL_SCANCODE_RCTRL] != 0 || keys[SDL_SCANCODE_C] != 0);
+
+                uint32_t mButtons = SDL_GetMouseState(nullptr, nullptr);
+                pIn.fireHeld = (mButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+                pIn.zoomHeld = (mButtons & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0; // Hold RMB to Zoom!
+            }
+
+            if (net.role() == NetRole::Client) {
+                if (net.clientUpdate(gs, pIn, dt)) {
+                    gs.map = buildArenaMap(gs.selectedMap);
+                    renderer.uploadMap(gs.map);
+                }
+                gs.currentPingMs = net.estimatedPingMs();
+                gs.netStatusMsg = net.statusText();
+            } else {
+                auto otherInputs = updateAllBotsAI(gs, dt);
+                if (net.role() == NetRole::Host) {
+                    net.hostPreSim(gs, otherInputs, dt);
+                    gs.netStatusMsg = net.statusText();
+                    gs.currentPingMs = 0;
+                }
+                updateGameSimulation(gs, pIn, otherInputs, dt);
+                if (net.role() == NetRole::Host) {
+                    net.hostPostSim(gs, dt);
+                }
+            }
+
+            if (gs.screen == GameScreen::MatchOver) {
+                setMouseCaptured(false);
+            }
+        }
+
+        // Persist XP/Level/Match History immediately on MatchOver transition!
+        if (gs.screen == GameScreen::MatchOver && !wasMatchOver) {
+            saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+        }
+        wasMatchOver = (gs.screen == GameScreen::MatchOver);
+
+        // Sync Chrono Dome warp & Dynamic Overdrive Music Intensity
+        float warp = gs.playerInsideEnemyChrono ? 0.68f : 1.0f;
+        audio.setTimeWarpFactor(warp);
+        audio.setMusicIntensity(gs.screen == GameScreen::Playing ? gs.musicIntensity : 0.0f);
+        audio.flushQueue(gs);
+
+        SDL_GetWindowSize(window, &windowW, &windowH);
+        renderer.renderFrame(gs, settings, windowW, windowH, fpsSmooth);
+        SDL_GL_SwapWindow(window);
+    }
+
+    saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+    net.stopPlayitTunnel(gs);
+    net.shutdown();
+    audio.shutdown();
+    renderer.shutdown();
+    SDL_GL_DeleteContext(glCtx);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

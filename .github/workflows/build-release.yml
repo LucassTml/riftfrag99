@@ -1,0 +1,53 @@
+name: Build Linux & Windows Release Zips
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 & OpenGL dev libraries
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libgl1-mesa-dev zip
+      - name: Build Linux binary
+        run: make -j$(nproc)
+      - name: Package Linux zip (with spoken voices + 24/7 server scripts)
+        run: |
+          mkdir -p dist/riftfrag-linux
+          cp -r riftfrag play.sh host_24_7_server.sh riftfrag-server.service setup_playit.sh update.sh README.md assets dist/riftfrag-linux/
+          cd dist && zip -r ../riftfrag-v4-linux-x86_64.zip riftfrag-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftfrag-v4-linux-x86_64
+          path: riftfrag-v4-linux-x86_64.zip
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 zip
+      - name: Build Windows riftfrag.exe
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Isrc \
+            src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp \
+            src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp \
+            -o riftfrag.exe $(pkg-config --cflags --libs sdl2) -lopengl32 -lws2_32 -static-libgcc -static-libstdc++
+      - name: Package Windows zip (with SDL2.dll + spoken voices)
+        run: |
+          mkdir -p dist/riftfrag-windows
+          cp -r riftfrag.exe /ucrt64/bin/SDL2.dll README.md assets dist/riftfrag-windows/
+          cd dist && zip -r ../riftfrag-v4-windows-x64.zip riftfrag-windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftfrag-v4-windows-x64
+          path: riftfrag-v4-windows-x64.zip

@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.16)
+project(riftfrag LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(RF_SOURCES
+    src/main.cpp
+    src/map_arena.cpp
+    src/physics.cpp
+    src/bot_ai.cpp
+    src/textures.cpp
+    src/audio.cpp
+    src/net.cpp
+    src/renderer.cpp
+)
+
+add_executable(riftfrag ${RF_SOURCES})
+
+find_package(SDL2 REQUIRED)
+find_package(OpenGL REQUIRED)
+
+target_include_directories(riftfrag PRIVATE ${SDL2_INCLUDE_DIRS} src)
+
+if(WIN32)
+    target_link_libraries(riftfrag PRIVATE
+        $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,${SDL2_LIBRARIES}>
+        OpenGL::GL
+        ws2_32
+    )
+    if(MSVC)
+        target_compile_options(riftfrag PRIVATE /O2 /W3)
+    else()
+        target_compile_options(riftfrag PRIVATE -O2 -Wall -Wextra)
+        target_link_options(riftfrag PRIVATE -mwindows -static-libgcc -static-libstdc++)
+    endif()
+else()
+    target_link_libraries(riftfrag PRIVATE
+        $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,${SDL2_LIBRARIES}>
+        OpenGL::GL
+        m
+    )
+    target_compile_options(riftfrag PRIVATE -O2 -Wall -Wextra)
+endif()
