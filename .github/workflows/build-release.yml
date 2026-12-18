@@ -43,16 +43,18 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 zip
       - name: Build Windows riftfrag.exe
         run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Isrc \
+          g++ -std=c++20 -O2 -Wall -Wextra -Isrc -I/ucrt64/include/SDL2 \
             src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp \
             src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp \
-            -o riftfrag.exe $(pkg-config --cflags --libs sdl2) -lopengl32 -lws2_32 -static-libgcc -static-libstdc++
+            -o riftfrag.exe -lSDL2 -lopengl32 -lws2_32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
       - name: Run Windows headless smoke test
         run: ./riftfrag.exe --smoke-test
-      - name: Package Windows zip (with SDL2.dll + spoken voices)
+      - name: Package Windows zip (with SDL2.dll + any runtime DLLs + spoken voices)
         run: |
           mkdir -p dist/riftfrag-windows
           cp -r riftfrag.exe /ucrt64/bin/SDL2.dll README.md assets dist/riftfrag-windows/
+          ldd ./riftfrag.exe | awk '/\/ucrt64\/bin\//{print $3}' | xargs -r -I{} cp -u {} dist/riftfrag-windows/
+          ls -la dist/riftfrag-windows/
           cd dist && zip -r ../riftfrag-v4-windows-x64.zip riftfrag-windows
       - uses: actions/upload-artifact@v4
         with:
