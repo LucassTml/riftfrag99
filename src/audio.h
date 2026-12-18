@@ -18,6 +18,10 @@ public:
     void setAnnouncerEnabled(bool enabled);
     void setTimeWarpFactor(float factor);
     void setMusicIntensity(float intensity); // 0.0..1.0 overdrive momentum music!
+    void setVolumes(float sfx, float music);   // 0..1 each
+    void setMusicTrack(int song);              // switches on the next 4-bar loop
+    static int songCount();
+    static const char* songName(int song);
 
 private:
     struct Impl;

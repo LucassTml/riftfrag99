@@ -39,67 +39,88 @@ struct DifficultyProfile {
     bool  suppressCorners;    // occasional splash/grenade shot on vanished targets
 };
 
+// Three anchor profiles (soft / mid / max) blended across the 7 difficulty levels.
+// Retuned: the old default ("Duelist") felt far too hard, so the curve is now much gentler.
 DifficultyProfile getProfile(BotDifficulty diff) {
-    switch (diff) {
-        case BotDifficulty::Recruit:
-            return {
-                5.0f,   // turnSpeed
-                0.102f, // aimSpread
-                0.32f,  // reactionTime
-                0.50f,  // leadFactor
-                0.0f,   // airGravityLead
-                0.24f,  // fireAngleTol
-                0.16f,  // bhopChance
-                0.35f,  // slideRate
-                0.78f,  // itemControlWeight
-                0.0f,   // preTimeWindow
-                1.05f,  // dashRate
-                0.95f,  // activeRate
-                1.18f,  // strafeMinTime
-                2.10f,  // strafeMaxTime
-                true,   // burstCadence
-                false   // suppressCorners
-            };
-        case BotDifficulty::Nightmare:
-            return {
-                13.8f,  // turnSpeed
-                0.015f, // aimSpread
-                0.06f,  // reactionTime
-                1.00f,  // leadFactor
-                0.80f,  // airGravityLead
-                0.095f, // fireAngleTol
-                0.95f,  // bhopChance
-                1.95f,  // slideRate
-                1.44f,  // itemControlWeight
-                3.6f,   // preTimeWindow
-                20.0f,  // dashRate
-                19.0f,  // activeRate
-                0.54f,  // strafeMinTime
-                1.24f,  // strafeMaxTime
-                false,  // burstCadence
-                true    // suppressCorners
-            };
-        case BotDifficulty::Duelist:
-        default:
-            return {
-                8.6f,   // turnSpeed
-                0.043f, // aimSpread
-                0.15f,  // reactionTime
-                0.86f,  // leadFactor
-                0.40f,  // airGravityLead
-                0.145f, // fireAngleTol
-                0.66f,  // bhopChance
-                1.10f,  // slideRate
-                1.15f,  // itemControlWeight
-                1.6f,   // preTimeWindow
-                6.2f,   // dashRate
-                6.5f,   // activeRate
-                0.76f,  // strafeMinTime
-                1.62f,  // strafeMaxTime
-                false,  // burstCadence
-                true    // suppressCorners
-            };
-    }
+    static const DifficultyProfile SOFT = {
+        2.2f,   // turnSpeed
+        0.20f,  // aimSpread
+        0.80f,  // reactionTime
+        0.25f,  // leadFactor
+        0.0f,   // airGravityLead
+        0.36f,  // fireAngleTol
+        0.0f,   // bhopChance
+        0.10f,  // slideRate
+        0.55f,  // itemControlWeight
+        0.0f,   // preTimeWindow
+        0.15f,  // dashRate
+        0.30f,  // activeRate
+        1.60f,  // strafeMinTime
+        2.80f,  // strafeMaxTime
+        true,   // burstCadence
+        false   // suppressCorners
+    };
+    static const DifficultyProfile MID = {
+        6.2f,   // turnSpeed
+        0.070f, // aimSpread
+        0.26f,  // reactionTime
+        0.72f,  // leadFactor
+        0.20f,  // airGravityLead
+        0.19f,  // fireAngleTol
+        0.40f,  // bhopChance
+        0.70f,  // slideRate
+        1.00f,  // itemControlWeight
+        0.8f,   // preTimeWindow
+        2.5f,   // dashRate
+        3.0f,   // activeRate
+        0.95f,  // strafeMinTime
+        1.90f,  // strafeMaxTime
+        false,  // burstCadence
+        true    // suppressCorners
+    };
+    static const DifficultyProfile MAX = {
+        13.8f,  // turnSpeed
+        0.015f, // aimSpread
+        0.06f,  // reactionTime
+        1.00f,  // leadFactor
+        0.80f,  // airGravityLead
+        0.095f, // fireAngleTol
+        0.95f,  // bhopChance
+        1.95f,  // slideRate
+        1.44f,  // itemControlWeight
+        3.6f,   // preTimeWindow
+        20.0f,  // dashRate
+        19.0f,  // activeRate
+        0.54f,  // strafeMinTime
+        1.24f,  // strafeMaxTime
+        false,  // burstCadence
+        true    // suppressCorners
+    };
+    // Level -> position on the soft..mid..max curve (0 = soft, 1 = mid, 2 = max)
+    static constexpr float POS[7] = {0.0f, 0.35f, 0.70f, 1.0f, 1.35f, 1.68f, 2.0f};
+    float t = POS[std::clamp(static_cast<int>(diff), 0, 6)];
+    const DifficultyProfile& A = (t <= 1.0f) ? SOFT : MID;
+    const DifficultyProfile& B = (t <= 1.0f) ? MID : MAX;
+    float k = (t <= 1.0f) ? t : (t - 1.0f);
+    auto L = [k](float a, float b) { return a + (b - a) * k; };
+    DifficultyProfile r{};
+    r.turnSpeed = L(A.turnSpeed, B.turnSpeed);
+    r.aimSpread = L(A.aimSpread, B.aimSpread);
+    r.reactionTime = L(A.reactionTime, B.reactionTime);
+    r.leadFactor = L(A.leadFactor, B.leadFactor);
+    r.airGravityLead = L(A.airGravityLead, B.airGravityLead);
+    r.fireAngleTol = L(A.fireAngleTol, B.fireAngleTol);
+    r.bhopChance = L(A.bhopChance, B.bhopChance);
+    r.slideRate = L(A.slideRate, B.slideRate);
+    r.itemControlWeight = L(A.itemControlWeight, B.itemControlWeight);
+    r.preTimeWindow = L(A.preTimeWindow, B.preTimeWindow);
+    r.dashRate = L(A.dashRate, B.dashRate);
+    r.activeRate = L(A.activeRate, B.activeRate);
+    r.strafeMinTime = L(A.strafeMinTime, B.strafeMinTime);
+    r.strafeMaxTime = L(A.strafeMaxTime, B.strafeMaxTime);
+    r.burstCadence = static_cast<int>(diff) <= static_cast<int>(BotDifficulty::Recruit);
+    r.suppressCorners = static_cast<int>(diff) >= static_cast<int>(BotDifficulty::Regular);
+    return r;
 }
 
 struct ArchetypeProfile {
@@ -1617,7 +1638,7 @@ WeaponType chooseBestWeapon(const GameState& gs,
                 if (hasLOS && targetLowHP && dist > 8.5f) {
                     score += targetVeryLowHP ? 34.0f : 20.0f;
                 }
-                if (hasLOS && targetAirborne && dist > 11.0f && gs.difficulty != BotDifficulty::Recruit) {
+                if (hasLOS && targetAirborne && dist > 11.0f && !isEasyDifficulty(gs.difficulty)) {
                     score += 20.0f;
                 }
                 if (!hasLOS) score -= 24.0f;
@@ -1697,6 +1718,20 @@ WeaponType chooseBestWeapon(const GameState& gs,
                     if (nearWalls && dist <= 22.0f)     score += 22.0f;
                     if (!target || target->health >= 55) score += 16.0f;
                 }
+                break;
+
+            case WeaponType::DesertEagle:
+                // Precise sidearm: good mid/long backup, weaker than real long-range weapons
+                if (dist >= 7.0f && dist <= 32.0f) score = 76.0f - std::fabs(dist - 16.0f) * 0.7f;
+                else score = 58.0f;
+                if (!hasLOS) score -= 18.0f;
+                break;
+
+            case WeaponType::Sword:
+                // Only worth it when the target is already in blade range
+                if (dist < 2.6f) score = 128.0f;
+                else if (dist < 4.5f) score = (bot.archetype == BotArchetype::Berserker) ? 84.0f : 40.0f;
+                else score = 0.0f;
                 break;
 
             default:
@@ -2289,6 +2324,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 case WeaponType::Nova:       idealDist = 15.0f; break;
                 case WeaponType::IonLance:   idealDist = 19.5f; break;
                 case WeaponType::Railgun:    idealDist = 22.0f; break;
+                case WeaponType::DesertEagle: idealDist = 15.0f; break;
+                case WeaponType::Sword:      idealDist = 1.4f;  break;
                 default: break;
             }
 
@@ -2597,7 +2634,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     // 7E. Bunnyhopping during pursuit/navigation, CTF sprints & combat (nonstop for SpeedDemon!)
     float effBhopChance = clampf(cfg.bhopChance * arch.bhopMult, 0.05f, 0.98f);
     if (ctf.active && (ctf.carryingEnemyFlag || goal.label == "RETURN FLAG" || goal.label == "INTERCEPT")) {
-        effBhopChance = std::max(effBhopChance, (gs.difficulty == BotDifficulty::Recruit) ? 0.40f : 0.80f);
+        effBhopChance = std::max(effBhopChance, isEasyDifficulty(gs.difficulty) ? 0.40f : 0.80f);
     }
     const bool bhopSafe = isGroundSafeAt(map, bot.pos + wishWorldDir * 2.5f) &&
                           (!isOpenVoidMap(map) || hasFloorUnder(map, bot.pos + wishWorldDir * 4.2f));
@@ -2659,10 +2696,10 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             if (emergencyVoidWallSave) {
                 wallKickProb = 1.0f;
             } else if (climbingToGoal) {
-                wallKickProb = (gs.difficulty == BotDifficulty::Recruit) ? 0.35f : 0.72f;
+                wallKickProb = isEasyDifficulty(gs.difficulty) ? 0.35f : 0.72f;
             } else if (agileEscapeOrRun) {
                 float diffMult = (gs.difficulty == BotDifficulty::Nightmare) ? 1.55f :
-                                 (gs.difficulty == BotDifficulty::Recruit ? 0.45f : 1.0f);
+                                 (isEasyDifficulty(gs.difficulty) ? 0.45f : 1.0f);
                 float archChance = (bot.archetype == BotArchetype::SpeedDemon) ? 2.4f :
                                    (bot.archetype == BotArchetype::Berserker ? 1.8f : 1.1f);
                 wallKickProb = clampf(archChance * diffMult * dt, 0.0f, 0.45f);
@@ -2836,6 +2873,14 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         if (bot.weapon == WeaponType::Lightning && distToTarget > 20.5f) {
             inEffectiveRange = false;
         }
+        if (bot.weapon == WeaponType::Sword && distToTarget > SWORD_RANGE + 0.4f) {
+            inEffectiveRange = false;
+        }
+        // Quick melee when an enemy is right in the bot's face
+        if (distToTarget < MELEE_RANGE && angErr <= 0.6f && bot.meleeCooldown <= 0.0f &&
+            bot.weapon != WeaponType::Sword && gs.rand01() < dt * (isEasyDifficulty(gs.difficulty) ? 1.0f : 3.0f)) {
+            input.meleePressed = true;
+        }
 
         if (inEffectiveRange && angErr <= tol && canUseWeapon(bot, bot.weapon)) {
             wantFire = true;
@@ -2940,6 +2985,89 @@ std::vector<PlayerInput> updateAllBotsAI(GameState& gs, float dt) {
         inputs.push_back(updateBotAI(gs, static_cast<int>(i), dt));
     }
     return inputs;
+}
+
+} // namespace rf
+
+namespace rf {
+
+// ============================================================================
+// Bot chat: jokes, banter, and replies to human chat (offline + host only)
+// ============================================================================
+void updateBotChat(GameState& gs, float dt) {
+    static const char* JOKES[] = {
+        "WHY DID THE RAILGUN BREAK UP? TOO MANY ISSUES WITH COMMITMENT... AND RANGE.",
+        "I ASKED FOR A HEALTH PACK. THEY GAVE ME A SALAD.",
+        "MY AIM IS FINE. THE MAP KEEPS MOVING.",
+        "KNOCK KNOCK. WHO'S THERE? ROCKET. ROCKET WH- BOOM.",
+        "I'M NOT CAMPING, I'M ON A STRATEGIC PICNIC.",
+        "PRO TIP: THE FLOOR IS LAVA. LITERALLY, ON THIS MAP.",
+        "I UPGRADED MY AI. NOW I MISS FASTER.",
+        "WHAT'S A BOT'S FAVORITE SNACK? MICRO-CHIPS.",
+        "IF YOU CAN READ THIS, YOU'RE STANDING STILL. SHOOT ME!",
+        "MY THERAPIST SAYS I HAVE RESPAWN ISSUES.",
+        "THAT WASN'T A MISS. IT WAS A WARNING SHOT. TWELVE WARNING SHOTS.",
+        "WHO PUT A TELEPORTER THERE? I WAS GOING TO THE KITCHEN.",
+        "I RAN THE NUMBERS. I'M STILL LOSING.",
+        "SLIDE KILLS ARE JUST AGGRESSIVE SITTING.",
+        "THE KATANA IS SHARP. MY JOKES ARE NOT.",
+        "ROCKET JUMPING IS JUST FLYING WITH EXTRA STEPS.",
+        "I'M 90 PERCENT SURE THAT QUAD WAS MINE.",
+        "LAG? NO, I JUST THINK SLOWLY ON PURPOSE.",
+    };
+    static const char* BANTER[] = {
+        "GG SO FAR.", "WHO KEEPS STEALING THE MEGA HEALTH?", "NICE SHOT, I GUESS.",
+        "I'M COMING FOR YOU.", "TEAMWORK? NEVER HEARD OF IT.", "HEADSHOTS ONLY FROM NOW ON.",
+        "THAT WAS LUCK AND YOU KNOW IT.", "STOP HIDING BEHIND THE CRATES!",
+    };
+    static const char* REPLIES[] = {
+        "LOL", "SAYS THE ONE WHO KEEPS RESPAWNING.", "BIG WORDS FROM A SMALL HITBOX.",
+        "I'M A BOT, I DON'T HAVE FEELINGS. ...OK MAYBE A LITTLE.", "AGREED. NOW HOLD STILL.",
+        "TYPE LESS, SHOOT MORE!", "BEEP BOOP. THAT MEANS 'NICE TRY'.", "GOOD LUCK, YOU'LL NEED IT.",
+    };
+    auto randomBot = [&]() -> const Fighter* {
+        std::vector<const Fighter*> pool;
+        for (const auto& b : gs.bots) if (b.isBot) pool.push_back(&b);
+        if (pool.empty()) return nullptr;
+        size_t i = static_cast<size_t>(gs.rand01() * static_cast<float>(pool.size()));
+        return pool[std::min(i, pool.size() - 1)];
+    };
+
+    // Reply when a human says something
+    static uint32_t seenSeq = 0;
+    static float replyTimer = -1.0f;
+    if (gs.chatSeq != seenSeq) {
+        bool fromHuman = !gs.chat.empty();
+        if (fromHuman) {
+            const std::string& who = gs.chat.back().name;
+            for (const auto& b : gs.bots) if (b.isBot && b.name == who) fromHuman = false;
+        }
+        seenSeq = gs.chatSeq;
+        if (fromHuman && gs.rand01() < 0.75f) replyTimer = gs.randRange(1.0f, 2.5f);
+    }
+    if (replyTimer >= 0.0f) {
+        replyTimer -= dt;
+        if (replyTimer < 0.0f) {
+            if (const Fighter* b = randomBot()) {
+                gs.pushChat(b->name, REPLIES[static_cast<int>(gs.rand01() * 7.99f)], b->accentColor);
+                seenSeq = gs.chatSeq;
+            }
+        }
+    }
+
+    // Occasional jokes and banter during a match
+    if (gs.screen != GameScreen::Playing) return;
+    gs.botChatTimer -= dt;
+    if (gs.botChatTimer <= 0.0f) {
+        gs.botChatTimer = gs.randRange(22.0f, 45.0f);
+        if (const Fighter* b = randomBot()) {
+            bool joke = gs.rand01() < 0.6f;
+            const char* line = joke ? JOKES[static_cast<int>(gs.rand01() * 17.99f)]
+                                    : BANTER[static_cast<int>(gs.rand01() * 7.99f)];
+            gs.pushChat(b->name, line, b->accentColor);
+            seenSeq = gs.chatSeq;
+        }
+    }
 }
 
 } // namespace rf

@@ -16,4 +16,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt);
 // Convenience helper returning inputs for all active bots in gs.bots.
 std::vector<PlayerInput> updateAllBotsAI(GameState& gs, float dt);
 
+// Bot chat: periodic jokes/banter and replies to human chat lines (run on offline games and on the host).
+void updateBotChat(GameState& gs, float dt);
+
 } // namespace rf

@@ -166,7 +166,7 @@ struct Mat4 {
 // Customization, XP Leveling & Unlockable Cosmetics
 // ============================================================================
 
-inline constexpr int PALETTE_COUNT = 12;
+inline constexpr int PALETTE_COUNT = 18;
 inline const Vec3 ARMOR_PALETTE[PALETTE_COUNT] = {
     {1.00f, 0.20f, 0.24f}, // 0: Crimson (Lv1)
     {0.12f, 0.90f, 1.00f}, // 1: Cyber Cyan (Lv1)
@@ -179,15 +179,23 @@ inline const Vec3 ARMOR_PALETTE[PALETTE_COUNT] = {
     {0.08f, 1.00f, 0.65f}, // 8: Neon Emerald (Unlocks Lv2)
     {1.00f, 0.92f, 0.32f}, // 9: Hyper Gold (Unlocks Lv4)
     {0.82f, 0.96f, 1.00f}, // 10: Plasma Ice (Unlocks Lv7)
-    {1.00f, 0.16f, 0.56f}  // 11: Void Prism (Unlocks Lv8)
+    {1.00f, 0.16f, 0.56f}, // 11: Void Prism (Unlocks Lv8)
+    {0.95f, 0.62f, 0.52f}, // 12: Rose Gold (Lv10)
+    {0.10f, 0.78f, 0.74f}, // 13: Arctic Teal (Lv11)
+    {0.85f, 0.06f, 0.04f}, // 14: Inferno Red (Lv12)
+    {0.75f, 1.00f, 0.05f}, // 15: Hyper Neon (Lv13)
+    {0.40f, 0.18f, 0.85f}, // 16: Galaxy (Lv14)
+    {0.12f, 0.12f, 0.14f}  // 17: Stealth Black (Lv15)
 };
 
 inline const char* ARMOR_PALETTE_NAMES[PALETTE_COUNT] = {
     "CRIMSON", "CYBER CYAN", "TOXIC LIME", "SOLAR GOLD",
     "NEON MAGENTA", "BLAZE ORANGE", "VOID VIOLET", "CHROME",
-    "EMERALD [LV2]", "HYPER GOLD [LV4]", "PLASMA ICE [LV7]", "VOID PRISM [LV8]"
+    "EMERALD [LV2]", "HYPER GOLD [LV4]", "PLASMA ICE [LV7]", "VOID PRISM [LV8]",
+    "ROSE GOLD [LV10]", "ARCTIC TEAL [LV11]", "INFERNO RED [LV12]", "HYPER NEON [LV13]",
+    "GALAXY [LV14]", "STEALTH BLACK [LV15]"
 };
-inline const int PALETTE_UNLOCK_LV[PALETTE_COUNT] = {1,1,1,1,1,1,1,1, 2,4,7,8};
+inline const int PALETTE_UNLOCK_LV[PALETTE_COUNT] = {1,1,1,1,1,1,1,1, 2,4,7,8, 10,11,12,13,14,15};
 
 inline constexpr int CHASSIS_COUNT = 6;
 inline const char* CHASSIS_NAMES[CHASSIS_COUNT] = {
@@ -195,23 +203,25 @@ inline const char* CHASSIS_NAMES[CHASSIS_COUNT] = {
 };
 inline const int CHASSIS_UNLOCK_LV[CHASSIS_COUNT] = {1, 1, 1, 1, 3, 6};
 
-inline constexpr int VISOR_COUNT = 6;
+inline constexpr int VISOR_COUNT = 9;
 inline const char* VISOR_NAMES[VISOR_COUNT] = {
-    "CYCLOPS", "TWIN OPTICS", "SKULL GRID", "CROWN", "HALO ARC", "INFERNO"
+    "CYCLOPS", "TWIN OPTICS", "SKULL GRID", "CROWN", "HALO ARC", "INFERNO", "VIPER SLIT", "STAR CROWN", "GHOST MASK"
 };
-inline const int VISOR_UNLOCK_LV[VISOR_COUNT] = {1, 1, 1, 1, 2, 5};
+inline const int VISOR_UNLOCK_LV[VISOR_COUNT] = {1, 1, 1, 1, 2, 5, 6, 9, 12};
 
-inline constexpr int AURA_COUNT = 4;
+inline constexpr int AURA_COUNT = 7;
 inline const char* AURA_NAMES[AURA_COUNT] = {
-    "NONE", "SPARK TRAIL", "CYBER RINGS", "RIFT FLAME"
+    "NONE", "SPARK TRAIL", "CYBER RINGS", "RIFT FLAME", "HALO CROWN", "VOID ORBIT", "STORM CLOUD"
 };
-inline const int AURA_UNLOCK_LV[AURA_COUNT] = {1, 3, 5, 8};
+inline const int AURA_UNLOCK_LV[AURA_COUNT] = {1, 3, 5, 8, 10, 12, 15};
 
 inline int xpNeededForLevel(int lv) {
     return 400 + (lv - 1) * 250;
 }
 
 inline const char* rankTitleForLevel(int lv) {
+    if (lv >= 25) return "RIFT IMMORTAL";
+    if (lv >= 20) return "ARENA LEGEND";
     if (lv >= 15) return "QUAKE GOD";
     if (lv >= 10) return "RIFT WARLORD";
     if (lv >= 7)  return "CYBER CHAMPION";
@@ -249,7 +259,8 @@ struct ProfileStats {
     int totalFlagCaptures = 0;
     int bestKillStreak = 0;
     int totalMedals = 0;
-    std::array<int, 10> weaponKills = {};
+    std::array<int, 12> weaponKills = {};   // one per WeaponType (static_assert below)
+    int totalHeadshots = 0;
     std::vector<MatchHistoryEntry> history; // last 12 matches for graph!
 
     bool addXP(int amount) {
@@ -302,8 +313,15 @@ enum class WeaponType : int {
     Grenade    = 7, // [8] Lobber Grenade bouncing shells (pickup)
     IonLance   = 8, // [9] Thermal Ion Lance precision beam (pickup)
     Nova       = 9, // [0] Singularity BFG zapping orb (rare pickup)
-    COUNT      = 10
+    DesertEagle = 10, // [Z] Desert Eagle hand-cannon sidearm (STARTER, 2x headshots)
+    Sword      = 11, // [X] Rift Katana melee blade (STARTER)
+    COUNT      = 12
 };
+
+constexpr int WEAPON_COUNT = static_cast<int>(WeaponType::COUNT);
+static_assert(WEAPON_COUNT == 12, "update ProfileStats::weaponKills size");
+
+inline bool isMeleeWeapon(WeaponType w) { return w == WeaponType::Sword; }
 
 enum class ActiveAbilityType : int {
     None = 0,
@@ -430,14 +448,19 @@ inline const char* mapDisplayName(MapId id) {
 enum class BattleMode : int {
     FreeForAll = 0,
     VsTeamBots = 1,
-    CaptureTheFlag = 2 // Red vs Blue CTF!
+    CaptureTheFlag = 2, // Red vs Blue CTF!
+    ArenaTour = 3       // Free-for-all across all 5 main maps; points carry over between rounds
 };
+
+constexpr int TOUR_ROUNDS = 5;            // Foundry, Skyline, CryoLab, Obsidian, Neon
+constexpr int TOUR_FRAG_LIMIT = 15;
 
 inline const char* battleModeName(BattleMode m) {
     switch (m) {
         case BattleMode::FreeForAll:     return "FREE-FOR-ALL";
         case BattleMode::VsTeamBots:     return "1 VS BOTS";
         case BattleMode::CaptureTheFlag: return "CAPTURE THE FLAG";
+        case BattleMode::ArenaTour:      return "ARENA TOUR";
         default:                         return "FFA";
     }
 }
@@ -485,10 +508,29 @@ enum class MutatorType : int {
 };
 
 enum class BotDifficulty : int {
-    Recruit = 0,
-    Duelist = 1,
-    Nightmare = 2
+    Practice = 0,
+    Rookie = 1,
+    Recruit = 2,
+    Regular = 3,
+    Duelist = 4,
+    Veteran = 5,
+    Nightmare = 6,
+    COUNT = 7
 };
+
+inline const char* difficultyName(BotDifficulty d) {
+    switch (d) {
+        case BotDifficulty::Practice:  return "PRACTICE";
+        case BotDifficulty::Rookie:    return "ROOKIE";
+        case BotDifficulty::Recruit:   return "RECRUIT";
+        case BotDifficulty::Regular:   return "REGULAR";
+        case BotDifficulty::Duelist:   return "DUELIST";
+        case BotDifficulty::Veteran:   return "VETERAN";
+        case BotDifficulty::Nightmare: return "NIGHTMARE";
+        default:                       return "REGULAR";
+    }
+}
+inline bool isEasyDifficulty(BotDifficulty d) { return static_cast<int>(d) <= static_cast<int>(BotDifficulty::Recruit); }
 
 enum class BotArchetype : int {
     Tactician = 0,
@@ -524,7 +566,8 @@ enum class MedalType : int {
     Denied,
     FlagCapture,
     Unstoppable,
-    Godlike
+    Godlike,
+    Headshot
 };
 
 enum class GameScreen : int {
@@ -646,8 +689,17 @@ inline const WeaponStats WEAPON_TABLE[static_cast<int>(WeaponType::COUNT)] = {
     {"FLAK-SHREDDER",   "FLK", 0.76f, 18, 1.4f,   7.2f, 1,  30, 14, 34.0f, {1.00f, 0.52f, 0.12f}}, // [7] PICKUP
     {"LOBBER GRENADE",  "GRN", 0.78f, 94, 5.2f,  18.0f, 1,  24, 10, 23.0f, {0.42f, 1.00f, 0.28f}}, // [8] PICKUP
     {"THERMAL LANCE",   "ION", 0.42f, 38, 0.0f,   6.5f, 1,  48, 22,  0.0f, {1.00f, 0.78f, 0.18f}}, // [9] PICKUP
-    {"SINGULARITY BFG", "NVA", 1.65f,120, 7.6f,  22.0f, 1,   6,  3, 17.5f, {1.00f, 0.18f, 0.62f}}  // [0] PICKUP
+    {"SINGULARITY BFG", "NVA", 1.65f,120, 7.6f,  22.0f, 1,   6,  3, 17.5f, {1.00f, 0.18f, 0.62f}}, // [0] PICKUP
+    {"DESERT EAGLE",    "DGL", 0.40f, 40, 0.0f,   6.0f, 1,  35, 21,  0.0f, {1.00f, 0.86f, 0.62f}}, // [Z] STARTER
+    {"RIFT KATANA",     "SWD", 0.50f, 65, 0.0f,   9.0f, 0,   1,  1,  0.0f, {0.55f, 0.95f, 1.00f}}  // [X] STARTER
 };
+
+// Quick melee (mouse side button): short-range bash usable with any weapon
+constexpr int   MELEE_DAMAGE   = 25;
+constexpr float MELEE_RANGE    = 2.3f;
+constexpr float MELEE_COOLDOWN = 0.65f;
+constexpr float SWORD_RANGE    = 2.9f;
+constexpr float HEADSHOT_ZONE  = 0.80f; // top 20% of the body counts as the head
 
 // Fighter physical dimensions & movement
 constexpr float FIGHTER_HALF_W       = 0.48f;
@@ -727,6 +779,11 @@ struct NavNode {
     std::vector<NavLink> links;
 };
 
+struct StairRun {   // metadata recorded by the stair builders (used by tests / bots)
+    Vec3 bottom;    // floor point just before the first step
+    Vec3 top;       // point on the last step
+};
+
 struct ArenaMap {
     MapId id = MapId::Foundry;
     std::string name;
@@ -736,6 +793,7 @@ struct ArenaMap {
     std::vector<Pickup> pickups;
     std::vector<SpawnPoint> spawns;
     std::vector<NavNode> navNodes;
+    std::vector<StairRun> stairs;
     Vec3 ambientColor = {0.32f, 0.32f, 0.38f};
     Vec3 fogColor = {0.07f, 0.07f, 0.12f};
     float fogStart = 30.0f;
@@ -813,6 +871,18 @@ enum UIAction : int {
     UIA_OPT_MUSIC,
     UIA_OPT_ANNOUNCER,
     UIA_OPT_FULLSCREEN,
+    UIA_OPT_TAB_BASE = 320,      // +0..3 (GAME, VIDEO, AUDIO, CONTROLS)
+    UIA_OPT_SFX_DEC = 330,
+    UIA_OPT_SFX_INC,
+    UIA_OPT_MUSVOL_DEC,
+    UIA_OPT_MUSVOL_INC,
+    UIA_OPT_ZOOMSENS_DEC,
+    UIA_OPT_ZOOMSENS_INC,
+    UIA_OPT_AUTOSWITCH,
+    UIA_OPT_FLASH,
+    UIA_OPT_TRACK,
+    UIA_OPT_RESET_BINDS,
+    UIA_OPT_BIND_BASE = 360,     // +0..BIND_COUNT-1
     // Servers Screen
     UIA_SRV_HOST = 400,
     UIA_SRV_EDIT_NAME,
@@ -863,6 +933,7 @@ struct PlayerInput {
     bool blinkPressed = false;  // Permanent Phase Dash [SHIFT]
     bool activePressed = false; // Limited-Use Active Pickup [E / F]
     bool tauntPressed = false;  // Quick-Taunt [V]
+    bool meleePressed = false;  // Quick melee [Mouse side button]
     int weaponSelect = -1;      // 0..9, -1 = none
     int weaponWheel = 0;        // -1 / +1
     bool quickSwap = false;
@@ -913,11 +984,16 @@ struct Fighter {
     WeaponType prevWeapon = WeaponType::PulseRifle;
     // ONLY PulseRifle [1] unlocked on spawn — Shotgun [2] through BFG [0] are map pickups!
     std::array<bool, static_cast<int>(WeaponType::COUNT)> hasWeapon = {
-        true, false, false, false, false, false, false, false, false, false
+        true, false, false, false, false, false, false, false, false, false, true, true
     };
     std::array<int, static_cast<int>(WeaponType::COUNT)> ammo = {
-        80, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 21, 1
     };
+    float meleeCooldown = 0.0f;
+    float meleeAnim = 0.0f;   // 1 -> 0 quick-melee / sword swing animation
+    int headshots = 0;      // headshot kills
+    int headshotHits = 0;   // headshot hits (drives client hit markers)
+    bool autoSwitchPickup = true; // switch to newly picked-up weapons
     float fireCooldown = 0.0f;
     float weaponSwitchAnim = 0.0f;
     float weaponRecoil = 0.0f;
@@ -1068,6 +1144,13 @@ struct KillPopup {
     int xpBonus = 100;
 };
 
+struct ChatLine {
+    std::string name;
+    std::string text;
+    Vec3 color = {1.0f, 1.0f, 1.0f};
+    float timer = 10.0f;
+};
+
 struct SoundRequest {
     SoundId id;
     float volume = 1.0f;
@@ -1107,6 +1190,23 @@ struct ServerInfo {
     float lastSeenTime = 0.0f;
 };
 
+// Rebindable controls. Codes: SDL scancode, or BIND_MOUSE_BASE + SDL mouse button.
+enum BindAction : int {
+    BIND_FORWARD = 0, BIND_BACK, BIND_LEFT, BIND_RIGHT,
+    BIND_JUMP, BIND_CROUCH, BIND_DASH, BIND_ABILITY, BIND_MELEE,
+    BIND_QUICKSWAP, BIND_TAUNT, BIND_CHAT, BIND_DEAGLE, BIND_SWORD, BIND_ZOOM,
+    BIND_COUNT
+};
+constexpr int BIND_MOUSE_BASE = 1000;
+inline const char* bindActionName(int a) {
+    static const char* names[BIND_COUNT] = {
+        "MOVE FORWARD", "MOVE BACK", "STRAFE LEFT", "STRAFE RIGHT",
+        "JUMP", "CROUCH / SLIDE", "PHASE DASH", "USE ABILITY", "QUICK MELEE",
+        "QUICK SWAP", "TAUNT", "CHAT", "DESERT EAGLE", "RIFT KATANA", "ZOOM (HOLD)"
+    };
+    return (a >= 0 && a < BIND_COUNT) ? names[a] : "?";
+}
+
 // PS2 Options + Max FPS VSync Control + FOV + Audio
 struct RenderSettings {
     int resPreset = 1;           // 0: 854x480, 1: 960x540, 2: 1280x720
@@ -1121,6 +1221,13 @@ struct RenderSettings {
     bool musicEnabled = true;
     bool announcerEnabled = true;
     bool fullscreen = false;
+    float sfxVolume = 0.8f;         // 0..1
+    float musicVolume = 0.6f;       // 0..1
+    float zoomSensMult = 0.56f;     // mouse sensitivity multiplier while zoomed (RMB)
+    bool autoSwitchOnPickup = true; // switch to a newly picked-up weapon
+    bool reducedFlash = true;       // softer muzzle flashes / screen flashes (photosensitivity)
+    int musicTrack = 0;             // 0 = auto (per map), 1..N fixed track
+    std::array<int, BIND_COUNT> binds{}; // see BindAction; filled with defaults by resetBinds()
 };
 
 struct GameState {
@@ -1129,7 +1236,7 @@ struct GameState {
     NetRole netRole = NetRole::Offline;
     int localPlayerId = 0;
 
-    BotDifficulty difficulty = BotDifficulty::Duelist;
+    BotDifficulty difficulty = BotDifficulty::Regular;
     BattleMode battleMode = BattleMode::FreeForAll;
     MutatorMode mutatorMode = MutatorMode::Off;
     MapId selectedMap = MapId::Foundry;
@@ -1192,7 +1299,27 @@ struct GameState {
     bool matchPointAnnounced = false;
     float musicIntensity = 0.0f; // 0..1 drives overdrive synth & arena lighting!
 
+    // Chat (online + bot banter)
+    std::vector<ChatLine> chat;
+    bool chatOpen = false;
+    int optionsTab = 0;          // 0 GAME, 1 VIDEO, 2 AUDIO, 3 CONTROLS
+    int rebindingAction = -1;  // Options > Controls: waiting for a key/button
+    bool rebindArmed = false;  // ignore the click that started the rebind
+    std::array<std::string, BIND_COUNT> bindNames; // display names (filled by main)
+    uint32_t chatSeq = 0;   // increments on every pushChat (host relays new lines)
+    std::string chatInput;
+    std::vector<std::string> outgoingChat;
+    std::string musicTrackName;   // lines typed locally, consumed by NetManager
+    float botChatTimer = 9.0f;
+
+    // Arena Tour (5-map points run)
+    int tourRound = 0;                      // 0-based index into the tour
+    bool tourFinished = false;
+    std::vector<std::pair<std::string, int>> tourPoints; // name -> points (sorted for display)
+    std::vector<std::pair<std::string, int>> tourRoundResult; // last round: name -> points earned
+
     // HUD transient feedback & Kill Popup
+    float headshotMarkerTimer = 0.0f;
     float hitmarkerTimer = 0.0f;
     bool  hitmarkerKill = false;
     KillPopup killPopup;
@@ -1248,6 +1375,12 @@ struct GameState {
 
     void pushSound(SoundId id, float vol = 1.0f, float pitch = 1.0f, float pan = 0.0f) {
         soundQueue.push_back({id, vol, pitch, pan});
+    }
+
+    void pushChat(const std::string& who, const std::string& text, const Vec3& col = {0.9f, 0.95f, 1.0f}) {
+        chat.push_back({who, text, col, 10.0f});
+        ++chatSeq;
+        if (chat.size() > 8) chat.erase(chat.begin());
     }
 
     void pushFeed(const std::string& msg, const Vec3& col = {0.95f, 0.95f, 0.95f}) {

@@ -48,7 +48,12 @@ struct DamageMeta {
     bool isReflected = false;
     bool isBankShot = false;
     bool isCoreNuke = false;
+    bool isHeadshot = false;
+    bool isMelee = false;
 };
+
+// True if a hitscan impact point lies in the target's head zone (top 20% of the body).
+inline bool isHeadHit(const Fighter& t, const Vec3& hitPt);
 
 // ----------------------------------------------------------------------------
 // Helpers: Fighter Roster Iteration, Mutator Queries, Chrono Domes, Audio, VFX
@@ -390,6 +395,11 @@ float raycastFighter(const Vec3& origin, const Vec3& dir, const Fighter& target,
     return raycastAABB(origin, dir, bmin, bmax, maxDist);
 }
 
+inline bool isHeadHit(const Fighter& t, const Vec3& hitPt) {
+    float h = fighterHeight(t);
+    return hitPt.y >= t.pos.y + h * HEADSHOT_ZONE;
+}
+
 // Generous finite vertical cylinder intersection for Arc-Lightning tracking beam
 float raycastFighterCylinder(const Vec3& origin, const Vec3& dir, const Fighter& target,
                              float maxDist, float radius) {
@@ -457,7 +467,49 @@ void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName, c
     gs.winnerName = winnerName;
     gs.screen = GameScreen::MatchOver;
 
-    if (playerWon) {
+    bool tourHandled = false;
+    if (gs.battleMode == BattleMode::ArenaTour) {
+        // Round points: frags + placement bonus (1st +5, 2nd +3, 3rd +1); totals carry across all 5 maps.
+        struct Row { std::string name; int frags; };
+        std::vector<Row> rows;
+        forEachFighter(gs, [&](const Fighter& f) { rows.push_back({f.name, f.frags}); });
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.frags > b.frags; });
+        gs.tourRoundResult.clear();
+        for (size_t i = 0; i < rows.size(); ++i) {
+            int pts = rows[i].frags + (i == 0 ? 5 : i == 1 ? 3 : i == 2 ? 1 : 0);
+            gs.tourRoundResult.push_back({rows[i].name, pts});
+            auto it = std::find_if(gs.tourPoints.begin(), gs.tourPoints.end(),
+                                   [&](const std::pair<std::string, int>& p) { return p.first == rows[i].name; });
+            if (it != gs.tourPoints.end()) it->second += pts;
+            else gs.tourPoints.push_back({rows[i].name, pts});
+        }
+        std::stable_sort(gs.tourPoints.begin(), gs.tourPoints.end(),
+                         [](const std::pair<std::string, int>& a, const std::pair<std::string, int>& b) { return a.second > b.second; });
+        gs.tourFinished = (gs.tourRound >= TOUR_ROUNDS - 1);
+        std::string roundTag = "ROUND " + std::to_string(gs.tourRound + 1) + "/" + std::to_string(TOUR_ROUNDS);
+        if (gs.tourFinished && !gs.tourPoints.empty()) {
+            gs.winnerName = gs.tourPoints.front().first;
+            gs.playerWon = (gs.winnerName == gs.player.name);
+            if (gs.playerWon) {
+                gs.player.xpEarnedMatch += 500;
+                gs.setBanner("ARENA TOUR CHAMPION! (+500 XP)", {0.25f, 1.0f, 0.55f}, 7.0f);
+                gs.pushSound(SoundId::AnnounceVictory, 1.0f, 1.0f, 0.0f);
+            } else {
+                gs.setBanner("TOUR CHAMPION: " + gs.winnerName, loseBannerCol, 7.0f);
+                gs.pushSound(SoundId::AnnounceDefeat, 1.0f, 1.0f, 0.0f);
+            }
+        } else {
+            if (playerWon) gs.player.xpEarnedMatch += 100;
+            gs.setBanner(roundTag + " WON BY " + winnerName, playerWon ? Vec3{0.25f, 1.0f, 0.55f} : loseBannerCol, 6.0f);
+            gs.pushSound(playerWon ? SoundId::AnnounceVictory : SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
+        }
+        playerWon = gs.playerWon;
+        tourHandled = true;
+    }
+
+    if (tourHandled) {
+        // banners already set above
+    } else if (playerWon) {
         gs.player.xpEarnedMatch += 300;
         gs.setBanner("VICTORY! ARENA DOMINATED (+300 XP)", {0.25f, 1.0f, 0.55f}, 6.0f);
         gs.pushSound(SoundId::AnnounceVictory, 1.0f, 1.0f, 0.0f);
@@ -516,6 +568,13 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
         return 0;
     }
 
+    // Easier bot difficulties deal less damage to human players.
+    if (attacker && attacker->isBot && !victim.isBot && attacker != &victim) {
+        static constexpr float BOT_DMG[7] = {0.40f, 0.55f, 0.70f, 0.82f, 0.92f, 1.0f, 1.0f};
+        int di = std::clamp(static_cast<int>(gs.difficulty), 0, 6);
+        rawDamage = std::max(1, static_cast<int>(std::lround(static_cast<float>(rawDamage) * BOT_DMG[di])));
+    }
+
     // 1) Aegis Shield absorbs incoming damage FIRST before armor & health!
     int remainingDmg = rawDamage;
     if (victim.shieldHP > 0 && victim.shieldTimer > 0.0f) {
@@ -557,6 +616,7 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
 
     if (attacker && attacker != &victim) {
         attacker->damageDealt += rawDamage;
+        if (meta.isHeadshot) attacker->headshotHits++;
 
         // Vampiric Mutator: heal attacker by 35% of damage dealt (up to 150 HP)!
         if (gs.mutatorMode == MutatorMode::Vampiric && attacker->alive && attacker->health < 150) {
@@ -578,6 +638,10 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
             gs.pushSound(beep, beepVol, 1.0f, 0.0f);
             gs.hitmarkerTimer = 0.22f;
             gs.hitmarkerKill = killed;
+            if (meta.isHeadshot) {
+                gs.headshotMarkerTimer = 0.55f;
+                gs.pushSound(SoundId::HitBeepHigh, 0.75f, 1.35f, 0.0f);
+            }
         }
     }
 
@@ -699,6 +763,15 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medalXP = 75;
                 hasAnnouncer = true;
                 announcerSnd = SoundId::AnnounceDoubleKill;
+            } else if (meta.isHeadshot) {
+                medal = MedalType::Headshot;
+                medalLabel = "HEADSHOT!";
+                medalColor = {1.00f, 0.30f, 0.22f};
+                medalXP = 75;
+                hasAnnouncer = true;
+                announcerSnd = SoundId::AnnounceHeadshot;
+                attacker->headshots++;
+                if (attackerIsLocal) gs.profileStats.totalHeadshots++;
             } else if (meta.isAirshot) {
                 medal = MedalType::Airshot;
                 medalLabel = "AIRSHOT!";
@@ -1133,7 +1206,7 @@ void ensureHasAmmoOrSwitch(GameState& gs, Fighter& f) {
     if (f.hasWeapon[cur] && f.ammo[cur] >= WEAPON_TABLE[cur].ammoPerShot) return;
 
     // Auto-switch priority across all 10 owned weapons
-    static constexpr int priority[WCOUNT] = {2, 8, 5, 4, 6, 7, 3, 1, 0, 9};
+    static constexpr int priority[WCOUNT] = {2, 8, 5, 4, 6, 7, 3, 1, 10, 0, 9, 11};
     for (int w : priority) {
         if (f.hasWeapon[w] && f.ammo[w] >= WEAPON_TABLE[w].ammoPerShot) {
             f.prevWeapon = f.weapon;
@@ -1201,11 +1274,62 @@ LightningRayResult traceLightningBeam(GameState& gs, const Fighter& shooter,
     return res;
 }
 
+// Short-range frontal melee (quick bash on mouse side button, or the Rift Katana's swing).
+void performMelee(GameState& gs, Fighter& f, int damage, float range, bool isSword) {
+    Vec3 eye = f.eyePos();
+    Vec3 aim = forwardDir(f.yaw, f.pitch);
+    f.meleeAnim = 1.0f;
+    float quadMult = (f.quadTimer > 0.0f) ? QUAD_MULT : 1.0f;
+    Fighter* best = nullptr;
+    float bestD = range + 1.0f;
+    forEachFighter(gs, [&](Fighter& cand) {
+        if (!cand.alive || &cand == &f || !gs.areEnemies(f, cand)) return;
+        Vec3 to = cand.centerPos() - eye;
+        float d = distancePointToFighterAABB(eye, cand);
+        if (d > range) return;
+        float len = length(to);
+        if (len > 1e-3f && dot(to / len, aim) < (isSword ? 0.45f : 0.55f)) return; // must be in front
+        if (!hasLineOfSight(gs.map, eye, cand.centerPos())) return;
+        if (d < bestD) { bestD = d; best = &cand; }
+    });
+    Vec3 col = isSword ? Vec3{0.55f, 0.95f, 1.0f} : Vec3{1.0f, 0.9f, 0.7f};
+    if (best) {
+        f.shotsHit++;
+        best->vel += aim * (isSword ? 7.5f : 5.5f) + Vec3{0.0f, 2.2f, 0.0f};
+        DamageMeta meta;
+        meta.cause = isSword ? "RIFT KATANA" : "MELEE BASH";
+        meta.weaponShort = isSword ? "SWD" : "MLE";
+        meta.isMelee = true;
+        if (isSword) { meta.weaponType = WeaponType::Sword; meta.hasWeaponType = true; }
+        int dmg = static_cast<int>(std::lround(static_cast<float>(damage) * quadMult));
+        Vec3 hitPt = eye + aim * std::max(0.3f, bestD);
+        applyDamage(gs, *best, &f, dmg, eye, meta);
+        spawnBurst(gs, hitPt, isSword ? 14 : 8, col, 2.0f, 8.0f, 0.05f, 0.12f, 0.10f, 0.26f, 0.2f);
+        pushSpatialSound(gs, SoundId::HitBeepMid, eye, 0.85f, isSword ? 0.65f : 0.5f, 30.0f);
+    } else {
+        pushSpatialSound(gs, SoundId::SlideStart, eye, 0.55f, isSword ? 1.6f : 1.3f, 26.0f);
+    }
+    // Visible swing arc
+    Vec3 right = rightDir(f.yaw);
+    for (int i = 0; i < (isSword ? 9 : 5); ++i) {
+        float a = -0.7f + 1.4f * static_cast<float>(i) / (isSword ? 8.0f : 4.0f);
+        Vec3 p = eye + aim * (range * 0.6f) + right * (a * range * 0.5f) - Vec3{0.0f, 0.15f, 0.0f};
+        spawnParticle(gs, p, aim * 2.0f + right * (a * 3.0f), col, 0.07f, 0.18f, 0.0f);
+    }
+}
+
 void fireWeapon(GameState& gs, Fighter& f) {
     ensureHasAmmoOrSwitch(gs, f);
     int wIdx = static_cast<int>(f.weapon);
     const WeaponStats& stats = WEAPON_TABLE[wIdx];
     if (!f.hasWeapon[wIdx] || f.ammo[wIdx] < stats.ammoPerShot) return;
+
+    if (isMeleeWeapon(f.weapon)) {
+        f.fireCooldown = stats.fireInterval / (isHyperSpeedActive(gs) ? 1.32f : 1.0f);
+        f.shotsFired++;
+        performMelee(gs, f, stats.damage, SWORD_RANGE, true);
+        return;
+    }
 
     if (gs.mutatorMode != MutatorMode::InstagibRail) {
         f.ammo[wIdx] -= stats.ammoPerShot;
@@ -1222,8 +1346,12 @@ void fireWeapon(GameState& gs, Fighter& f) {
         f.muzzleFlashTimer = 0.065f;
         f.weaponRecoil = 0.22f * zoomScale;
     } else if (f.weapon == WeaponType::PulseRifle) {
-        f.muzzleFlashTimer = 0.048f;
+        // Flash lasts the whole fire interval so it reads as a steady glow instead of a 10 Hz strobe.
+        f.muzzleFlashTimer = 0.10f;
         f.weaponRecoil = 0.28f * zoomScale;
+    } else if (f.weapon == WeaponType::DesertEagle) {
+        f.muzzleFlashTimer = 0.07f;
+        f.weaponRecoil = 1.15f * zoomScale;
     } else if (f.weapon == WeaponType::Plasma) {
         f.muzzleFlashTimer = 0.055f;
         f.weaponRecoil = 0.45f * zoomScale;
@@ -1351,11 +1479,13 @@ void fireWeapon(GameState& gs, Fighter& f) {
             if (hitTarget) {
                 f.shotsHit++;
                 hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 0.45f, 0.0f};
-                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult));
+                bool head = isHeadHit(*hitTarget, impactPt);
+                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 1.5f : 1.0f)));
                 DamageMeta meta;
                 meta.cause = "VULCAN PULSE";
                 meta.weaponType = WeaponType::PulseRifle;
                 meta.hasWeaponType = true;
+                meta.isHeadshot = head;
                 applyDamage(gs, *hitTarget, &f, dmg, eye, meta);
                 spawnBurst(gs, impactPt, 5, tracerCol, 2.5f, 8.5f, 0.05f, 0.11f, 0.09f, 0.22f, 0.30f);
             } else if (mapHit.hit) {
@@ -1414,11 +1544,13 @@ void fireWeapon(GameState& gs, Fighter& f) {
                     farthestHitD = std::max(farthestHitD, d);
                     Vec3 hitPt = eye + aimDir * d;
                     cand.vel += aimDir * stats.knockback + Vec3{0.0f, 2.2f, 0.0f};
-                    int dmg = static_cast<int>(std::lround(static_cast<float>(baseDmg) * quadMult));
+                    bool head = isHeadHit(cand, hitPt);
+                    int dmg = static_cast<int>(std::lround(static_cast<float>(baseDmg) * quadMult * (head ? 1.5f : 1.0f)));
                     DamageMeta meta;
                     meta.cause = "VOLT-RAIL";
                     meta.weaponType = WeaponType::Railgun;
                     meta.hasWeaponType = true;
+                    meta.isHeadshot = head;
                     applyDamage(gs, cand, &f, dmg, eye, meta);
                     spawnBurst(gs, hitPt, 14, beamColor, 2.5f, 9.0f, 0.07f, 0.16f, 0.18f, 0.45f, 0.20f);
                 }
@@ -1666,6 +1798,7 @@ void fireWeapon(GameState& gs, Fighter& f) {
                                                  : (bonusHit ? "THERMAL LANCE CRIT" : "THERMAL LANCE");
                     meta.weaponType = WeaponType::IonLance;
                     meta.hasWeaponType = true;
+                    meta.isHeadshot = (relH >= HEADSHOT_ZONE);
                     applyDamage(gs, *hitTarget, &f, totalDmg, eye, meta);
 
                     spawnBurst(gs, endPt, bonusHit ? 16 : 10, {1.00f, 0.68f, 0.14f},
@@ -1720,6 +1853,45 @@ void fireWeapon(GameState& gs, Fighter& f) {
             if (isLocalPlayer(gs, f)) {
                 gs.screenShake = std::max(gs.screenShake, 0.24f);
             }
+            break;
+        }
+
+        case WeaponType::DesertEagle: {
+            // [Z] DESERT EAGLE: heavy precise hand-cannon, 2x damage on headshots
+            float spread = 0.004f * zoomScale;
+            Vec3 dir = normalize(aimDir + right * gs.randRange(-spread, spread) + up * gs.randRange(-spread, spread));
+            constexpr float maxRange = 110.0f;
+            RayHit mapHit = raycastMap(gs.map, eye, dir, maxRange);
+            float bestD = mapHit.hit ? mapHit.dist : maxRange;
+            Fighter* hitTarget = nullptr;
+            forEachFighter(gs, [&](Fighter& cand) {
+                if (!cand.alive || !gs.areEnemies(f, cand)) return;
+                float d = raycastFighter(eye, dir, cand, bestD, 0.06f);
+                if (d >= 0.0f && d < bestD) { bestD = d; hitTarget = &cand; }
+            });
+            Vec3 muzzlePos = safeProjectileSpawnPos(gs.map, f, dir);
+            Vec3 impactPt = hitTarget ? (eye + dir * bestD) : (mapHit.hit ? mapHit.point : (eye + dir * maxRange));
+            Vec3 tracerCol = (f.quadTimer > 0.0f) ? Vec3{0.92f, 0.40f, 1.0f} : stats.accentColor;
+            gs.railBeams.push_back({muzzlePos, impactPt, tracerCol * 0.8f, 0.10f, 0.10f});
+            if (hitTarget) {
+                f.shotsHit++;
+                bool head = isHeadHit(*hitTarget, impactPt);
+                hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 0.9f, 0.0f};
+                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 2.0f : 1.0f)));
+                DamageMeta meta;
+                meta.cause = "DESERT EAGLE";
+                meta.weaponType = WeaponType::DesertEagle;
+                meta.hasWeaponType = true;
+                meta.isHeadshot = head;
+                applyDamage(gs, *hitTarget, &f, dmg, eye, meta);
+                spawnBurst(gs, impactPt, head ? 12 : 6, head ? Vec3{1.0f, 0.25f, 0.2f} : tracerCol,
+                           2.5f, 9.0f, 0.05f, 0.12f, 0.10f, 0.26f, 0.3f);
+            } else if (mapHit.hit) {
+                spawnBurst(gs, mapHit.point + mapHit.normal * 0.03f, 6, tracerCol,
+                           2.0f, 8.0f, 0.04f, 0.10f, 0.10f, 0.26f, 0.45f, mapHit.normal * 3.0f);
+            }
+            pushSpatialSound(gs, SoundId::RailFire, eye, 0.78f, gs.randRange(1.55f, 1.70f), 60.0f);
+            if (isLocalPlayer(gs, f)) gs.screenShake = std::max(gs.screenShake, 0.10f);
             break;
         }
 
@@ -2008,6 +2180,8 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
 
     // Cooldowns tick with fighter's effective dt
     f.fireCooldown      = std::max(0.0f, f.fireCooldown - fDt);
+    f.meleeCooldown     = std::max(0.0f, f.meleeCooldown - fDt);
+    f.meleeAnim         = std::max(0.0f, f.meleeAnim - rawDt * 3.2f);
     f.blinkCooldown     = std::max(0.0f, f.blinkCooldown - fDt);
     f.blinkActiveTimer  = std::max(0.0f, f.blinkActiveTimer - rawDt);
     f.activeUseCooldown = std::max(0.0f, f.activeUseCooldown - fDt);
@@ -2065,6 +2239,12 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
     // Weapons & Abilities
     handleWeaponSwitch(gs, f, in);
     handleAbilities(gs, f, in, wishDir);
+
+    if (in.meleePressed && f.meleeCooldown <= 0.0f && gs.screen == GameScreen::Playing) {
+        performMelee(gs, f, MELEE_DAMAGE, MELEE_RANGE, false);
+        f.meleeCooldown = MELEE_COOLDOWN;
+        f.fireCooldown = std::max(f.fireCooldown, 0.25f);
+    }
 
     if ((in.fireHeld || in.firePressed) && gs.screen == GameScreen::Playing) {
         if (f.fireCooldown <= 0.0f) {
@@ -2345,29 +2525,29 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
                          (f.onGround || isNearGround(gs.map, f.pos, 0.15f));
 
         HorizResult resA = moveHorizontalAxis(gs.map, stepStart, dx, dz, activeH);
-        float distSqA = (resA.pos.x - stepStart.x) * (resA.pos.x - stepStart.x) +
-                        (resA.pos.z - stepStart.z) * (resA.pos.z - stepStart.z);
 
         bool steppedUp = false;
         if ((resA.hitX || resA.hitZ) && canStepUp) {
             VertResult lift = moveVerticalAxis(gs.map, stepStart, STEP_HEIGHT, activeH);
             float liftedAmt = lift.y - stepStart.y;
-            if (liftedAmt > 0.02f) {
+            float intended = std::sqrt(dx * dx + dz * dz);
+            if (liftedAmt > 0.02f && intended > 1e-7f) {
+                // Probe at least a few cm forward: at high FPS one frame's move is too short to get the
+                // body over the step edge, which used to leave players stuck at the foot of stairs.
+                float probe = std::max(intended, 0.06f);
+                float pdx = dx / intended * probe;
+                float pdz = dz / intended * probe;
                 Vec3 liftedPos = {stepStart.x, lift.y, stepStart.z};
-                HorizResult resB = moveHorizontalAxis(gs.map, liftedPos, dx, dz, activeH);
-                float distSqB = (resB.pos.x - stepStart.x) * (resB.pos.x - stepStart.x) +
-                                (resB.pos.z - stepStart.z) * (resB.pos.z - stepStart.z);
-
-                if (distSqB > distSqA + 1e-5f) {
-                    VertResult drop = moveVerticalAxis(gs.map, resB.pos, -(liftedAmt + 0.04f), activeH);
-                    Vec3 steppedPos = {resB.pos.x, drop.y, resB.pos.z};
-                    if (!fighterCollidesAt(gs.map, steppedPos, activeH)) {
-                        f.pos = steppedPos;
-                        if (resB.hitX) f.vel.x = 0.0f;
-                        if (resB.hitZ) f.vel.z = 0.0f;
-                        if (drop.hitFloor) f.onGround = true;
-                        steppedUp = true;
-                    }
+                HorizResult resB = moveHorizontalAxis(gs.map, liftedPos, pdx, pdz, activeH);
+                VertResult drop = moveVerticalAxis(gs.map, resB.pos, -(liftedAmt + 0.04f), activeH);
+                Vec3 steppedPos = {resB.pos.x, drop.y, resB.pos.z};
+                bool climbed = drop.hitFloor && drop.y > stepStart.y + 0.02f;
+                if (climbed && !fighterCollidesAt(gs.map, steppedPos, activeH)) {
+                    f.pos = steppedPos;
+                    if (resB.hitX) f.vel.x = 0.0f;
+                    if (resB.hitZ) f.vel.z = 0.0f;
+                    f.onGround = true;
+                    steppedUp = true;
                 }
             }
         }
@@ -2938,11 +3118,16 @@ void updatePickups(GameState& gs, float rawDt) {
                     burstCol = ws.accentColor;
 
                     if (isNew) {
-                        f.prevWeapon = f.weapon;
-                        f.weapon = wt;
-                        f.weaponSwitchAnim = 0.22f;
-                        f.fireCooldown = std::max(f.fireCooldown, 0.14f);
-                        f.lightningActive = false;
+                        // Respect the "switch weapon on pickup" option (local player / remote humans);
+                        // bots always switch.
+                        bool doSwitch = f.isBot || f.autoSwitchPickup;
+                        if (doSwitch) {
+                            f.prevWeapon = f.weapon;
+                            f.weapon = wt;
+                            f.weaponSwitchAnim = 0.22f;
+                            f.fireCooldown = std::max(f.fireCooldown, 0.14f);
+                            f.lightningActive = false;
+                        }
 
                         std::string keyNum = (idx == 9) ? "0" : std::to_string(idx + 1);
                         std::string label = std::string(ws.name) + " [" + keyNum + "]";
@@ -3596,14 +3781,21 @@ void respawnFighter(GameState& gs, Fighter& f) {
         f.weapon = WeaponType::Railgun;
         f.prevWeapon = WeaponType::Railgun;
     } else {
-        f.hasWeapon = {true, false, false, false, false, false, false, false, false, false};
+        f.hasWeapon.fill(false);
         f.ammo.fill(0);
-        f.ammo[0] = 80; // [1] Vulcan Pulse SMG
+        f.hasWeapon[static_cast<int>(WeaponType::PulseRifle)] = true;
+        f.ammo[static_cast<int>(WeaponType::PulseRifle)] = 80; // [1] Vulcan Pulse SMG
+        f.hasWeapon[static_cast<int>(WeaponType::DesertEagle)] = true;
+        f.ammo[static_cast<int>(WeaponType::DesertEagle)] = WEAPON_TABLE[static_cast<int>(WeaponType::DesertEagle)].startAmmo;
+        f.hasWeapon[static_cast<int>(WeaponType::Sword)] = true;
+        f.ammo[static_cast<int>(WeaponType::Sword)] = 1;
         f.weapon = WeaponType::PulseRifle;
         f.prevWeapon = WeaponType::PulseRifle;
     }
 
     f.fireCooldown = 0.20f;
+    f.meleeCooldown = 0.0f;
+    f.meleeAnim = 0.0f;
     f.weaponSwitchAnim = 1.0f;
     f.weaponRecoil = 0.0f;
     f.muzzleFlashTimer = 0.0f;

@@ -464,6 +464,7 @@ SoundId weaponFireSound(WeaponType w) {
         case WeaponType::Grenade:    return SoundId::GrenadeFire;
         case WeaponType::IonLance:   return SoundId::IonLanceFire;
         case WeaponType::Nova:       return SoundId::NovaFire;
+        case WeaponType::DesertEagle: return SoundId::RailFire;
         default:                     return SoundId::PulseFire;
     }
 }
@@ -497,12 +498,13 @@ float projectileVisualRadius(WeaponType w) {
 // Wire Protocol Structs (V4 Compact Little-Endian Packed Binary, Magic "RF99")
 // ============================================================================
 
-constexpr uint8_t NET_MAGIC[4] = {'R', 'F', '9', '9'};
+// Protocol v5 (lobby + melee + chat + tour). Bumped so older builds never mis-parse packets.
+constexpr uint8_t NET_MAGIC[4] = {'R', 'F', '9', 'B'};
 constexpr uint16_t LAN_BEACON_PORT = 27961;
 constexpr int MAX_NET_FIGHTERS = 8;
 constexpr int MAX_NET_PROJECTILES = 32;
 constexpr int MAX_NET_DOMES = 4;
-constexpr float SNAPSHOT_INTERVAL = 1.0f / 30.0f;
+constexpr float SNAPSHOT_INTERVAL = 1.0f / 60.0f; // LAN peers get 60 Hz, internet peers every other tick (30 Hz)
 constexpr float INPUT_INTERVAL = 1.0f / 60.0f;
 constexpr float BEACON_INTERVAL = 1.0f;
 constexpr double PEER_TIMEOUT_SEC = 6.0;
@@ -516,7 +518,8 @@ enum MsgType : uint8_t {
     PKT_JOIN_ACK   = 3,
     PKT_INPUT      = 4,
     PKT_SNAPSHOT   = 5,
-    PKT_DISCONNECT = 6
+    PKT_DISCONNECT = 6,
+    PKT_CHAT       = 7
 };
 
 enum InputBtnBits : uint16_t {
@@ -530,7 +533,8 @@ enum InputBtnBits : uint16_t {
     BTN_ACTIVE_PRESSED = 1u << 7,
     BTN_QUICK_SWAP     = 1u << 8,
     BTN_ZOOM_HELD      = 1u << 9,
-    BTN_TAUNT_PRESSED  = 1u << 10
+    BTN_TAUNT_PRESSED  = 1u << 10,
+    BTN_MELEE_PRESSED  = 1u << 11
 };
 
 enum FighterFlagBits : uint8_t {
@@ -570,6 +574,21 @@ struct PktJoinReq {
     uint8_t armorColorIdx;
     uint8_t visorColorIdx;
     uint8_t auraStyle;
+    uint8_t flags; // bit0: auto-switch to picked-up weapons
+};
+
+struct PktChat {
+    uint8_t magic[4];
+    uint8_t msgType;
+    char name[16];
+    char text[72];
+    uint8_t color[3];
+};
+
+struct NetTourEntry {
+    char name[16];
+    int16_t total;
+    int16_t round;
 };
 
 struct PktJoinAck {
@@ -655,6 +674,11 @@ struct PktSnapshotHeader {
     uint32_t tauntSeq;
     int8_t tauntFighterId;
     char tauntText[32];
+    uint32_t recipientHeadshots;
+    uint8_t tourRound;
+    uint8_t tourFinished;
+    uint8_t tourCount;
+    NetTourEntry tour[8];
 };
 
 struct NetFighterState {
@@ -722,6 +746,7 @@ inline bool hasValidMagic(const uint8_t* data, int len) {
 
 struct ClientPeer {
     sockaddr_in addr{};
+    bool autoSwitch = true;
     int fighterId = -1;
     int team = 0;
     CharacterConfig config;
@@ -825,6 +850,9 @@ struct NetManager::Impl {
     uint32_t clientLastKillSeq = 0;
     uint32_t clientLastTauntSeq = 0;
     uint32_t prevLocalDamageDealt = 0;
+    uint32_t prevLocalHeadshots = 0;
+    uint32_t snapTick = 0;
+    uint32_t hostChatSentSeq = 0;
     int prevLocalHealth = 100;
     int prevLocalArmor = 50;
     int prevLocalFrags = 0;
@@ -899,6 +927,7 @@ struct NetManager::Impl {
     // Helper: create fighter for a remote human peer and insert into gs.bots/botBrains
     void ensurePeerFighterInGameState(GameState& gs, ClientPeer& peer) {
         if (Fighter* existing = gs.getFighterById(peer.fighterId)) {
+            existing->autoSwitchPickup = peer.autoSwitch;   // survives match restarts
             if (gs.battleMode == BattleMode::CaptureTheFlag && existing->team == 0) {
                 peer.team = chooseBalancedTeam(gs);
                 existing->team = peer.team;
@@ -921,6 +950,7 @@ struct NetManager::Impl {
         f.custom = peer.config;
         f.name = peer.config.callsign.empty() ? "RIVAL" : peer.config.callsign;
         f.accentColor = f.custom.armorColor();
+        f.autoSwitchPickup = peer.autoSwitch;
         gs.bots.push_back(f);
         gs.botBrains.emplace_back();
         respawnFighter(gs, gs.bots.back());
@@ -990,6 +1020,7 @@ struct NetManager::Impl {
         req.armorColorIdx = static_cast<uint8_t>(std::clamp(gs.playerProfile.armorColorIdx, 0, PALETTE_COUNT - 1));
         req.visorColorIdx = static_cast<uint8_t>(std::clamp(gs.playerProfile.visorColorIdx, 0, PALETTE_COUNT - 1));
         req.auraStyle = static_cast<uint8_t>(std::clamp(gs.playerProfile.auraStyle, 0, AURA_COUNT - 1));
+        req.flags = gs.player.autoSwitchPickup ? 1 : 0;
         udpSendTo(gameSock, &req, sizeof(req), serverAddr);
     }
 
@@ -1270,6 +1301,17 @@ struct NetManager::Impl {
         hdr.tauntFighterId = static_cast<int8_t>(hostTauntFighterId);
         copyStrFixed(hdr.tauntText, sizeof(hdr.tauntText), hostTauntText);
 
+        hdr.tourRound = static_cast<uint8_t>(std::clamp(gs.tourRound, 0, 255));
+        hdr.tourFinished = gs.tourFinished ? 1 : 0;
+        hdr.tourCount = static_cast<uint8_t>(std::min<size_t>(gs.tourPoints.size(), 8));
+        for (int ti = 0; ti < hdr.tourCount; ++ti) {
+            copyStrFixed(hdr.tour[ti].name, sizeof(hdr.tour[ti].name), gs.tourPoints[ti].first);
+            hdr.tour[ti].total = static_cast<int16_t>(std::clamp(gs.tourPoints[ti].second, -999, 9999));
+            int rp = 0;
+            for (const auto& rr : gs.tourRoundResult) if (rr.first == gs.tourPoints[ti].first) rp = rr.second;
+            hdr.tour[ti].round = static_cast<int16_t>(std::clamp(rp, -999, 9999));
+        }
+
         // Write shared variable payload after header
         uint8_t pktBuf[4096];
         size_t offset = sizeof(PktSnapshotHeader);
@@ -1289,11 +1331,14 @@ struct NetManager::Impl {
             offset += bytes;
         }
 
+        ++snapTick;
         // Customize per-client RTT echo & damageDealt counter and send
         for (const auto& peer : clients) {
+            if (!isPrivateLan(ntohl(peer.addr.sin_addr.s_addr)) && (snapTick & 1u)) continue;
             hdr.echoClientTimeMs = peer.lastClientTimeMs;
             const Fighter* pf = gs.getFighterById(peer.fighterId);
             hdr.recipientDamageDealt = pf ? static_cast<uint32_t>(std::max(0, pf->damageDealt)) : 0u;
+            hdr.recipientHeadshots = pf ? static_cast<uint32_t>(std::max(0, pf->headshotHits)) : 0u;
             // Peers that are not on a private LAN (internet / playit tunnel shows up as 127.0.0.1)
             // get snapshots kept under the ~1472-byte UDP payload limit to avoid IP fragmentation,
             // which many routers/tunnels drop. We shed projectiles first (visual only).
@@ -1595,6 +1640,11 @@ struct NetManager::Impl {
                     }
                 }
 
+                if (hasAppliedLocal && hdr.recipientHeadshots > prevLocalHeadshots) {
+                    gs.headshotMarkerTimer = 0.55f;
+                    gs.pushSound(SoundId::HitBeepHigh, 0.75f, 1.35f);
+                }
+                prevLocalHeadshots = hdr.recipientHeadshots;
                 hasAppliedLocal = true;
                 prevLocalDamageDealt = hdr.recipientDamageDealt;
                 prevLocalHealth = lp.health;
@@ -1774,6 +1824,15 @@ struct NetManager::Impl {
 
         if (hdr.tauntSeq > clientLastTauntSeq) {
             clientLastTauntSeq = hdr.tauntSeq;
+            gs.tourRound = hdr.tourRound;
+            gs.tourFinished = hdr.tourFinished != 0;
+            gs.tourPoints.clear();
+            gs.tourRoundResult.clear();
+            for (int ti = 0; ti < std::min<int>(hdr.tourCount, 8); ++ti) {
+                std::string nm = readStrFixed(hdr.tour[ti].name, sizeof(hdr.tour[ti].name));
+                gs.tourPoints.push_back({nm, hdr.tour[ti].total});
+                gs.tourRoundResult.push_back({nm, hdr.tour[ti].round});
+            }
             std::string tText = readStrFixed(hdr.tauntText, sizeof(hdr.tauntText));
             Fighter* tf = gs.getFighterById(static_cast<int>(hdr.tauntFighterId));
             if (tf) {
@@ -1804,7 +1863,7 @@ struct NetManager::Impl {
         // Smooth local camera, RMB precision zoom & walk/bob/recoil animations + gentle inter-snapshot motion
         if (gs.player.alive) {
             if (!gotSnapThisFrame) {
-                Vec3 step = gs.player.vel * (dt * 0.65f);
+                Vec3 step = gs.player.vel * (dt * 0.9f);   // fuller extrapolation: smoother between 60 Hz snapshots
                 if (lengthSq(step) < 0.35f * 0.35f) {
                     gs.player.pos += step;
                 }
@@ -1836,7 +1895,7 @@ struct NetManager::Impl {
                 if (spdXZ > 0.5f) {
                     b.animWalkPhase += dt * (3.5f + spdXZ * 0.55f);
                 }
-                b.pos += b.vel * (dt * 0.45f);
+                b.pos += b.vel * (dt * 0.8f);
             }
             b.muzzleFlashTimer = std::max(0.0f, b.muzzleFlashTimer - dt);
             b.hitFlashTimer = std::max(0.0f, b.hitFlashTimer - dt);
@@ -2301,6 +2360,7 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     impl_->hostPrevTauntTimer.clear();
 
     impl_->netRole = NetRole::Host;
+    impl_->hostChatSentSeq = gs.chatSeq;
     gs.netRole = NetRole::Host;
     gs.localPlayerId = 0;
     gs.player.id = 0;
@@ -2617,6 +2677,7 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             peer.config.armorColorIdx = std::clamp<int>(req.armorColorIdx, 0, PALETTE_COUNT - 1);
             peer.config.visorColorIdx = std::clamp<int>(req.visorColorIdx, 0, PALETTE_COUNT - 1);
             peer.config.auraStyle = std::clamp<int>(req.auraStyle, 0, AURA_COUNT - 1);
+            peer.autoSwitch = (req.flags & 1) != 0;
 
             impl_->ensurePeerFighterInGameState(gs, peer);
             if (const Fighter* pf = gs.getFighterById(newId)) {
@@ -2656,6 +2717,7 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     if (pkt.buttons & BTN_ACTIVE_PRESSED) peer.pendingInput.activePressed = true;
                     if (pkt.buttons & BTN_QUICK_SWAP)     peer.pendingInput.quickSwap = true;
                     if (pkt.buttons & BTN_TAUNT_PRESSED)  peer.pendingInput.tauntPressed = true;
+                    if (pkt.buttons & BTN_MELEE_PRESSED)  peer.pendingInput.meleePressed = true;
 
                     if (pkt.weaponSelect >= 0 && pkt.weaponSelect < static_cast<int>(WeaponType::COUNT)) {
                         peer.pendingInput.weaponSelect = pkt.weaponSelect;
@@ -2667,6 +2729,18 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     peer.hasTargetAngles = true;
                     peer.targetYaw = wrapAngle(pkt.yaw);
                     peer.targetPitch = clampf(pkt.pitch, -1.48f, 1.48f);
+                }
+                break;
+            }
+        } else if (msgType == PKT_CHAT && n >= static_cast<int>(sizeof(PktChat))) {
+            PktChat pc{};
+            std::memcpy(&pc, buf, sizeof(pc));
+            for (auto& peer : impl_->clients) {
+                if (!sockaddrEqual(peer.addr, from)) continue;
+                peer.lastRecvTime = now;
+                std::string text = trimString(readStrFixed(pc.text, sizeof(pc.text)));
+                if (!text.empty()) {
+                    gs.pushChat(peer.config.callsign, text, peer.config.armorColor());
                 }
                 break;
             }
@@ -2739,6 +2813,29 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
     }
 
     impl_->observeHostEvents(gs);
+
+    // Chat: host's own typed lines, then relay every new chat line (players + bot banter) to all clients
+    for (const auto& line : gs.outgoingChat) {
+        gs.pushChat(gs.player.name, line, gs.player.accentColor);
+    }
+    gs.outgoingChat.clear();
+    uint32_t newLines = gs.chatSeq - impl_->hostChatSentSeq;
+    if (newLines > 0) {
+        size_t count = std::min<size_t>(newLines, gs.chat.size());
+        for (size_t ci = gs.chat.size() - count; ci < gs.chat.size(); ++ci) {
+            const ChatLine& cl = gs.chat[ci];
+            PktChat pc{};
+            fillMagic(pc.magic);
+            pc.msgType = PKT_CHAT;
+            copyStrFixed(pc.name, sizeof(pc.name), cl.name);
+            copyStrFixed(pc.text, sizeof(pc.text), cl.text);
+            pc.color[0] = packColor(cl.color.x);
+            pc.color[1] = packColor(cl.color.y);
+            pc.color[2] = packColor(cl.color.z);
+            for (const auto& peer : impl_->clients) udpSendTo(impl_->gameSock, &pc, sizeof(pc), peer.addr);
+        }
+        impl_->hostChatSentSeq = gs.chatSeq;
+    }
 
     impl_->snapshotTimer += dt;
     if (impl_->snapshotTimer >= SNAPSHOT_INTERVAL) {
@@ -2817,6 +2914,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         if (localInput.activePressed) impl_->clientAccumInput.activePressed = true;
         if (localInput.quickSwap)     impl_->clientAccumInput.quickSwap = true;
         if (localInput.tauntPressed)  impl_->clientAccumInput.tauntPressed = true;
+        if (localInput.meleePressed)  impl_->clientAccumInput.meleePressed = true;
         if (localInput.weaponSelect >= 0) impl_->clientAccumInput.weaponSelect = localInput.weaponSelect;
         if (localInput.weaponWheel != 0)  impl_->clientAccumInput.weaponWheel = localInput.weaponWheel;
 
@@ -2849,6 +2947,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
                 if (impl_->clientAccumInput.quickSwap)     btns |= BTN_QUICK_SWAP;
                 if (impl_->clientAccumInput.zoomHeld)      btns |= BTN_ZOOM_HELD;
                 if (impl_->clientAccumInput.tauntPressed)  btns |= BTN_TAUNT_PRESSED;
+                if (impl_->clientAccumInput.meleePressed)  btns |= BTN_MELEE_PRESSED;
             }
             pkt.buttons = btns;
             pkt.weaponSelect = canAct ? static_cast<int8_t>(impl_->clientAccumInput.weaponSelect) : -1;
@@ -2864,10 +2963,24 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             impl_->clientAccumInput.activePressed = false;
             impl_->clientAccumInput.quickSwap = false;
             impl_->clientAccumInput.tauntPressed = false;
+            impl_->clientAccumInput.meleePressed = false;
             impl_->clientAccumInput.weaponSelect = -1;
             impl_->clientAccumInput.weaponWheel = 0;
         }
     }
+
+    // Chat lines typed locally go to the host, which echoes them back to everyone
+    if (impl_->connected) {
+        for (const auto& line : gs.outgoingChat) {
+            PktChat pc{};
+            fillMagic(pc.magic);
+            pc.msgType = PKT_CHAT;
+            copyStrFixed(pc.name, sizeof(pc.name), gs.player.name);
+            copyStrFixed(pc.text, sizeof(pc.text), line);
+            udpSendTo(impl_->gameSock, &pc, sizeof(pc), impl_->serverAddr);
+        }
+    }
+    gs.outgoingChat.clear();
 
     // 3. Drain incoming UDP packets from the authoritative Host
     bool gotSnapThisFrame = false;
@@ -2928,6 +3041,15 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
                 if (impl_->applySnapshotOnClient(gs, buf, n)) {
                     mapChanged = true;
                 }
+            }
+        } else if (msgType == PKT_CHAT && n >= static_cast<int>(sizeof(PktChat))) {
+            PktChat pc{};
+            std::memcpy(&pc, buf, sizeof(pc));
+            std::string who = readStrFixed(pc.name, sizeof(pc.name));
+            std::string text = readStrFixed(pc.text, sizeof(pc.text));
+            if (!text.empty()) {
+                gs.pushChat(who, text, {pc.color[0] / 255.0f, pc.color[1] / 255.0f, pc.color[2] / 255.0f});
+                gs.pushSound(SoundId::MenuClick, 0.45f, 1.5f);
             }
         } else if (msgType == PKT_DISCONNECT) {
             uint8_t reason = (n >= static_cast<int>(sizeof(PktDisconnect))) ? buf[5] : 0;

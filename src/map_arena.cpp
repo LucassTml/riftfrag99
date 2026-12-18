@@ -88,6 +88,8 @@ void addStairZ(ArenaMap& map,
                const Vec3& tint = {0.94f, 0.94f, 0.98f}) {
     float dz = (zEnd - zStart) / static_cast<float>(steps);
     float dy = (yEnd - yStart) / static_cast<float>(steps);
+    map.stairs.push_back({{(xMin + xMax) * 0.5f, yStart, zStart - (dz > 0 ? 1.2f : -1.2f)},
+                          {(xMin + xMax) * 0.5f, yEnd, zEnd - dz * 0.5f}});
     for (int i = 0; i < steps; ++i) {
         float z0 = zStart + dz * static_cast<float>(i);
         float z1 = z0 + dz;
@@ -117,6 +119,8 @@ void addStairX(ArenaMap& map,
                const Vec3& tint = {0.94f, 0.96f, 1.0f}) {
     float dx = (xEnd - xStart) / static_cast<float>(steps);
     float dy = (yEnd - yStart) / static_cast<float>(steps);
+    map.stairs.push_back({{xStart - (dx > 0 ? 1.2f : -1.2f), yStart, (zMin + zMax) * 0.5f},
+                          {xEnd - dx * 0.5f, yEnd, (zMin + zMax) * 0.5f}});
     for (int i = 0; i < steps; ++i) {
         float x0 = xStart + dx * static_cast<float>(i);
         float x1 = x0 + dx;

@@ -2,13 +2,23 @@
 
 A blazing-fast native C++20 / SDL2 / OpenGL 3.3 Core **PS2-era Online Arena FPS** with:
 - **Capture The Flag (`RED vs BLUE`)** + **2 Dedicated CTF Maps** (*Twin Bastions*, *Reactor Rift*) + **5 Classic Huge Arenas** (7 maps total!)
-- **10 Weapons**: Start with `[1]` Vulcan Pulse SMG; hunt `[2]` Scatter-Ripper Shotgun through `[0]` Singularity BFG across every map!
+- **12 Weapons**: Spawn with `[1]` Vulcan Pulse SMG, `[Z]` Desert Eagle (2x headshots) and `[X]` Rift Katana; hunt `[2]` Shotgun through `[0]` BFG across every map!
+- **Headshots** (HEADSHOT marker + medal), **Quick Melee** on mouse side button, **Arena Tour** mode (all 5 main maps, points add up), **7 bot difficulties**, **in-game chat** (T) with joking bots, **rebindable controls**, volume sliders, zoom sensitivity, 5 music tracks, more cosmetics (18 colors, 9 visors, 7 auras).
 - **Weapon Combos & Parkour Tech**: Shoot flying rockets/grenades/BFG with Railgun/Ion Lance for **`CORE NUKE!`**, shatter Aegis Shields with Ion Lance refraction, chain **`SPACE` Wall-Kicks**, **`CTRL` Power-Slides**, **`SHIFT` Phase Dash**, and hold **`RMB`** for smooth precision Zoom!
 - **24 Spoken English PS2 Arena Narrator & CPU Personality Voice Lines** (`assets/voices/*.wav`) + **Dynamic Overdrive Momentum Music**!
 - **XP, Leveling, Unlockable Cosmetics & Profile Stats Graph**: 6 Chassis, 6 Visors, 12 Colors, 4 Auras + live Match Performance Graph!
 - **100% Mouse-Clickable Menus**, **FOV & Max-FPS (Uncapped) Options**, **Ping & FPS Indicators**, and **Mutator Descriptions**!
 - **Effortless Online Multiplayer + 1-Click `playit.gg` + 24/7 Headless Dedicated Server** (`--dedicated`)!
 - **Safe Git Auto-Updater** (`./update.sh` & in-game `UPDATE` button — never overwrites your `riftfrag_profile.cfg` save!).
+
+## Controls (rebind in Options > Controls)
+| Action | Default |
+|---|---|
+| Move / Jump / Slide / Dash | WASD / Space / Left Ctrl / Left Shift |
+| Fire / Zoom | Mouse 1 / Mouse 2 |
+| Quick melee | Mouse side buttons (4 or 5) |
+| Weapons | 1-0, Z = Desert Eagle, X = Rift Katana, wheel = cycle, Q = last |
+| Ability / Taunt / Chat | E / V / T |
 
 ## Quick Play (Linux)
 ```bash
@@ -26,6 +36,8 @@ A blazing-fast native C++20 / SDL2 / OpenGL 3.3 Core **PS2-era Online Arena FPS*
 | Internet, you control the router | Forward **UDP 27960** to the host PC; friend joins `your.public.ip:27960` | Router setting |
 
 **Linux firewall:** if friends can't join or can't see your game, run `./open_firewall_linux.sh` once (opens UDP 27960-27961 in firewalld/ufw).
+
+**Smooth hosting on Linux laptops:** Wi-Fi power saving adds lag spikes when a Linux laptop hosts. Turn it off while playing: `sudo iw dev wlan0 set power_save off` (replace `wlan0` with your Wi-Fi device from `ip link`). Plug the laptop in so the CPU isn't throttled.
 
 **Flow:** SERVERS -> HOST NOW opens the **Host Lobby** (pick map, mode, bots, see the join IP and who joined) -> START MATCH. Friends click your game in SERVERS (or type the IP) and wait in the lobby.
 

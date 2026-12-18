@@ -2645,9 +2645,51 @@ struct Voice {
     uint64_t age = 0;
 };
 
+struct SongDef {
+    const char* name;
+    float bpm;
+    int bass[64];
+    int lead[64];
+    uint8_t kick[16];
+    uint8_t snare[16];
+    uint8_t hat[16];
+    int stabSteps[5];
+    int stabs[5][3];
+};
+
+const SongDef SONGS[] = {
+    {"RIFT INDUSTRIAL", 136.0f,
+     {26,0,26,26,29,0,26,0,27,0,26,26,31,0,29,27,26,0,26,26,33,0,31,0,29,0,27,26,24,0,27,0,26,0,26,26,29,0,26,0,34,0,33,31,29,0,27,26,31,0,29,0,27,0,26,26,33,31,29,27,26,0,24,27},
+     {62,69,74,69,65,69,74,69,63,69,75,69,67,74,65,63,62,69,74,77,74,69,67,69,65,69,63,62,60,63,67,63,62,74,69,74,65,74,69,74,70,74,69,67,65,69,63,62,67,74,65,74,63,74,62,74,69,70,74,75,74,72,69,63},
+     {1,0,0,1,0,0,1,0,1,0,1,0,0,0,1,0}, {0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,1}, {2,1,2,1,2,1,3,1,2,1,2,1,2,1,3,1},
+     {0,16,32,42,56}, {{50,57,65},{50,57,63},{50,57,65},{46,53,62},{51,57,62}}},
+    {"NEON DRIVE", 118.0f,
+     {33,0,45,0,33,0,45,0,33,0,45,0,33,0,45,0,29,0,41,0,29,0,41,0,29,0,41,0,29,0,41,0,36,0,48,0,36,0,48,0,36,0,48,0,36,0,48,0,31,0,43,0,31,0,43,0,31,0,43,0,31,0,43,0},
+     {69,72,76,72,69,72,76,72,69,72,76,72,69,72,76,72,65,69,72,69,65,69,72,69,65,69,72,69,65,69,72,69,67,72,76,72,67,72,76,72,67,72,76,72,67,72,76,72,67,71,74,71,67,71,74,71,67,71,74,71,67,71,74,71},
+     {1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0}, {0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0}, {0,0,2,0,0,0,2,0,0,0,2,0,0,0,2,0},
+     {0,16,32,48,60}, {{57,60,64},{53,57,60},{48,55,64},{55,59,62},{55,59,62}}},
+    {"CRYO PULSE", 128.0f,
+     {28,0,0,28,0,0,40,0,28,0,0,28,0,40,0,28,24,0,0,24,0,0,36,0,24,0,0,24,0,36,0,24,26,0,0,26,0,0,38,0,26,0,0,26,0,38,0,26,23,0,0,23,0,0,35,0,23,0,0,23,0,35,0,23},
+     {64,67,71,76,76,71,67,64,64,67,71,76,76,71,67,64,60,64,67,72,72,67,64,60,60,64,67,72,72,67,64,60,62,66,69,74,74,69,66,62,62,66,69,74,74,69,66,62,59,62,66,71,71,66,62,59,59,62,66,71,71,66,62,59},
+     {1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0}, {0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0}, {1,1,2,1,1,1,2,1,1,1,2,1,1,1,2,1},
+     {0,16,32,48,56}, {{52,55,59},{48,52,55},{50,54,57},{47,50,54},{47,50,54}}},
+    {"TEMPLE DOOM", 96.0f,
+     {25,0,25,0,26,0,25,0,29,0,28,26,25,0,0,0,25,0,25,0,26,0,29,0,30,0,29,28,26,0,25,0,25,0,25,0,26,0,25,0,32,0,30,29,28,0,26,0,33,0,32,0,30,0,29,0,28,26,25,0,25,0,0,0},
+     {61,0,62,0,65,0,66,0,68,0,66,65,62,0,61,0,61,0,62,0,65,0,68,0,69,0,68,66,65,0,62,0,73,0,71,0,69,0,68,0,66,0,65,62,61,0,62,0,65,66,68,69,71,69,68,66,65,62,61,0,61,0,0,0},
+     {1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0}, {2,0,1,0,2,0,1,0,2,0,1,0,2,0,1,0},
+     {0,16,32,48,60}, {{49,56,61},{50,56,62},{49,56,61},{53,57,61},{49,53,56}}},
+    {"RIFT RUNNER", 172.0f,
+     {30,0,0,0,0,0,30,0,0,0,33,0,0,0,0,0,26,0,0,0,0,0,26,0,0,0,29,0,0,0,0,0,33,0,0,0,0,0,33,0,0,0,29,0,0,0,0,0,28,0,0,0,0,0,28,0,0,0,31,0,0,0,0,0},
+     {66,69,73,78,66,69,73,78,66,69,73,78,66,69,73,78,62,66,69,74,62,66,69,74,62,66,69,74,62,66,69,74,61,64,69,73,61,64,69,73,61,64,69,73,61,64,69,73,64,68,71,76,64,68,71,76,64,68,71,76,64,68,71,76},
+     {1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0}, {0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0}, {2,0,1,0,2,0,1,0,2,0,1,0,2,0,1,0},
+     {0,16,32,48,62}, {{54,57,61},{50,54,57},{57,61,64},{52,56,59},{52,56,59}}},
+};
+constexpr int SONG_COUNT = static_cast<int>(sizeof(SONGS) / sizeof(SONGS[0]));
+
 struct MusicSynth {
-    static constexpr float BPM = 136.0f;
-    static constexpr float STEPS_PER_SEC = (BPM / 60.0f) * 4.0f; // 16th-note grid
+    int song = 0;
+    int pendingSong = 0;
+    float stepsPerSec() const { return (SONGS[song].bpm / 60.0f) * 4.0f; } // 16th-note grid
 
     double stepAccum = 0.0;
     int step = 0;
@@ -2709,28 +2751,14 @@ struct MusicSynth {
     }
 
     void triggerStep(int s, float intensity) {
-        // 64-step (4-bar) D Phrygian industrial-metal bassline (MIDI note numbers, 0 = rest)
-        // D1=26, Eb1=27, F1=29, G1=31, A1=33, Bb1=34, C1=24
-        static constexpr int BASS_RIFF[64] = {
-            26,  0, 26, 26,  29,  0, 26,  0,  27,  0, 26, 26,  31,  0, 29, 27,
-            26,  0, 26, 26,  33,  0, 31,  0,  29,  0, 27, 26,  24,  0, 27,  0,
-            26,  0, 26, 26,  29,  0, 26,  0,  34,  0, 33, 31,  29,  0, 27, 26,
-            31,  0, 29,  0,  27,  0, 26, 26,  33, 31, 29, 27,  26,  0, 24, 27
-        };
-
-        // 64-step (4-bar) Overdrive D Phrygian arpeggiated PS2 industrial lead synth riff
-        // D4=62, Eb4=63, F4=65, G4=67, A4=69, Bb4=70, C5=72, D5=74, Eb5=75, F5=77
-        static constexpr int LEAD_ARP[64] = {
-            62, 69, 74, 69,  65, 69, 74, 69,  63, 69, 75, 69,  67, 74, 65, 63,
-            62, 69, 74, 77,  74, 69, 67, 69,  65, 69, 63, 62,  60, 63, 67, 63,
-            62, 74, 69, 74,  65, 74, 69, 74,  70, 74, 69, 67,  65, 69, 63, 62,
-            67, 74, 65, 74,  63, 74, 62, 74,  69, 70, 74, 75,  74, 72, 69, 63
-        };
-
-        // 16-step industrial breakbeat patterns (repeat every bar with bar-4 fill)
-        static constexpr uint8_t KICK_PAT[16]  = {1,0,0,1, 0,0,1,0, 1,0,1,0, 0,0,1,0};
-        static constexpr uint8_t SNARE_PAT[16] = {0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1};
-        static constexpr uint8_t HAT_PAT[16]   = {2,1,2,1, 2,1,3,1, 2,1,2,1, 2,1,3,1};
+        // Switch songs only on a bar-loop boundary so changes stay on-beat
+        if (s == 0 && pendingSong != song) song = pendingSong;
+        const SongDef& sd = SONGS[song];
+        const int* BASS_RIFF = sd.bass;
+        const int* LEAD_ARP = sd.lead;
+        const uint8_t* KICK_PAT = sd.kick;
+        const uint8_t* SNARE_PAT = sd.snare;
+        const uint8_t* HAT_PAT = sd.hat;
 
         float overdrive = clampf((intensity - 0.35f) / 0.65f, 0.0f, 1.0f);
 
@@ -2775,30 +2803,15 @@ struct MusicSynth {
             hatDecay = (h == 3) ? (0.00022f - overdrive * 0.00004f) : (0.00095f - overdrive * 0.00018f);
         }
 
-        // Moody dark industrial synth stabs on key bar accents
-        if (s == 0 || s == 16 || s == 32 || s == 42 || s == 56) {
-            if (s == 0 || s == 32) {
-                // D minor power + tense b2 (D3, A3, F4)
-                stabFreq[0] = midiToHz(50);
-                stabFreq[1] = midiToHz(57);
-                stabFreq[2] = midiToHz(65);
-            } else if (s == 16) {
-                // D Phrygian dark stab (D3, A3, Eb4)
-                stabFreq[0] = midiToHz(50);
-                stabFreq[1] = midiToHz(57);
-                stabFreq[2] = midiToHz(63);
-            } else if (s == 42) {
-                // Bb / G dark tension (Bb2, F3, D4)
-                stabFreq[0] = midiToHz(46);
-                stabFreq[1] = midiToHz(53);
-                stabFreq[2] = midiToHz(62);
-            } else {
-                // Tritone / Phrygian turnaround (Eb3, A3, D4)
-                stabFreq[0] = midiToHz(51);
-                stabFreq[1] = midiToHz(57);
-                stabFreq[2] = midiToHz(62);
+        // Moody synth stabs on key bar accents
+        for (int k = 0; k < 5; ++k) {
+            if (s == sd.stabSteps[k]) {
+                stabFreq[0] = midiToHz(sd.stabs[k][0]);
+                stabFreq[1] = midiToHz(sd.stabs[k][1]);
+                stabFreq[2] = midiToHz(sd.stabs[k][2]);
+                stabEnv = 1.0f;
+                break;
             }
-            stabEnv = 1.0f;
         }
     }
 
@@ -2807,7 +2820,7 @@ struct MusicSynth {
         float overdrive = clampf((inten - 0.35f) / 0.65f, 0.0f, 1.0f);
 
         // Step sequencer advances proportional to time-warp
-        stepAccum += static_cast<double>(STEPS_PER_SEC * warp) * static_cast<double>(INV_SR);
+        stepAccum += static_cast<double>(stepsPerSec() * warp) * static_cast<double>(INV_SR);
 
         // Double-time energetic hi-hat off-tick when Overdrive Momentum is active
         if (!subTickFired && stepAccum >= 0.5) {
@@ -2970,6 +2983,8 @@ struct AudioEngine::Impl {
     MusicSynth music;
     bool musicEnabled = true;
     bool announcerEnabled = true;
+    float sfxVolume = 0.8f;
+    float musicVolume = 0.6f;
     float targetTimeWarp = 1.0f;
     float currentTimeWarp = 1.0f;
     float targetMusicIntensity = 0.0f;
@@ -3003,7 +3018,7 @@ struct AudioEngine::Impl {
         } else if (isVoiceSound(req.id)) {
             baseScale = 0.68f;
         }
-        float vol = clampf(req.volume, 0.0f, 2.0f) * baseScale;
+        float vol = clampf(req.volume, 0.0f, 2.0f) * baseScale * (sfxVolume / 0.8f);
         float pan = clampf(req.pan, -1.0f, 1.0f);
         float angle = (pan + 1.0f) * 0.25f * PI; // equal-power pan law
         float gL = std::cos(angle) * vol;
@@ -3037,8 +3052,12 @@ struct AudioEngine::Impl {
             float sumL = 0.0f;
             float sumR = 0.0f;
 
-            if (self->musicEnabled) {
-                self->music.renderSample(warp, intensity, sumL, sumR);
+            if (self->musicEnabled && self->musicVolume > 0.001f) {
+                float mL = 0.0f, mR = 0.0f;
+                self->music.renderSample(warp, intensity, mL, mR);
+                float mv = self->musicVolume / 0.6f;
+                sumL += mL * mv;
+                sumR += mR * mv;
             }
 
             for (int i = 0; i < MAX_VOICES; ++i) {
@@ -3196,6 +3215,21 @@ void AudioEngine::setTimeWarpFactor(float factor) {
         impl_->targetTimeWarp = clamped;
     }
 }
+
+void AudioEngine::setVolumes(float sfx, float music) {
+    if (!impl_) return;
+    impl_->sfxVolume = clampf(sfx, 0.0f, 1.0f);
+    impl_->musicVolume = clampf(music, 0.0f, 1.0f);
+}
+
+void AudioEngine::setMusicTrack(int song) {
+    if (!impl_) return;
+    impl_->music.pendingSong = std::clamp(song, 0, SONG_COUNT - 1);
+}
+
+int AudioEngine::songCount() { return SONG_COUNT; }
+
+const char* AudioEngine::songName(int song) { return SONGS[std::clamp(song, 0, SONG_COUNT - 1)].name; }
 
 void AudioEngine::setMusicIntensity(float intensity) {
     if (!impl_) return;

@@ -961,7 +961,12 @@ struct Renderer::Impl {
     GLuint hudVbo = 0;
     GLuint hudBoundTex = 0;
     std::vector<HudVertex> hudVerts;
+    // UI scale that respects BOTH window height and width (narrow/tall windows used to overlap text)
+    static float uiScale(int W, int H) {
+        return clampf(std::min(static_cast<float>(H) / 720.0f, static_cast<float>(W) / 1060.0f), 0.55f, 1.85f);
+    }
     std::vector<UIButton> uiButtons;
+    bool reducedFlashFx = true;   // Options > Game > Muzzle/Screen flash
     float mouseX = -1.0f;
     float mouseY = -1.0f;
 
@@ -1321,14 +1326,14 @@ struct Renderer::Impl {
         if (gs.player.alive && (gs.player.muzzleFlashTimer > 0.0f || gs.player.lightningActive)) {
             const auto& ws = WEAPON_TABLE[static_cast<int>(gs.player.weapon)];
             Vec3 p = gs.player.eyePos() + forwardDir(gs.player.yaw, gs.player.pitch) * 1.1f;
-            addLight(p, ws.accentColor * 1.6f, 10.5f);
+            addLight(p, ws.accentColor * (reducedFlashFx ? 0.55f : 1.6f), 10.5f);
         }
         for (const auto& bot : gs.bots) {
             if (!bot.alive) continue;
             if (bot.muzzleFlashTimer > 0.0f || bot.lightningActive) {
                 const auto& ws = WEAPON_TABLE[static_cast<int>(bot.weapon)];
                 Vec3 p = bot.eyePos() + forwardDir(bot.yaw, bot.pitch) * 1.0f;
-                addLight(p, ws.accentColor * 1.55f, 9.5f);
+                addLight(p, ws.accentColor * (reducedFlashFx ? 0.6f : 1.55f), 9.5f);
             }
         }
 
@@ -1633,6 +1638,28 @@ struct Renderer::Impl {
                 drawMesh(octaMesh, orbM * Mat4::scale({0.18f, 0.18f, 0.18f}), whiteTex, {0.06f, 0.01f, 0.10f}, 0.1f);
                 drawMesh(ringMesh, orbM * Mat4::scale({0.28f * pulse, 1.0f, 0.28f * pulse}), whiteTex, {1.0f, 0.22f, 0.68f}, 1.0f);
                 drawMesh(ringMesh, orbM * Mat4::rotateX(PI * 0.5f) * Mat4::scale({0.24f, 1.0f, 0.24f}), whiteTex, {1.0f, 0.84f, 0.22f}, 1.0f);
+                break;
+            }
+            case WeaponType::DesertEagle: {
+                // Chunky two-tone hand-cannon: slide, barrel, grip
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.05f, -0.06f}) * Mat4::scale({0.10f, 0.11f, 0.44f}),
+                         metalTex, {0.78f, 0.74f, 0.66f}, 0.10f, 0.0f, 1.0f, accent, 0.5f);
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.02f, -0.30f}) * Mat4::scale({0.06f, 0.06f, 0.12f}),
+                         metalTex, {0.40f, 0.40f, 0.44f}, 0.10f);
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, -0.12f, 0.08f}) * Mat4::rotateX(-0.25f) * Mat4::scale({0.085f, 0.22f, 0.11f}),
+                         metalTex, {0.22f, 0.20f, 0.18f}, 0.05f);
+                break;
+            }
+            case WeaponType::Sword: {
+                // Rift Katana: glowing edge blade, guard, wrapped handle
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.0f, -0.55f}) * Mat4::scale({0.025f, 0.07f, 0.95f}),
+                         whiteTex, Vec3{0.80f, 0.95f, 1.0f} * pulse, 0.9f);
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.04f, -0.55f}) * Mat4::scale({0.012f, 0.02f, 0.95f}),
+                         whiteTex, accent * (1.3f * pulse), 1.0f);
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.0f, -0.05f}) * Mat4::scale({0.16f, 0.05f, 0.05f}),
+                         metalTex, {0.85f, 0.70f, 0.30f}, 0.2f);
+                drawMesh(cubeMesh, base * Mat4::translate({0.0f, 0.0f, 0.12f}) * Mat4::scale({0.045f, 0.05f, 0.28f}),
+                         metalTex, {0.15f, 0.10f, 0.12f}, 0.0f);
                 break;
             }
             default: break;
@@ -2313,7 +2340,7 @@ struct Renderer::Impl {
                        * Mat4::rotateX(-0.18f) * Mat4::rotateY(t * 2.2f)
                        * Mat4::scale({0.34f, 1.0f, 0.34f});
             drawMesh(ringMesh, haloM, whiteTex, lerp(emVisor, {1.0f, 1.0f, 1.0f}, 0.25f), 1.0f, flash);
-        } else {
+        } else if (visor == 5) {
             // INFERNO (Lv5 Unlock): Blazing twin demon horns + fierce narrow ember slit visor!
             drawMesh(cubeMesh, head * Mat4::translate({0.0f, 0.01f, -0.185f}) * Mat4::scale({headW * 0.90f, 0.16f, 0.05f}),
                      metalTex, {0.10f, 0.05f, 0.06f}, 0.0f, flash);
@@ -2327,6 +2354,37 @@ struct Renderer::Impl {
                 drawMesh(octaMesh, horn * Mat4::scale({0.09f, 0.34f, 0.09f}),
                          whiteTex, lerp(emVisor, {1.0f, 0.35f, 0.10f}, 0.45f), 1.0f, flash);
             }
+        } else if (visor == 6) {
+            // VIPER SLIT (Lv6): razor-thin glowing slit with fangs
+            drawMesh(cubeMesh, head * Mat4::translate({0.0f, 0.0f, -0.185f}) * Mat4::scale({headW * 0.92f, 0.18f, 0.05f}),
+                     metalTex, {0.06f, 0.10f, 0.06f}, 0.0f, flash);
+            drawMesh(cubeMesh, head * Mat4::translate({0.0f, 0.03f, -0.210f}) * Mat4::scale({headW * 0.80f, 0.028f, 0.04f}),
+                     whiteTex, emVisor * 1.2f, 1.0f, flash);
+            for (int side = -1; side <= 1; side += 2) {
+                drawMesh(octaMesh, head * Mat4::translate({side * 0.05f, -0.06f, -0.21f}) * Mat4::scale({0.025f, 0.06f, 0.025f}),
+                         whiteTex, emVisor, 1.0f, flash);
+            }
+        } else if (visor == 7) {
+            // STAR CROWN (Lv9): visor band + five floating star spikes
+            drawMesh(cubeMesh, head * Mat4::translate({0.0f, 0.02f, -0.19f}) * Mat4::scale({headW * 0.94f, 0.08f, 0.05f}),
+                     whiteTex, emVisor, 1.0f, flash);
+            for (int k = 0; k < 5; ++k) {
+                float a = (static_cast<float>(k) - 2.0f) * 0.32f;
+                float bob = std::sin(t * 3.0f + k) * 0.02f;
+                drawMesh(octaMesh, head * Mat4::translate({std::sin(a) * 0.20f, 0.30f + std::cos(a) * 0.05f + bob, -0.02f})
+                                        * Mat4::rotateY(t * 3.0f) * Mat4::scale({0.05f, 0.11f, 0.05f}),
+                         whiteTex, lerp(emVisor, {1.0f, 0.95f, 0.6f}, 0.4f), 1.0f, flash);
+            }
+        } else {
+            // GHOST MASK (Lv12): pale full-face mask with hollow glowing eyes
+            drawMesh(cubeMesh, head * Mat4::translate({0.0f, -0.01f, -0.19f}) * Mat4::scale({headW * 0.96f, 0.30f, 0.05f}),
+                     whiteTex, {0.85f, 0.88f, 0.92f}, 0.25f, flash);
+            for (int side = -1; side <= 1; side += 2) {
+                drawMesh(cubeMesh, head * Mat4::translate({side * 0.075f, 0.03f, -0.215f}) * Mat4::scale({0.07f, 0.09f, 0.03f}),
+                         whiteTex, emVisor * 1.3f, 1.0f, flash);
+            }
+            drawMesh(cubeMesh, head * Mat4::translate({0.0f, -0.09f, -0.215f}) * Mat4::scale({0.10f, 0.02f, 0.03f}),
+                     whiteTex, emVisor, 1.0f, flash);
         }
 
         // ---- 7. Left Arm ----
@@ -2345,10 +2403,11 @@ struct Renderer::Impl {
         renderPickupWeaponModel(f.weapon, gun * Mat4::scale({0.82f, 0.82f, 0.88f}), t);
 
         // Muzzle flash
-        if (!isShowcase && f.muzzleFlashTimer > 0.0f) {
+        if (!isShowcase && f.muzzleFlashTimer > 0.0f && !isMeleeWeapon(f.weapon)) {
+            float k = reducedFlashFx ? 0.6f : 1.0f;
             Mat4 mf = gun * Mat4::translate({0.0f, 0.0f, -0.58f}) * Mat4::rotateZ(t * 28.0f);
-            drawMesh(cubeMesh, mf * Mat4::scale({0.36f, 0.12f, 0.16f}), whiteTex, ws.accentColor, 1.0f);
-            drawMesh(cubeMesh, mf * Mat4::scale({0.12f, 0.36f, 0.16f}), whiteTex, {1.0f, 0.98f, 0.85f}, 1.0f);
+            drawMesh(cubeMesh, mf * Mat4::scale({0.36f * k, 0.12f * k, 0.16f * k}), whiteTex, ws.accentColor * k, 1.0f);
+            drawMesh(cubeMesh, mf * Mat4::scale({0.12f * k, 0.36f * k, 0.16f * k}), whiteTex, Vec3{1.0f, 0.98f, 0.85f} * k, 1.0f);
         }
 
         // ---- 9. Cosmetic Unlockable Auras (0:None, 1:Spark Trail Lv3, 2:Cyber Rings Lv5, 3:Rift Flame Lv8!) ----
@@ -2373,7 +2432,7 @@ struct Renderer::Impl {
                          whiteTex, emArmor, 1.0f, flash, 0.82f);
                 drawMesh(ringMesh, root * Mat4::translate({0.0f, 1.15f, 0.0f}) * Mat4::rotateY(-t * 2.9f) * Mat4::rotateZ(0.55f) * Mat4::scale({0.76f, 1.0f, 0.76f}),
                          whiteTex, emVisor, 1.0f, flash, 0.78f);
-            } else {
+            } else if (aura == 3) {
                 // RIFT FLAME: 4 blazing floating rift-flame orbs orbiting shoulders & crown!
                 for (int k = 0; k < 4; ++k) {
                     float ang = t * 2.6f + static_cast<float>(k) * (PI * 0.5f);
@@ -2384,6 +2443,33 @@ struct Renderer::Impl {
                              whiteTex, emVisor, 1.0f, flash, 0.90f);
                     drawMesh(octaMesh, root * Mat4::translate(lp) * Mat4::rotateX(t * 9.0f) * Mat4::scale({0.08f, 0.12f, 0.08f}),
                              whiteTex, {1.0f, 0.98f, 0.88f}, 1.0f, flash, 0.95f);
+                }
+            } else if (aura == 4) {
+                // HALO CROWN (Lv10): three stacked golden halos above the head
+                for (int k = 0; k < 3; ++k) {
+                    float y = 2.05f + k * 0.10f + std::sin(t * 3.0f + k) * 0.03f;
+                    float r = 0.42f - k * 0.10f;
+                    drawMesh(ringMesh, root * Mat4::translate({0.0f, y, 0.0f}) * Mat4::rotateY(t * (1.5f + k)) * Mat4::scale({r, 1.0f, r}),
+                             whiteTex, lerp(Vec3{1.0f, 0.85f, 0.30f}, emVisor, 0.3f), 1.0f, flash, 0.9f);
+                }
+            } else if (aura == 5) {
+                // VOID ORBIT (Lv12): dark core spheres orbiting on tilted paths with bright rims
+                for (int k = 0; k < 3; ++k) {
+                    float ang = t * (1.8f + 0.4f * k) + k * 2.1f;
+                    Vec3 lp{std::cos(ang) * 0.75f, 1.0f + std::sin(ang * 1.3f) * 0.45f, std::sin(ang) * 0.75f};
+                    drawMesh(octaMesh, root * Mat4::translate(lp) * Mat4::scale({0.13f, 0.13f, 0.13f}),
+                             whiteTex, {0.25f, 0.05f, 0.45f}, 1.0f, flash, 0.85f);
+                    drawMesh(ringMesh, root * Mat4::translate(lp) * Mat4::rotateX(t * 4.0f) * Mat4::scale({0.18f, 1.0f, 0.18f}),
+                             whiteTex, emArmor, 1.0f, flash, 0.9f);
+                }
+            } else {
+                // STORM CLOUD (Lv15): crackling ring of lightning sparks around the body
+                for (int k = 0; k < 10; ++k) {
+                    float ang = t * 4.0f + k * (TWO_PI / 10.0f);
+                    float flick = std::fmod(t * 11.0f + k * 0.37f, 1.0f);
+                    Vec3 lp{std::cos(ang) * 0.62f, 0.4f + flick * 1.5f, std::sin(ang) * 0.62f};
+                    drawMesh(cubeMesh, root * Mat4::translate(lp) * Mat4::rotateZ(ang * 3.0f) * Mat4::scale({0.03f, 0.18f, 0.03f}),
+                             whiteTex, lerp(emVisor, {0.8f, 0.9f, 1.0f}, 0.5f), 1.0f, flash, 1.0f - flick * 0.6f);
                 }
             }
             glDepthMask(GL_TRUE);
@@ -2710,9 +2796,10 @@ struct Renderer::Impl {
         if (player.muzzleFlashTimer > 0.0f || player.lightningActive) {
             const auto& ws = WEAPON_TABLE[static_cast<int>(player.weapon)];
             vmLPos[0] = 0.25f; vmLPos[1] = -0.15f; vmLPos[2] = -1.05f;
-            vmLCol[0] = ws.accentColor.x * 2.2f;
-            vmLCol[1] = ws.accentColor.y * 2.2f;
-            vmLCol[2] = ws.accentColor.z * 2.2f;
+            float vmK = reducedFlashFx ? 0.8f : 2.2f;
+            vmLCol[0] = ws.accentColor.x * vmK;
+            vmLCol[1] = ws.accentColor.y * vmK;
+            vmLCol[2] = ws.accentColor.z * vmK;
             vmLRad[0] = 2.6f;
             ++vmLCount;
         }
@@ -2751,6 +2838,13 @@ struct Renderer::Impl {
                                      lerpf(-0.46f, -0.39f, zoomT) + recoilZ})
                   * Mat4::rotateZ(-(player.strafeRoll + player.wallKickRoll * 0.55f) * 1.9f + slideCant)
                   * Mat4::rotateX(recoilPitch - player.weaponSwitchAnim * 0.55f);
+        // Quick melee bash: thrust the weapon forward and twist it (the Katana swings instead, below)
+        float meleeT = clampf(player.meleeAnim, 0.0f, 1.0f);
+        float meleeArc = std::sin(meleeT * PI);
+        if (meleeT > 0.0f && player.weapon != WeaponType::Sword) {
+            base = base * Mat4::translate({-0.10f * meleeArc, 0.02f * meleeArc, -0.22f * meleeArc})
+                        * Mat4::rotateY(0.55f * meleeArc) * Mat4::rotateZ(0.35f * meleeArc);
+        }
 
         GLuint metalTex  = texOf(TexId::WeaponMetal);
         GLuint hazardTex = texOf(TexId::HazardStripe);
@@ -3005,16 +3099,55 @@ struct Renderer::Impl {
                 muzzleOffset = {0.0f, 0.015f, -0.60f};
                 break;
             }
+            case WeaponType::DesertEagle: {
+                Mat4 pistol = base * Mat4::translate({-0.04f, 0.03f, -0.14f});
+                drawMesh(cubeMesh, pistol * Mat4::translate({0.0f, 0.03f, -0.06f}) * Mat4::scale({0.085f, 0.095f, 0.28f}),
+                         metalTex, Vec3{0.80f, 0.76f, 0.68f} * quadMul);
+                drawMesh(cubeMesh, pistol * Mat4::translate({0.0f, 0.085f, -0.06f}) * Mat4::scale({0.03f, 0.015f, 0.24f}),
+                         texOf(TexId::MetalGrate), Vec3{0.55f, 0.55f, 0.58f} * quadMul);
+                drawMesh(cubeMesh, pistol * Mat4::translate({0.0f, 0.03f, -0.22f}) * Mat4::scale({0.05f, 0.05f, 0.06f}),
+                         metalTex, Vec3{0.36f, 0.36f, 0.40f} * quadMul);
+                drawMesh(cubeMesh, pistol * Mat4::translate({0.0f, -0.08f, 0.05f}) * Mat4::rotateX(-0.28f) * Mat4::scale({0.075f, 0.18f, 0.09f}),
+                         metalTex, Vec3{0.20f, 0.18f, 0.16f} * quadMul);
+                muzzleOffset = {-0.04f, 0.06f, -0.42f};
+                break;
+            }
+            case WeaponType::Sword: {
+                // Katana held diagonally; the swing sweeps it right-to-left across the screen
+                float swing = meleeT;
+                float sweep = (swing > 0.0f) ? (1.0f - swing) : 0.0f;  // 0 -> 1 over the swing
+                float angY = (swing > 0.0f) ? (0.9f - 2.0f * sweep) : 0.35f;
+                float angX = (swing > 0.0f) ? (-0.9f + 0.6f * std::sin(sweep * PI)) : -0.55f;
+                Mat4 hilt = base * Mat4::translate({0.02f, -0.02f, 0.06f}) * Mat4::rotateY(angY) * Mat4::rotateX(angX);
+                float glow = 0.85f + 0.15f * std::sin(t * 9.0f);
+                drawMesh(cubeMesh, hilt * Mat4::translate({0.0f, 0.0f, 0.10f}) * Mat4::scale({0.04f, 0.045f, 0.22f}),
+                         metalTex, Vec3{0.16f, 0.10f, 0.12f} * quadMul);
+                drawMesh(cubeMesh, hilt * Mat4::translate({0.0f, 0.0f, -0.02f}) * Mat4::scale({0.14f, 0.045f, 0.045f}),
+                         metalTex, Vec3{0.86f, 0.70f, 0.30f} * quadMul, 0.15f);
+                drawMesh(cubeMesh, hilt * Mat4::translate({0.0f, 0.0f, -0.50f}) * Mat4::scale({0.02f, 0.06f, 0.92f}),
+                         whiteTex, Vec3{0.82f, 0.94f, 1.0f} * glow, 0.85f);
+                drawMesh(cubeMesh, hilt * Mat4::translate({0.0f, 0.035f, -0.50f}) * Mat4::scale({0.008f, 0.012f, 0.92f}),
+                         whiteTex, Vec3{0.45f, 0.95f, 1.0f} * (1.2f * glow), 1.0f);
+                break;
+            }
             default: break;
         }
 
-        if (player.muzzleFlashTimer > 0.0f) {
+        if (player.muzzleFlashTimer > 0.0f && !isMeleeWeapon(player.weapon)) {
             const auto& ws = WEAPON_TABLE[static_cast<int>(player.weapon)];
-            float sz = 0.14f + 0.10f * clampf(player.muzzleFlashTimer * 14.0f, 0.0f, 1.0f);
+            bool rapid = (player.weapon == WeaponType::PulseRifle || player.weapon == WeaponType::Lightning ||
+                          player.weapon == WeaponType::Plasma);
+            // Reduced mode (default): small, dim, no white core. Rapid-fire guns are always toned down.
+            float k = reducedFlashFx ? (rapid ? 0.45f : 0.6f) : (rapid ? 0.75f : 1.0f);
+            if (player.weapon == WeaponType::DesertEagle) k *= 0.55f;
+            float sz = (0.14f + 0.10f * clampf(player.muzzleFlashTimer * 14.0f, 0.0f, 1.0f)) * k;
+            Vec3 col = ws.accentColor * (reducedFlashFx ? 0.65f : 1.0f);
             Mat4 mf = base * Mat4::translate(muzzleOffset) * Mat4::rotateZ(t * 37.0f);
-            drawMesh(cubeMesh, mf * Mat4::scale({sz * 2.2f, sz * 0.45f, sz * 0.5f}), whiteTex, ws.accentColor, 1.0f);
-            drawMesh(cubeMesh, mf * Mat4::scale({sz * 0.45f, sz * 2.2f, sz * 0.5f}), whiteTex, ws.accentColor, 1.0f);
-            drawMesh(octaMesh, mf * Mat4::scale({sz * 1.1f, sz * 1.1f, sz * 1.1f}), whiteTex, {1.0f, 0.98f, 0.90f}, 1.0f);
+            drawMesh(cubeMesh, mf * Mat4::scale({sz * 2.2f, sz * 0.45f, sz * 0.5f}), whiteTex, col, 1.0f);
+            drawMesh(cubeMesh, mf * Mat4::scale({sz * 0.45f, sz * 2.2f, sz * 0.5f}), whiteTex, col, 1.0f);
+            if (!reducedFlashFx && !rapid) {
+                drawMesh(octaMesh, mf * Mat4::scale({sz * 1.1f, sz * 1.1f, sz * 1.1f}), whiteTex, {1.0f, 0.98f, 0.90f}, 1.0f);
+            }
         }
     }
 
@@ -3561,7 +3694,7 @@ struct Renderer::Impl {
 
     void renderInGameHUD(const GameState& gs, const RenderSettings& settings,
                          int W, int H, float fps, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const Fighter& pl = gs.player;
@@ -3703,7 +3836,10 @@ struct Renderer::Impl {
                                   std::to_string(r.frags), 1.0f, 0.96f, 0.86f);
                 }
 
-                const char* modeBadge = (gs.netRole != NetRole::Offline)
+                char tourBadge[32];
+                std::snprintf(tourBadge, sizeof(tourBadge), "TOUR %d/%d", gs.tourRound + 1, TOUR_ROUNDS);
+                const char* modeBadge = (gs.battleMode == BattleMode::ArenaTour) ? tourBadge
+                                      : (gs.netRole != NetRole::Offline)
                                       ? ((gs.battleMode == BattleMode::FreeForAll) ? "ONLINE FFA" : "ONLINE CO-OP")
                                       : ((gs.battleMode == BattleMode::FreeForAll) ? "FFA" : "1vBOTS");
                 char metaBuf[128];
@@ -3816,6 +3952,14 @@ struct Renderer::Impl {
                     drawLine(cx + i0, cy - i0, cx + i1, cy - i1, hth, hc.x, hc.y, hc.z, a);
                     drawLine(cx - i1, cy + i1, cx - i0, cy + i0, hth, hc.x, hc.y, hc.z, a);
                     drawLine(cx + i0, cy + i0, cx + i1, cy + i1, hth, hc.x, hc.y, hc.z, a);
+                }
+
+                if (gs.headshotMarkerTimer > 0.0f) {
+                    float a = clampf(gs.headshotMarkerTimer * 3.0f, 0.0f, 1.0f);
+                    float r = 22.0f * s;
+                    drawLine(cx - r, cy - r, cx + r, cy + r, 2.6f * s, 1.0f, 0.18f, 0.15f, a);
+                    drawLine(cx + r, cy - r, cx - r, cy + r, 2.6f * s, 1.0f, 0.18f, 0.15f, a);
+                    drawTextCentered(cx, cy + 30.0f * s, 1.35f * s, "HEADSHOT", 1.0f, 0.30f, 0.24f, a);
                 }
 
                 if (pl.hurtFlashTimer > 0.0f) {
@@ -4051,13 +4195,14 @@ struct Renderer::Impl {
                      ws.accentColor.x, ws.accentColor.y, ws.accentColor.z);
             drawText(bx + 12.0f * s, by + 33.0f * s, 1.12f * s, "AMMO", 0.68f, 0.72f, 0.80f);
 
-            bool lowAmmo = (curAmmo <= 2);
+            bool melee = isMeleeWeapon(static_cast<WeaponType>(wIdx));
+            bool lowAmmo = !melee && (curAmmo <= 2);
             Vec3 amCol = lowAmmo ? Vec3{1.0f, 0.22f, 0.18f} : Vec3{1.0f, 0.98f, 0.92f};
-            drawTextRight(bx + bw - 14.0f * s, by + 16.0f * s, 3.0f * s, std::to_string(curAmmo),
-                          amCol.x, amCol.y, amCol.z);
+            drawTextRight(bx + bw - 14.0f * s, by + 16.0f * s, melee ? 2.0f * s : 3.0f * s,
+                          melee ? std::string("MELEE") : std::to_string(curAmmo), amCol.x, amCol.y, amCol.z);
 
-            // Compact 2-Row x 5-Column Grid for ALL 10 Weapons (1..9, 0)!
-            constexpr int COLS = 5;
+            // Compact 2-Row x 6-Column Grid for ALL 12 Weapons (1..9, 0, Desert Eagle, Katana)
+            constexpr int COLS = 6;
             constexpr int ROWS = 2;
             float gridX = bx + 8.0f * s;
             float gridY = by + 58.0f * s;
@@ -4087,16 +4232,24 @@ struct Renderer::Impl {
                         drawRect(cx + 1.5f * s, cy, cellW - 3.0f * s, cellH, 0.04f, 0.04f, 0.06f, 0.72f);
                     }
 
-                    int keyNum = (i == 9) ? 0 : (i + 1);
-                    char wBuf[16];
-                    std::snprintf(wBuf, sizeof(wBuf), "%d:%s", keyNum, w.shortName);
+                    std::string keyLbl;
+                    if (i < 10) keyLbl = std::to_string((i == 9) ? 0 : (i + 1));
+                    else {
+                        const std::string& bn = gs.bindNames[i == static_cast<int>(WeaponType::DesertEagle) ? BIND_DEAGLE : BIND_SWORD];
+                        keyLbl = bn.empty() ? (i == 10 ? "Z" : "X") : bn.substr(0, 1);
+                    }
+                    char wBuf[24];
+                    std::snprintf(wBuf, sizeof(wBuf), "%s:%s", keyLbl.c_str(), w.shortName);
                     float labelA = sel ? 1.0f : (owned ? 0.92f : 0.36f);
                     drawText(cx + 5.0f * s, cy + 4.5f * s, 0.95f * s, wBuf,
                              sel ? 1.0f : (owned ? 0.86f : 0.52f),
                              sel ? 1.0f : (owned ? 0.90f : 0.55f),
                              sel ? 1.0f : (owned ? 0.96f : 0.62f), labelA);
 
-                    if (owned) {
+                    if (owned && isMeleeWeapon(static_cast<WeaponType>(i))) {
+                        drawText(cx + 5.0f * s, cy + 18.0f * s, 0.95f * s, "BLADE",
+                                 w.accentColor.x, w.accentColor.y, w.accentColor.z, sel ? 1.0f : 0.85f);
+                    } else if (owned) {
                         drawText(cx + 5.0f * s, cy + 18.0f * s, 1.02f * s, std::to_string(pl.ammo[i]),
                                  w.accentColor.x, w.accentColor.y, w.accentColor.z, sel ? 1.0f : 0.85f);
                     } else {
@@ -4299,6 +4452,7 @@ struct Renderer::Impl {
                 char bBuf[64];
                 const char* mTag = (gs.battleMode == BattleMode::CaptureTheFlag) ? "CTF"
                                  : (gs.battleMode == BattleMode::FreeForAll)     ? "FFA"
+                                 : (gs.battleMode == BattleMode::ArenaTour)      ? "TOUR"
                                                                                  : "1vBOTS";
                 std::snprintf(bBuf, sizeof(bBuf), "%s  //  %d/%zu FOES ACTIVE",
                               mTag, aliveFoes, gs.bots.size());
@@ -4318,6 +4472,39 @@ struct Renderer::Impl {
                 fy += 16.0f * s;
             }
         }
+
+        // ---- 8. CHAT (left, above the health panel) ----
+        renderChatBox(gs, 18.0f * s, hf - 170.0f * s, std::min(560.0f * s, wf * 0.46f), s, t);
+    }
+
+    void renderChatBox(const GameState& gs, float x, float bottomY, float w, float s, float t) {
+        float lineH = 16.0f * s;
+        float y = bottomY;
+        if (gs.chatOpen) {
+            float boxH = 22.0f * s;
+            y -= boxH;
+            drawRect(x, y, w, boxH, 0.03f, 0.04f, 0.08f, 0.92f);
+            drawRectOutline(x, y, w, boxH, 1.6f * s, 0.35f, 0.95f, 1.0f, 0.95f);
+            std::string line = "SAY: " + gs.chatInput;
+            if (std::fmod(t * 2.2f, 1.0f) < 0.55f) line += "_";
+            drawText(x + 6.0f * s, y + 6.0f * s, 1.05f * s, line, 0.95f, 1.0f, 1.0f);
+            drawTextRight(x + w - 6.0f * s, y + 6.0f * s, 0.85f * s, "ENTER SEND  ESC CANCEL", 0.55f, 0.65f, 0.75f);
+            y -= 4.0f * s;
+        }
+        for (int i = static_cast<int>(gs.chat.size()) - 1; i >= 0; --i) {
+            const ChatLine& cl = gs.chat[i];
+            float a = gs.chatOpen ? 1.0f : clampf(cl.timer, 0.0f, 1.0f);
+            if (a <= 0.01f) continue;
+            y -= lineH;
+            std::string text = cl.name + ": " + cl.text;
+            size_t maxChars = static_cast<size_t>(std::max(20.0f, w / (8.0f * s)));
+            if (text.size() > maxChars) text = text.substr(0, maxChars - 2) + "..";
+            drawRect(x, y - 1.0f * s, w, lineH, 0.02f, 0.02f, 0.05f, 0.55f * a);
+            drawText(x + 4.0f * s, y + 2.0f * s, 1.0f * s, cl.name + ":", cl.color.x, cl.color.y, cl.color.z, a);
+            float nameW = static_cast<float>(cl.name.size() + 2) * 8.0f * s;
+            std::string body = text.size() > cl.name.size() + 2 ? text.substr(cl.name.size() + 2) : "";
+            drawText(x + 4.0f * s + nameW, y + 2.0f * s, 1.0f * s, body, 0.95f, 0.96f, 0.98f, a);
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -4325,7 +4512,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderIntroCinematicOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -4486,7 +4673,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderCustomizeOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const int lv = std::max(1, gs.profileStats.level);
@@ -4496,7 +4683,7 @@ struct Renderer::Impl {
         drawRect(0.0f, 60.0f * s, wf, 2.0f * s, 0.22f, 0.88f, 1.0f, 0.85f);
 
         drawText(26.0f * s, 14.0f * s, 2.3f * s, "FIGHTER ARMORY", 1.0f, 0.92f, 0.34f);
-        drawText(26.0f * s, 41.0f * s, 1.02f * s, "6 CHASSIS  //  6 VISORS  //  12 COLORS  //  4 AURAS", 0.68f, 0.90f, 1.0f);
+        drawText(26.0f * s, 41.0f * s, 1.02f * s, "6 CHASSIS  //  9 VISORS  //  18 COLORS  //  7 AURAS", 0.68f, 0.90f, 1.0f);
 
         // Top-right Level/Unlock badge
         char lvBuf[64];
@@ -4583,7 +4770,7 @@ struct Renderer::Impl {
         curY += 62.0f * s;
 
         // 3. 6 VISOR OPTICS (2x3 Clickable Grid with Level Unlocks!)
-        drawText(ix, curY, 1.08f * s, "[2] VISOR OPTICS (6)", 0.74f, 0.88f, 0.98f);
+        drawText(ix, curY, 1.08f * s, "[2] VISOR OPTICS (9)", 0.74f, 0.88f, 0.98f);
         curY += 15.0f * s;
         {
             float gap = 5.0f * s;
@@ -4592,28 +4779,28 @@ struct Renderer::Impl {
             for (int i = 0; i < VISOR_COUNT; ++i) {
                 int r = i / 3, c = i % 3;
                 float x = ix + c * (pw + gap);
-                float y = curY + r * (ph + 4.0f * s);
+                float y = curY + r * (ph * 0.86f + 3.0f * s);
                 bool locked = (lv < VISOR_UNLOCK_LV[i]);
                 bool sel = (vsIdx == i);
                 std::string lbl = VISOR_NAMES[i];
                 if (locked) lbl += " [LV" + std::to_string(VISOR_UNLOCK_LV[i]) + "]";
-                drawButton(x, y, pw, ph, UIA_CUST_VISOR_BASE + i, lbl, 0.92f * s,
+                drawButton(x, y, pw, ph * 0.86f, UIA_CUST_VISOR_BASE + i, lbl, 0.88f * s,
                            locked ? Vec3{0.06f, 0.05f, 0.08f} : (sel ? visorCol * 0.28f : Vec3{0.08f, 0.09f, 0.15f}),
                            locked ? Vec3{0.42f, 0.30f, 0.36f} : (sel ? visorCol : Vec3{0.34f, 0.44f, 0.56f}),
                            locked ? Vec3{0.58f, 0.46f, 0.52f} : (sel ? Vec3{1.0f, 1.0f, 1.0f} : Vec3{0.76f, 0.82f, 0.90f}),
                            sel);
             }
         }
-        curY += 62.0f * s;
+        curY += 80.0f * s;
 
         // 4. 12 ARMOR COLORS (Clickable Swatches with Unlock Badges!)
-        drawText(ix, curY, 1.08f * s, "[3] ARMOR COLOR (12)", 0.74f, 0.88f, 0.98f);
+        drawText(ix, curY - 0.0f, 1.08f * s, "[3] ARMOR COLOR (18)", 0.74f, 0.88f, 0.98f);
         drawTextRight(ix + iw, curY, 1.02f * s, ARMOR_PALETTE_NAMES[acIdx], armorCol.x, armorCol.y, armorCol.z);
         curY += 16.0f * s;
         {
             float gap = 5.0f * s;
             float sw = (iw - gap * (PALETTE_COUNT - 1)) / static_cast<float>(PALETTE_COUNT);
-            float sh = 30.0f * s;
+            float sh = 24.0f * s;
             for (int i = 0; i < PALETTE_COUNT; ++i) {
                 const Vec3& c = ARMOR_PALETTE[i];
                 bool locked = (lv < PALETTE_UNLOCK_LV[i]);
@@ -4633,16 +4820,16 @@ struct Renderer::Impl {
                 }
             }
         }
-        curY += 40.0f * s;
+        curY += 32.0f * s;
 
         // 5. 12 VISOR & TRAIL COLORS (Clickable Swatches with Unlock Badges!)
-        drawText(ix, curY, 1.08f * s, "[4] VISOR & TRAIL COLOR (12)", 0.74f, 0.88f, 0.98f);
+        drawText(ix, curY, 1.08f * s, "[4] VISOR & TRAIL COLOR (18)", 0.74f, 0.88f, 0.98f);
         drawTextRight(ix + iw, curY, 1.02f * s, ARMOR_PALETTE_NAMES[vcIdx], visorCol.x, visorCol.y, visorCol.z);
         curY += 16.0f * s;
         {
             float gap = 5.0f * s;
             float sw = (iw - gap * (PALETTE_COUNT - 1)) / static_cast<float>(PALETTE_COUNT);
-            float sh = 30.0f * s;
+            float sh = 24.0f * s;
             for (int i = 0; i < PALETTE_COUNT; ++i) {
                 const Vec3& c = ARMOR_PALETTE[i];
                 bool locked = (lv < PALETTE_UNLOCK_LV[i]);
@@ -4662,22 +4849,23 @@ struct Renderer::Impl {
                 }
             }
         }
-        curY += 40.0f * s;
+        curY += 32.0f * s;
 
         // 6. 4 COSMETIC AURAS (Clickable 1x4 Row with Level Unlocks!)
-        drawText(ix, curY, 1.08f * s, "[5] COSMETIC AURA (4)", 0.74f, 0.88f, 0.98f);
+        drawText(ix, curY, 1.08f * s, "[5] COSMETIC AURA (7)", 0.74f, 0.88f, 0.98f);
         curY += 15.0f * s;
         {
             float gap = 5.0f * s;
             float pw = (iw - gap * 3.0f) / 4.0f;
-            float ph = 28.0f * s;
+            float ph = 22.0f * s;
             for (int i = 0; i < AURA_COUNT; ++i) {
-                float x = ix + i * (pw + gap);
+                float x = ix + (i % 4) * (pw + gap);
+                float rowY = curY + (i / 4) * (ph + 3.0f * s);
                 bool locked = (lv < AURA_UNLOCK_LV[i]);
                 bool sel = (auIdx == i);
                 std::string lbl = AURA_NAMES[i];
                 if (locked) lbl += " [L" + std::to_string(AURA_UNLOCK_LV[i]) + "]";
-                drawButton(x, curY, pw, ph, UIA_CUST_AURA_BASE + i, lbl, 0.86f * s,
+                drawButton(x, rowY, pw, ph, UIA_CUST_AURA_BASE + i, lbl, 0.80f * s,
                            locked ? Vec3{0.06f, 0.05f, 0.08f} : (sel ? Vec3{0.18f, 0.12f, 0.30f} : Vec3{0.08f, 0.09f, 0.15f}),
                            locked ? Vec3{0.42f, 0.30f, 0.36f} : (sel ? Vec3{0.85f, 0.42f, 1.0f} : Vec3{0.34f, 0.44f, 0.56f}),
                            locked ? Vec3{0.58f, 0.46f, 0.52f} : (sel ? Vec3{1.0f, 0.95f, 1.0f} : Vec3{0.76f, 0.82f, 0.90f}),
@@ -4697,7 +4885,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderProfileOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -4946,7 +5134,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderOptionsOverlay(const GameState& gs, const RenderSettings& settings, int W, int H, float /*t*/) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5010,66 +5198,95 @@ struct Renderer::Impl {
                        bg, bd, tx, activeOn);
         };
 
-        // ---- LEFT COLUMN: Gameplay & Display ----
+        // ---- TABS ----
         {
+            static const char* TABS[4] = {"GAME", "VIDEO", "AUDIO", "CONTROLS"};
+            float tabW = (panelW - 48.0f * s - 3.0f * 8.0f * s) / 4.0f;
+            for (int i = 0; i < 4; ++i) {
+                bool sel = (gs.optionsTab == i);
+                drawButton(leftX + i * (tabW + 8.0f * s), py + 56.0f * s, tabW, 30.0f * s, UIA_OPT_TAB_BASE + i, TABS[i], 1.2f * s,
+                           sel ? Vec3{0.10f, 0.26f, 0.36f} : Vec3{0.07f, 0.08f, 0.14f},
+                           sel ? Vec3{0.35f, 0.95f, 1.0f} : Vec3{0.30f, 0.40f, 0.55f},
+                           sel ? Vec3{1.0f, 1.0f, 1.0f} : Vec3{0.70f, 0.78f, 0.88f}, sel);
+            }
+        }
+        startY = py + 100.0f * s;
+
+        if (gs.optionsTab == 0) {
             char fovBuf[24];
             std::snprintf(fovBuf, sizeof(fovBuf), "%d DEG", static_cast<int>(settings.baseFovDeg + 0.5f));
-            float fovFrac = (settings.baseFovDeg - 75.0f) / 45.0f;
-            drawSliderRow(leftX, startY + rowStep * 0, "FIELD OF VIEW (FOV)", fovBuf, fovFrac,
+            drawSliderRow(leftX, startY + rowStep * 0, "FIELD OF VIEW (FOV)", fovBuf, (settings.baseFovDeg - 75.0f) / 45.0f,
                           UIA_OPT_FOV_DEC, UIA_OPT_FOV_INC, {0.26f, 0.94f, 1.0f});
-
             char sensBuf[24];
             std::snprintf(sensBuf, sizeof(sensBuf), "%.2f", settings.mouseSens * 1000.0f);
-            float sensFrac = (settings.mouseSens - 0.0006f) / (0.0060f - 0.0006f);
-            drawSliderRow(leftX, startY + rowStep * 1, "MOUSE SENSITIVITY", sensBuf, sensFrac,
+            drawSliderRow(leftX, startY + rowStep * 1, "MOUSE SENSITIVITY", sensBuf, (settings.mouseSens - 0.0001f) / (0.0100f - 0.0001f),
                           UIA_OPT_SENS_DEC, UIA_OPT_SENS_INC, {1.0f, 0.82f, 0.24f});
+            char zBuf[24];
+            std::snprintf(zBuf, sizeof(zBuf), "%.2fx", settings.zoomSensMult);
+            drawSliderRow(leftX, startY + rowStep * 2, "ZOOMED SENSITIVITY (RMB)", zBuf, (settings.zoomSensMult - 0.1f) / 1.9f,
+                          UIA_OPT_ZOOMSENS_DEC, UIA_OPT_ZOOMSENS_INC, {0.84f, 0.55f, 1.0f});
+            std::string nameLbl = gs.playerProfile.callsign;
+            if (gs.editingText && std::fmod(static_cast<float>(SDL_GetTicks()) * 0.0022f, 1.0f) < 0.55f) nameLbl += "_";
+            drawToggleRow(leftX, startY + rowStep * 3, "PLAYER NAME (CLICK TO EDIT)", nameLbl, UIA_CUST_EDIT_NAME, true, {0.35f, 1.0f, 0.72f});
 
-            drawToggleRow(leftX, startY + rowStep * 2, "VSYNC (MAX FPS)",
-                          settings.vsyncEnabled ? "ON (LOCKED)" : "OFF (MAX FPS)",
-                          UIA_OPT_VSYNC, !settings.vsyncEnabled, {0.30f, 1.0f, 0.58f});
-
-            const char* resStr = (settings.resPreset == 0) ? "854x480 480P"
-                               : (settings.resPreset == 1) ? "960x540 SHARP"
-                                                           : "1280x720 HD";
-            drawToggleRow(leftX, startY + rowStep * 3, "PS2 RESOLUTION", resStr,
-                          UIA_OPT_RES, true, {0.28f, 0.90f, 1.0f});
-
-            drawToggleRow(leftX, startY + rowStep * 4, "PS2 BLOOM / GLOW",
-                          settings.ps2Bloom ? "ON" : "OFF",
-                          UIA_OPT_BLOOM, settings.ps2Bloom, {1.0f, 0.72f, 0.20f});
-
-            const char* colStr = (settings.ps2ColorMode == 0) ? "CLEAN"
-                               : (settings.ps2ColorMode == 1) ? "VIVID"
-                                                              : "CRT 480P";
-            drawToggleRow(leftX, startY + rowStep * 5, "PS2 COLOR MODE", colStr,
-                          UIA_OPT_COLOR, true, {0.84f, 0.44f, 1.0f});
-        }
-
-        // ---- RIGHT COLUMN: Visibility, Audio & Window ----
-        {
-            drawToggleRow(rightX, startY + rowStep * 0, "TEXTURE FILTER",
-                          settings.bilinearFilter ? "PS2 BILINEAR" : "CRISP",
-                          UIA_OPT_FILTER, settings.bilinearFilter, {0.28f, 0.92f, 1.0f});
-
-            drawToggleRow(rightX, startY + rowStep * 1, "ENEMY HIGH-VIS",
-                          settings.enemyHighVis ? "ON" : "OFF",
-                          UIA_OPT_HIGHVIS, settings.enemyHighVis, {0.32f, 1.0f, 0.62f});
-
-            drawToggleRow(rightX, startY + rowStep * 2, "RADAR MINIMAP",
-                          settings.showMinimap ? "ON" : "OFF",
-                          UIA_OPT_MINIMAP, settings.showMinimap, {0.28f, 0.94f, 1.0f});
-
-            drawToggleRow(rightX, startY + rowStep * 3, "SYNTH MUSIC",
-                          settings.musicEnabled ? "ON" : "OFF",
-                          UIA_OPT_MUSIC, settings.musicEnabled, {1.0f, 0.62f, 0.22f});
-
-            drawToggleRow(rightX, startY + rowStep * 4, "ANNOUNCER VOICES",
-                          settings.announcerEnabled ? "ON" : "OFF",
-                          UIA_OPT_ANNOUNCER, settings.announcerEnabled, {1.0f, 0.84f, 0.24f});
-
-            drawToggleRow(rightX, startY + rowStep * 5, "FULLSCREEN",
-                          settings.fullscreen ? "ON" : "OFF",
-                          UIA_OPT_FULLSCREEN, settings.fullscreen, {0.35f, 1.0f, 0.72f});
+            drawToggleRow(rightX, startY + rowStep * 0, "SWITCH ON WEAPON PICKUP",
+                          settings.autoSwitchOnPickup ? "ON" : "OFF", UIA_OPT_AUTOSWITCH, settings.autoSwitchOnPickup, {0.30f, 1.0f, 0.58f});
+            drawToggleRow(rightX, startY + rowStep * 1, "MUZZLE / SCREEN FLASH",
+                          settings.reducedFlash ? "REDUCED" : "FULL", UIA_OPT_FLASH, settings.reducedFlash, {1.0f, 0.72f, 0.20f});
+            drawToggleRow(rightX, startY + rowStep * 2, "ENEMY HIGH-VIS",
+                          settings.enemyHighVis ? "ON" : "OFF", UIA_OPT_HIGHVIS, settings.enemyHighVis, {0.32f, 1.0f, 0.62f});
+            drawToggleRow(rightX, startY + rowStep * 3, "RADAR MINIMAP",
+                          settings.showMinimap ? "ON" : "OFF", UIA_OPT_MINIMAP, settings.showMinimap, {0.28f, 0.94f, 1.0f});
+        } else if (gs.optionsTab == 1) {
+            drawToggleRow(leftX, startY + rowStep * 0, "VSYNC (MAX FPS)",
+                          settings.vsyncEnabled ? "ON (LOCKED)" : "OFF (MAX FPS)", UIA_OPT_VSYNC, !settings.vsyncEnabled, {0.30f, 1.0f, 0.58f});
+            const char* resStr = (settings.resPreset == 0) ? "854x480 480P" : (settings.resPreset == 1) ? "960x540 SHARP" : "1280x720 HD";
+            drawToggleRow(leftX, startY + rowStep * 1, "PS2 RESOLUTION", resStr, UIA_OPT_RES, true, {0.28f, 0.90f, 1.0f});
+            drawToggleRow(leftX, startY + rowStep * 2, "PS2 BLOOM / GLOW",
+                          settings.ps2Bloom ? "ON" : "OFF", UIA_OPT_BLOOM, settings.ps2Bloom, {1.0f, 0.72f, 0.20f});
+            const char* colStr = (settings.ps2ColorMode == 0) ? "CLEAN" : (settings.ps2ColorMode == 1) ? "VIVID" : "CRT 480P";
+            drawToggleRow(rightX, startY + rowStep * 0, "PS2 COLOR MODE", colStr, UIA_OPT_COLOR, true, {0.84f, 0.44f, 1.0f});
+            drawToggleRow(rightX, startY + rowStep * 1, "TEXTURE FILTER",
+                          settings.bilinearFilter ? "PS2 BILINEAR" : "CRISP", UIA_OPT_FILTER, settings.bilinearFilter, {0.28f, 0.92f, 1.0f});
+            drawToggleRow(rightX, startY + rowStep * 2, "FULLSCREEN",
+                          settings.fullscreen ? "ON" : "OFF", UIA_OPT_FULLSCREEN, settings.fullscreen, {0.35f, 1.0f, 0.72f});
+        } else if (gs.optionsTab == 2) {
+            char vBuf[24];
+            std::snprintf(vBuf, sizeof(vBuf), "%d%%", static_cast<int>(settings.sfxVolume * 100.0f + 0.5f));
+            drawSliderRow(leftX, startY + rowStep * 0, "SOUND EFFECTS VOLUME", vBuf, settings.sfxVolume,
+                          UIA_OPT_SFX_DEC, UIA_OPT_SFX_INC, {0.30f, 1.0f, 0.62f});
+            std::snprintf(vBuf, sizeof(vBuf), "%d%%", static_cast<int>(settings.musicVolume * 100.0f + 0.5f));
+            drawSliderRow(leftX, startY + rowStep * 1, "MUSIC VOLUME", vBuf, settings.musicVolume,
+                          UIA_OPT_MUSVOL_DEC, UIA_OPT_MUSVOL_INC, {1.0f, 0.62f, 0.22f});
+            std::string trackLbl = (settings.musicTrack == 0) ? std::string("AUTO (PER MAP)") : gs.musicTrackName;
+            drawToggleRow(leftX, startY + rowStep * 2, "MUSIC TRACK", trackLbl, UIA_OPT_TRACK, true, {1.0f, 0.82f, 0.30f});
+            drawToggleRow(rightX, startY + rowStep * 0, "SYNTH MUSIC",
+                          settings.musicEnabled ? "ON" : "OFF", UIA_OPT_MUSIC, settings.musicEnabled, {1.0f, 0.62f, 0.22f});
+            drawToggleRow(rightX, startY + rowStep * 1, "ANNOUNCER VOICES",
+                          settings.announcerEnabled ? "ON" : "OFF", UIA_OPT_ANNOUNCER, settings.announcerEnabled, {1.0f, 0.84f, 0.24f});
+            drawText(rightX + 10.0f * s, startY + rowStep * 2 + 16.0f * s, 1.05f * s,
+                     "NOW PLAYING: " + gs.musicTrackName, 0.70f, 0.86f, 1.0f);
+        } else {
+            float rowH = 34.0f * s;
+            int perCol = (BIND_COUNT + 1) / 2;
+            for (int b = 0; b < BIND_COUNT; ++b) {
+                float rx = (b < perCol) ? leftX : rightX;
+                float ry = startY + static_cast<float>(b % perCol) * (rowH + 4.0f * s);
+                bool waiting = (gs.rebindingAction == b);
+                drawRect(rx, ry, colW, rowH, 0.06f, 0.07f, 0.13f, 0.88f);
+                drawText(rx + 10.0f * s, ry + 11.0f * s, 1.02f * s, bindActionName(b), 0.80f, 0.88f, 0.98f);
+                float btnW = 190.0f * s;
+                std::string lbl = waiting ? std::string("PRESS KEY / BUTTON") : gs.bindNames[b];
+                Vec3 c = waiting ? Vec3{1.0f, 0.85f, 0.25f} : Vec3{0.35f, 0.85f, 1.0f};
+                drawButton(rx + colW - btnW - 6.0f * s, ry + 3.0f * s, btnW, rowH - 6.0f * s, UIA_OPT_BIND_BASE + b, lbl, 0.98f * s,
+                           c * 0.18f, c, {1.0f, 1.0f, 1.0f}, waiting);
+            }
+            float ny = startY + static_cast<float>(perCol) * (rowH + 4.0f * s) + 4.0f * s;
+            drawText(leftX, ny + 8.0f * s, 0.95f * s,
+                     "FIXED: MOUSE 1 FIRE  /  1-0 WEAPONS  /  WHEEL CYCLE  /  ESC PAUSE  /  ESC CANCELS A REBIND",
+                     0.62f, 0.72f, 0.84f);
+            drawButton(rightX + colW - 190.0f * s, ny, 190.0f * s, 28.0f * s, UIA_OPT_RESET_BINDS, "RESET DEFAULTS", 1.0f * s,
+                       {0.20f, 0.08f, 0.10f}, {1.0f, 0.45f, 0.40f}, {1.0f, 0.90f, 0.88f}, false);
         }
 
         // ---- BOTTOM ROW: CHECK FOR GIT UPDATES + Live Status + BACK Button! ----
@@ -5102,7 +5319,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderServersOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5290,7 +5507,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderLobbyOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(std::min(static_cast<float>(H) / 720.0f, static_cast<float>(W) / 1000.0f), 0.55f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5338,7 +5555,10 @@ struct Renderer::Impl {
 
         // MAP  [<] name [>]
         drawText(lblX, y + 9.0f * s, 1.12f * s, "MAP", 0.74f, 0.84f, 0.96f);
-        if (isHost) {
+        if (gs.battleMode == BattleMode::ArenaTour) {
+            std::string tl = "ALL 5 MAPS (NOW " + std::string(mapDisplayName(gs.selectedMap)) + ")";
+            valueBox(y, gs.tourRound > 0 ? tl : std::string("ARENA TOUR: ALL 5 MAIN MAPS"), 0, bg, bd);
+        } else if (isHost) {
             float arrowW = 34.0f * s;
             drawButton(ctlX, y, arrowW, rowH, UIA_LOBBY_MAP_PREV, "<", 1.3f * s, bg, bd, tx, false);
             drawButton(ctlX + ctlW - arrowW, y, arrowW, rowH, UIA_LOBBY_MAP_NEXT, ">", 1.3f * s, bg, bd, tx, false);
@@ -5369,9 +5589,9 @@ struct Renderer::Impl {
         y += rowH + 8.0f * s;
 
         if (isHost) {
-            static const char* diffN[3] = {"RECRUIT (EASY)", "DUELIST (MED)", "NIGHTMARE (HARD)"};
+            static const char* diffN[7] = {"PRACTICE", "ROOKIE", "RECRUIT", "REGULAR", "DUELIST", "VETERAN", "NIGHTMARE"};
             drawText(lblX, y + 9.0f * s, 1.12f * s, "SKILL", 0.74f, 0.84f, 0.96f);
-            valueBox(y, std::string(diffN[std::clamp(static_cast<int>(gs.difficulty), 0, 2)]) + "", UIA_LOBBY_DIFF, bg, bd);
+            valueBox(y, std::string(diffN[std::clamp(static_cast<int>(gs.difficulty), 0, 6)]) + "", UIA_LOBBY_DIFF, bg, bd);
             y += rowH + 8.0f * s;
         }
 
@@ -5379,6 +5599,8 @@ struct Renderer::Impl {
         {
             std::string lim = (gs.battleMode == BattleMode::CaptureTheFlag)
                             ? ("FIRST TO " + std::to_string(gs.ctfCaptureLimit) + " CAPTURES")
+                            : (gs.battleMode == BattleMode::ArenaTour)
+                            ? (std::to_string(TOUR_FRAG_LIMIT) + " FRAGS PER MAP, POINTS ADD UP")
                             : ("FIRST TO " + std::to_string(gs.fragLimit) + " FRAGS");
             valueBox(y, lim + "", UIA_LOBBY_LIMIT, bg, bd);
         }
@@ -5486,6 +5708,15 @@ struct Renderer::Impl {
         if (!gs.netStatusMsg.empty()) {
             drawTextCentered(cx, btnY - 16.0f * s, 0.95f * s, "STATUS: " + gs.netStatusMsg, 0.62f, 0.86f, 0.96f);
         }
+        // Lobby chat (press T)
+        float chatBottom = btnY - 24.0f * s;
+        float chatTop = infoY + infoH + 8.0f * s;
+        if (chatBottom - chatTop > 40.0f * s) {
+            renderChatBox(gs, px, chatBottom, panelW, s, t);
+            if (!gs.chatOpen && gs.chat.empty()) {
+                drawText(px + 4.0f * s, chatBottom - 16.0f * s, 0.95f * s, "PRESS T TO CHAT", 0.55f, 0.65f, 0.78f);
+            }
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -5493,7 +5724,7 @@ struct Renderer::Impl {
     // ------------------------------------------------------------------------
 
     void renderTitleOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5533,7 +5764,7 @@ struct Renderer::Impl {
 
         drawRect(cx - 320.0f * s, titleY + 47.0f * s, 640.0f * s, 3.0f * s, 0.20f, 0.90f, 1.0f, 0.92f);
         drawTextCentered(cx, titleY + 56.0f * s, 1.28f * s,
-                         "PS2 ARENA FPS  //  7 MAPS  //  10 WEAPONS  //  CTF  //  ONLINE PLAYIT.GG",
+                         "PS2 ARENA FPS  //  7 MAPS  //  12 WEAPONS  //  CTF  //  ARENA TOUR  //  ONLINE",
                          0.72f, 0.94f, 1.0f);
 
         // Generously Spaced V4 Clickable Setup Selection Card
@@ -5563,9 +5794,13 @@ struct Renderer::Impl {
             bool isCtf = (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF);
             Vec3 mCol = isCtf ? Vec3{1.0f, 0.45f, 0.30f} : Vec3{0.26f, 0.94f, 1.0f};
             char mapTitle[96];
-            std::snprintf(mapTitle, sizeof(mapTitle), "(%d/%d)  %s",
-                          static_cast<int>(gs.selectedMap) + 1, static_cast<int>(MapId::COUNT),
-                          mapDisplayName(gs.selectedMap));
+            if (gs.battleMode == BattleMode::ArenaTour) {
+                std::snprintf(mapTitle, sizeof(mapTitle), "ARENA TOUR: ALL %d MAIN MAPS IN A ROW", TOUR_ROUNDS);
+            } else {
+                std::snprintf(mapTitle, sizeof(mapTitle), "(%d/%d)  %s",
+                              static_cast<int>(gs.selectedMap) + 1, static_cast<int>(MapId::COUNT),
+                              mapDisplayName(gs.selectedMap));
+            }
             drawButton(midX, rowY, midW, h, UIA_MAP_NEXT, mapTitle, 1.30f * s,
                        mCol * 0.16f, mCol, {1.0f, 0.98f, 0.86f}, true);
 
@@ -5618,21 +5853,27 @@ struct Renderer::Impl {
         // ROW 4: CLICKABLE DIFFICULTY [1-3] & FRAG/CAP LIMIT [4-6]!
         rowY += 34.0f * s;
         {
-            drawText(rx, rowY + 7.0f * s, 1.16f * s, "SKILL [1-3]:", 0.74f, 0.84f, 0.96f);
-            const char* diffLabels[3] = {"1:RECRUIT", "2:DUELIST", "3:NIGHTMARE"};
-            const int diffActs[3] = {UIA_DIFF_0, UIA_DIFF_1, UIA_DIFF_2};
-            for (int i = 0; i < 3; ++i) {
-                bool sel = (static_cast<int>(gs.difficulty) == i);
-                float pw = 104.0f * s;
-                float gap = 6.0f * s;
-                float dx = cardX + 150.0f * s + i * (pw + gap);
-                drawButton(dx, rowY, pw, 28.0f * s, diffActs[i], diffLabels[i], 0.98f * s,
-                           sel ? Vec3{0.34f, 0.16f, 0.05f} : Vec3{0.08f, 0.09f, 0.15f},
-                           sel ? Vec3{1.0f, 0.80f, 0.24f}  : Vec3{0.34f, 0.42f, 0.54f},
-                           sel ? Vec3{1.0f, 0.94f, 0.40f}  : Vec3{0.68f, 0.74f, 0.84f}, sel);
+            drawText(rx, rowY + 7.0f * s, 1.16f * s, "SKILL [1/3]:", 0.74f, 0.84f, 0.96f);
+            {
+                int di = static_cast<int>(gs.difficulty);
+                float t01 = static_cast<float>(di) / 6.0f;
+                Vec3 dc = lerp(Vec3{0.35f, 1.0f, 0.55f}, Vec3{1.0f, 0.30f, 0.25f}, t01);
+                float ax = cardX + 150.0f * s;
+                float aw = 30.0f * s;
+                float lw = 3.0f * 104.0f * s + 12.0f * s - 2.0f * (aw + 6.0f * s);
+                drawButton(ax, rowY, aw, 28.0f * s, UIA_DIFF_0, "<", 1.2f * s, {0.08f, 0.09f, 0.15f}, dc, {1.0f, 1.0f, 1.0f});
+                char dl[48];
+                std::snprintf(dl, sizeof(dl), "%s  (%d/7)", difficultyName(gs.difficulty), di + 1);
+                drawButton(ax + aw + 6.0f * s, rowY, lw, 28.0f * s, UIA_DIFF_1, dl, 1.02f * s, dc * 0.22f, dc, {1.0f, 0.98f, 0.92f}, true);
+                drawButton(ax + aw + 6.0f * s + lw + 6.0f * s, rowY, aw, 28.0f * s, UIA_DIFF_2, ">", 1.2f * s, {0.08f, 0.09f, 0.15f}, dc, {1.0f, 1.0f, 1.0f});
             }
 
             const bool isCtf = (gs.battleMode == BattleMode::CaptureTheFlag);
+            if (gs.battleMode == BattleMode::ArenaTour) {
+                char tb[64];
+                std::snprintf(tb, sizeof(tb), "%d FRAGS PER MAP, POINTS ADD UP", TOUR_FRAG_LIMIT);
+                drawText(cardX + 492.0f * s, rowY + 7.0f * s, 1.05f * s, tb, 0.55f, 0.95f, 1.0f);
+            } else {
             drawText(cardX + 492.0f * s, rowY + 7.0f * s, 1.16f * s, isCtf ? "CAPS [4-6]:" : "FRAGS [4-6]:", 0.74f, 0.84f, 0.96f);
             const int limits[3] = {5, 10, 15};
             const int capLimits[3] = {3, 5, 7};
@@ -5648,6 +5889,7 @@ struct Renderer::Impl {
                            sel ? Vec3{0.08f, 0.24f, 0.34f} : Vec3{0.08f, 0.09f, 0.15f},
                            sel ? Vec3{0.26f, 0.95f, 1.0f}  : Vec3{0.34f, 0.42f, 0.54f},
                            sel ? Vec3{0.55f, 1.0f, 1.0f}   : Vec3{0.68f, 0.74f, 0.84f}, sel);
+            }
             }
         }
 
@@ -5720,7 +5962,7 @@ struct Renderer::Impl {
     }
 
     void renderPauseOverlay(const RenderSettings& settings, int W, int H) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5763,7 +6005,7 @@ struct Renderer::Impl {
     }
 
     void renderMatchOverOverlay(const GameState& gs, int W, int H, float t) {
-        const float s = clampf(static_cast<float>(H) / 720.0f, 0.75f, 1.85f);
+        const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
         const float hf = static_cast<float>(H);
         const float cx = wf * 0.5f;
@@ -5777,11 +6019,18 @@ struct Renderer::Impl {
         float by = cy - bh * 0.5f;
 
         Vec3 accent = gs.playerWon ? Vec3{1.0f, 0.84f, 0.18f} : Vec3{1.0f, 0.22f, 0.20f};
+        if (gs.battleMode == BattleMode::ArenaTour && !gs.tourFinished) accent = {0.35f, 0.90f, 1.0f};
         drawRect(bx, by, bw, bh, 0.04f, 0.04f, 0.09f, 0.95f);
         drawRectOutline(bx, by, bw, bh, 3.0f * s, accent.x, accent.y, accent.z, 0.95f);
 
-        drawTextCentered(cx, by + 16.0f * s, 4.0f * s,
-                         gs.playerWon ? "VICTORY" : "DEFEATED", accent.x, accent.y, accent.z);
+        const bool tour = (gs.battleMode == BattleMode::ArenaTour);
+        std::string headline = gs.playerWon ? "VICTORY" : "DEFEATED";
+        if (tour && !gs.tourFinished) {
+            headline = "ROUND " + std::to_string(gs.tourRound + 1) + "/" + std::to_string(TOUR_ROUNDS) + " OVER";
+        } else if (tour) {
+            headline = gs.playerWon ? "TOUR CHAMPION!" : "TOUR OVER";
+        }
+        drawTextCentered(cx, by + 16.0f * s, 4.0f * s, headline, accent.x, accent.y, accent.z);
 
         std::string winStr;
         if (gs.battleMode == BattleMode::CaptureTheFlag) {
@@ -5821,12 +6070,35 @@ struct Renderer::Impl {
 
         drawRect(bx + 398.0f * s, colTop, 1.5f * s, 278.0f * s, 0.25f, 0.55f, 0.75f, 0.45f);
 
-        drawText(leftX, colTop, 1.35f * s, "FINAL STANDINGS", 0.35f, 0.94f, 1.0f);
-        drawText(leftX, colTop + 24.0f * s, 1.05f * s, "RK  FIGHTER", 0.58f, 0.68f, 0.78f);
-        drawTextRight(leftX + leftW - 6.0f * s, colTop + 24.0f * s, 1.05f * s, "FRAGS / DEATHS", 0.58f, 0.68f, 0.78f);
-
         auto rows = buildSortedStandings(gs);
         float ry = colTop + 44.0f * s;
+        if (tour) {
+            drawText(leftX, colTop, 1.35f * s, gs.tourFinished ? "FINAL TOUR POINTS" : "TOUR POINTS SO FAR", 0.35f, 0.94f, 1.0f);
+            drawText(leftX, colTop + 24.0f * s, 1.05f * s, "RK  FIGHTER", 0.58f, 0.68f, 0.78f);
+            drawTextRight(leftX + leftW - 6.0f * s, colTop + 24.0f * s, 1.05f * s, "ROUND / TOTAL", 0.58f, 0.68f, 0.78f);
+            for (size_t i = 0; i < std::min<size_t>(gs.tourPoints.size(), 7); ++i) {
+                const auto& tp = gs.tourPoints[i];
+                int roundPts = 0;
+                for (const auto& rr : gs.tourRoundResult) if (rr.first == tp.first) roundPts = rr.second;
+                bool me = (tp.first == gs.player.name);
+                Vec3 c = me ? Vec3{0.35f, 1.0f, 0.65f} : (i == 0 ? Vec3{1.0f, 0.84f, 0.22f} : Vec3{0.80f, 0.86f, 0.95f});
+                drawRect(leftX, ry - 3.0f * s, leftW, 30.0f * s, c.x * 0.16f, c.y * 0.16f, c.z * 0.16f, 0.88f);
+                drawRectOutline(leftX, ry - 3.0f * s, leftW, 30.0f * s, (me ? 1.8f : 1.0f) * s, c.x, c.y, c.z, 0.8f);
+                char rk[48];
+                std::snprintf(rk, sizeof(rk), "#%zu  %s", i + 1, tp.first.substr(0, 14).c_str());
+                drawText(leftX + 8.0f * s, ry + 5.0f * s, 1.32f * s, rk, c.x, c.y, c.z);
+                char pts[32];
+                std::snprintf(pts, sizeof(pts), "+%d  /  %d", roundPts, tp.second);
+                drawTextRight(leftX + leftW - 10.0f * s, ry + 5.0f * s, 1.32f * s, pts, 1.0f, 0.96f, 0.88f);
+                ry += 35.0f * s;
+            }
+            drawText(leftX, ry + 2.0f * s, 0.92f * s, "POINTS = FRAGS + 1ST +5 / 2ND +3 / 3RD +1", 0.58f, 0.68f, 0.78f);
+            rows.clear();
+        } else {
+            drawText(leftX, colTop, 1.35f * s, "FINAL STANDINGS", 0.35f, 0.94f, 1.0f);
+            drawText(leftX, colTop + 24.0f * s, 1.05f * s, "RK  FIGHTER", 0.58f, 0.68f, 0.78f);
+            drawTextRight(leftX + leftW - 6.0f * s, colTop + 24.0f * s, 1.05f * s, "FRAGS / DEATHS", 0.58f, 0.68f, 0.78f);
+        }
         for (size_t i = 0; i < std::min<size_t>(rows.size(), 6); ++i) {
             const auto& r = rows[i];
             drawRect(leftX, ry - 3.0f * s, leftW, 30.0f * s,
@@ -5866,7 +6138,7 @@ struct Renderer::Impl {
         drawStatRow(sy + step * 2, "MEDALS EARNED",  std::to_string(pl.medalsEarned), {1.0f, 0.84f, 0.22f});
         drawStatRow(sy + step * 3, "DIRECT ROCKETS", std::to_string(pl.directRockets), {1.0f, 0.50f, 0.20f});
         drawStatRow(sy + step * 4, "AIRSHOTS",       std::to_string(pl.airshots), {1.0f, 0.85f, 0.18f});
-        drawStatRow(sy + step * 5, "RAIL HITS",      std::to_string(pl.railHits), {0.78f, 0.38f, 1.0f});
+        drawStatRow(sy + step * 5, "HEADSHOT KILLS", std::to_string(pl.headshots), {1.0f, 0.35f, 0.28f});
         drawStatRow(sy + step * 6, "DAMAGE DEALT",   std::to_string(pl.damageDealt), {0.35f, 1.0f, 0.55f});
         drawStatRow(sy + step * 7, gs.battleMode == BattleMode::CaptureTheFlag ? "FLAG CAPTURES" : "PEAK SPEED",
                     gs.battleMode == BattleMode::CaptureTheFlag
@@ -5878,8 +6150,18 @@ struct Renderer::Impl {
         float btnW = 240.0f * s;
         float btnH = 44.0f * s;
         float btnY = by + bh - btnH - 18.0f * s;
-        drawButton(cx - btnW - 14.0f * s, btnY, btnW, btnH, UIA_RESTART_MATCH, "[R / ENTER] REMATCH", 1.38f * s,
-                   {0.26f, 0.18f, 0.04f}, {1.0f, 0.86f, 0.22f}, {1.0f, 0.94f, 0.40f}, true);
+        if (gs.netRole == NetRole::Client) {
+            float pulse = 0.6f + 0.4f * std::sin(t * 3.0f);
+            drawTextCentered(cx - btnW * 0.5f - 14.0f * s, btnY + 14.0f * s, 1.2f * s,
+                             tour && !gs.tourFinished ? "WAITING FOR HOST: NEXT MAP" : "WAITING FOR HOST...",
+                             0.55f, 0.90f, 1.0f, pulse);
+        } else {
+            std::string lbl = "[R / ENTER] REMATCH";
+            if (tour && !gs.tourFinished) lbl = std::string("[R] NEXT: ") + mapDisplayName(static_cast<MapId>(std::min(gs.tourRound + 1, TOUR_ROUNDS - 1)));
+            else if (tour) lbl = "[R] NEW TOUR";
+            drawButton(cx - btnW - 14.0f * s, btnY, btnW, btnH, UIA_RESTART_MATCH, lbl, (lbl.size() > 20 ? 1.0f : 1.38f) * s,
+                       {0.26f, 0.18f, 0.04f}, {1.0f, 0.86f, 0.22f}, {1.0f, 0.94f, 0.40f}, true);
+        }
         drawButton(cx + 14.0f * s, btnY, btnW, btnH, UIA_BACK_TITLE, "[ESC] BACK TO TITLE", 1.38f * s,
                    {0.08f, 0.14f, 0.22f}, {0.26f, 0.90f, 1.0f}, {0.82f, 0.96f, 1.0f}, false);
     }
@@ -5894,6 +6176,7 @@ struct Renderer::Impl {
 
         // Reset clickable UI hitboxes at the start of every frame!
         uiButtons.clear();
+        reducedFlashFx = settings.reducedFlash;
 
         animClock += 1.0f / std::max(fps, 30.0f);
         const bool isMenuOrbit = (gs.screen == GameScreen::Title ||
