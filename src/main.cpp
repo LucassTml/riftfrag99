@@ -17,6 +17,23 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
+#endif
+
+#ifndef RF_VERSION
+  #define RF_VERSION "dev"
+#endif
+#ifndef RF_REPO
+  #define RF_REPO "LucassTml/riftfrag99"
+#endif
+
 using namespace rf;
 
 namespace {
@@ -168,9 +185,166 @@ void loadSavedServers(GameState& gs) {
     }
 }
 
+
+#ifdef _WIN32
+// ---------------------------------------------------------------------------
+// Windows in-game updater: a hidden PowerShell script checks the latest GitHub
+// Release, downloads the Windows zip, swaps files in place (the running exe is
+// renamed to riftfrag.exe.old) and reports progress through a status file.
+// Saves (riftfrag_*.cfg) are never touched.
+// ---------------------------------------------------------------------------
+const char* UPDATE_PS1 = R"PS(param([string]$Dir,[string]$Cur,[string]$Repo)
+$ErrorActionPreference='Stop'
+$st=Join-Path $Dir 'riftfrag_update_status.txt'
+function S($m){ Set-Content -Path $st -Value $m -Encoding ASCII }
+try {
+  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+  S 'WORKING|CHECKING GITHUB FOR UPDATES...'
+  $r=Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{'User-Agent'='riftfrag-updater'}
+  $tag=$r.tag_name
+  if($tag -eq $Cur){ S "DONE|UP TO DATE ($Cur) - SAVES PROTECTED"; exit }
+  $a=$r.assets | Where-Object { $_.name -like '*windows*.zip' } | Select-Object -First 1
+  if(-not $a){ S 'ERROR|LATEST RELEASE HAS NO WINDOWS ZIP'; exit }
+  S "WORKING|DOWNLOADING $tag..."
+  $tmp=Join-Path $env:TEMP ('riftfrag_upd_'+[guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $tmp | Out-Null
+  $zip=Join-Path $tmp 'u.zip'
+  $ProgressPreference='SilentlyContinue'
+  Invoke-WebRequest -Uri $a.browser_download_url -OutFile $zip -UseBasicParsing
+  S 'WORKING|INSTALLING UPDATE...'
+  $x=Join-Path $tmp 'x'
+  Expand-Archive -Path $zip -DestinationPath $x -Force
+  $src=(Get-ChildItem $x -Directory | Select-Object -First 1).FullName
+  if(-not (Test-Path (Join-Path $src 'riftfrag.exe'))){ S 'ERROR|DOWNLOAD DID NOT CONTAIN riftfrag.exe'; exit }
+  $exe=Join-Path $Dir 'riftfrag.exe'
+  $old="$exe.old"
+  if(Test-Path $old){ Remove-Item $old -Force -ErrorAction SilentlyContinue }
+  if(Test-Path $exe){ Move-Item $exe $old -Force }
+  Get-ChildItem $src -Recurse -File | ForEach-Object {
+    $rel=$_.FullName.Substring($src.Length+1)
+    if($rel -like 'riftfrag_*.cfg'){ return }
+    $d=Join-Path $Dir $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $d) | Out-Null
+    Copy-Item $_.FullName $d -Force
+  }
+  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  S "READY|$tag"
+} catch { S ("ERROR|"+$_.Exception.Message) }
+)PS";
+
+std::string exeDir() {
+    char* b = SDL_GetBasePath();
+    std::string d = b ? b : "";
+    if (b) SDL_free(b);
+    return d;
+}
+
+struct WinUpdater {
+    bool running = false;
+    bool restartPrompted = false;
+    HANDLE proc = nullptr;
+    float pollClock = 0.0f;
+} g_upd;
+
+void startWindowsUpdate(GameState& gs) {
+    if (g_upd.running) return;
+    std::string dir = exeDir();
+    std::string status = dir + "riftfrag_update_status.txt";
+    std::remove(status.c_str());
+    std::string script = dir + "riftfrag_update.ps1";
+    {
+        std::ofstream f(script, std::ios::binary | std::ios::trunc);
+        if (!f) { gs.updateStatusMsg = "UPDATE FAILED: CANNOT WRITE TO GAME FOLDER (MOVE IT OUT OF PROGRAM FILES)"; return; }
+        f << UPDATE_PS1;
+    }
+    while (!dir.empty() && (dir.back() == '\\' || dir.back() == '/')) dir.pop_back();
+    std::string cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script +
+                      "\" -Dir \"" + dir + "\" -Cur \"" + RF_VERSION + "\" -Repo \"" + RF_REPO + "\"";
+    std::vector<char> mut(cmd.begin(), cmd.end());
+    mut.push_back('\0');
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(nullptr, mut.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        gs.updateStatusMsg = "UPDATE FAILED: COULD NOT START POWERSHELL";
+        return;
+    }
+    CloseHandle(pi.hThread);
+    g_upd.proc = pi.hProcess;
+    g_upd.running = true;
+    g_upd.restartPrompted = false;
+    gs.updateStatusMsg = std::string("CHECKING GITHUB... (CURRENT ") + RF_VERSION + ")";
+}
+
+// Returns true if the user chose "Restart now".
+bool pollWindowsUpdate(GameState& gs, float dt) {
+    if (!g_upd.running) return false;
+    g_upd.pollClock += dt;
+    if (g_upd.pollClock < 0.25f) return false;
+    g_upd.pollClock = 0.0f;
+
+    std::ifstream f(exeDir() + "riftfrag_update_status.txt");
+    std::string line;
+    if (f) std::getline(f, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+    size_t bar = line.find('|');
+    std::string kind = bar == std::string::npos ? "" : line.substr(0, bar);
+    std::string text = bar == std::string::npos ? line : line.substr(bar + 1);
+
+    bool exited = g_upd.proc && WaitForSingleObject(g_upd.proc, 0) == WAIT_OBJECT_0;
+    if (kind == "WORKING") {
+        gs.updateStatusMsg = text;
+        if (exited) { gs.updateStatusMsg = "UPDATE FAILED: UPDATER STOPPED (OFFLINE OR POWERSHELL BLOCKED?)"; kind = "ERROR"; }
+    } else if (kind == "DONE") {
+        gs.updateStatusMsg = text;
+    } else if (kind == "ERROR") {
+        gs.updateStatusMsg = "UPDATE FAILED: " + text;
+    } else if (kind == "READY") {
+        gs.updateStatusMsg = "UPDATED TO " + text + " - RESTART THE GAME TO PLAY IT!";
+    } else if (exited) {
+        gs.updateStatusMsg = "UPDATE FAILED: UPDATER STOPPED (POWERSHELL BLOCKED?)";
+        kind = "ERROR";
+    }
+
+    if (kind == "DONE" || kind == "ERROR" || kind == "READY") {
+        g_upd.running = false;
+        if (g_upd.proc) { CloseHandle(g_upd.proc); g_upd.proc = nullptr; }
+        if (kind == "READY" && !g_upd.restartPrompted) {
+            g_upd.restartPrompted = true;
+            const SDL_MessageBoxButtonData buttons[] = {
+                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart now"},
+                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Later"}};
+            SDL_MessageBoxData mb{};
+            mb.flags = SDL_MESSAGEBOX_INFORMATION;
+            std::string msg = "RIFTFRAG was updated to " + text + ".\nYour XP, profile and servers were kept.\n\nRestart the game now to play the new version?";
+            mb.title = "RIFTFRAG '99 - update installed";
+            mb.message = msg.c_str();
+            mb.numbuttons = 2;
+            mb.buttons = buttons;
+            int chosen = 0;
+            if (SDL_ShowMessageBox(&mb, &chosen) == 0 && chosen == 1) {
+                std::string exe = exeDir() + "riftfrag.exe";
+                std::string quoted = "\"" + exe + "\"";
+                std::vector<char> q(quoted.begin(), quoted.end());
+                q.push_back('\0');
+                STARTUPINFOA si{};
+                si.cb = sizeof(si);
+                PROCESS_INFORMATION pi{};
+                if (CreateProcessA(nullptr, q.data(), nullptr, nullptr, FALSE, 0, nullptr, exeDir().c_str(), &si, &pi)) {
+                    CloseHandle(pi.hThread);
+                    CloseHandle(pi.hProcess);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+#endif
+
 std::string checkGitUpdatesSafe() {
 #ifdef _WIN32
-    return "RUN update.bat OR GIT PULL TO UPDATE (SAVES PRESERVED)";
+    return "";
 #else
     FILE* f = popen("git rev-parse --is-inside-work-tree 2>/dev/null", "r");
     if (!f) return "GIT NOT AVAILABLE";
@@ -508,6 +682,15 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshotDir = argv[++i];
     }
 
+#ifdef _WIN32
+    { // remove the previous exe left behind by the in-game updater
+        char path[MAX_PATH] = {};
+        if (GetModuleFileNameA(nullptr, path, MAX_PATH) > 0) {
+            std::string old = std::string(path) + ".old";
+            DeleteFileA(old.c_str());
+        }
+    }
+#endif
     if (smokeTest) return runHeadlessSmokeTest();
     if (dedicated) return runDedicatedServer(argc, argv);
 
@@ -787,7 +970,11 @@ int main(int argc, char** argv) {
             case UIA_LIMIT_10: gs.fragLimit = 10; gs.ctfCaptureLimit = 5; return;
             case UIA_LIMIT_15: gs.fragLimit = 15; gs.ctfCaptureLimit = 7; return;
             case UIA_CHECK_UPDATE:
+#ifdef _WIN32
+                startWindowsUpdate(gs);
+#else
                 gs.updateStatusMsg = checkGitUpdatesSafe();
+#endif
                 return;
             case UIA_CUST_EDIT_NAME:
                 startTextEdit(&gs.playerProfile.callsign, 14);
@@ -1004,6 +1191,9 @@ int main(int argc, char** argv) {
     bool wasMatchOver = false;
 
     while (running) {
+#ifdef _WIN32
+        if (pollWindowsUpdate(gs, 0.016f)) { running = false; break; }
+#endif
         uint64_t now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>((now - lastCounter) / perfFreq);
         lastCounter = now;
