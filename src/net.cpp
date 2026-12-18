@@ -30,6 +30,8 @@
     #endif
 #else
     #include <arpa/inet.h>
+    #include <ifaddrs.h>
+    #include <net/if.h>
     #include <cerrno>
     #include <fcntl.h>
     #include <netdb.h>
@@ -102,6 +104,88 @@ void enableBroadcast(SocketHandle sock) {
 #else
     setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
 #endif
+}
+
+
+// Disable Windows' "ICMP port unreachable -> WSAECONNRESET on next recvfrom" behaviour,
+// which otherwise makes a UDP host drop reads whenever any peer/beacon target is closed.
+void disableUdpConnReset(SocketHandle sock) {
+#ifdef _WIN32
+    #ifndef SIO_UDP_CONNRESET
+        #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+    #endif
+    DWORD bytes = 0;
+    BOOL newBehavior = FALSE;
+    WSAIoctl(sock, SIO_UDP_CONNRESET, &newBehavior, sizeof(newBehavior), nullptr, 0, &bytes, nullptr, nullptr);
+#else
+    (void)sock;
+#endif
+}
+
+struct LocalIface {
+    uint32_t ip = 0;        // host byte order
+    uint32_t broadcast = 0; // host byte order directed broadcast
+};
+
+// Enumerates active, non-loopback IPv4 interfaces (with directed broadcast addresses).
+std::vector<LocalIface> listLocalIfaces(SocketHandle probeSock) {
+    std::vector<LocalIface> out;
+#ifdef _WIN32
+    INTERFACE_INFO info[32];
+    DWORD bytes = 0;
+    if (probeSock != INVALID_SOCK &&
+        WSAIoctl(probeSock, SIO_GET_INTERFACE_LIST, nullptr, 0, info, sizeof(info), &bytes, nullptr, nullptr) == 0) {
+        size_t n = bytes / sizeof(INTERFACE_INFO);
+        for (size_t i = 0; i < n; ++i) {
+            if (!(info[i].iiFlags & IFF_UP) || (info[i].iiFlags & IFF_LOOPBACK)) continue;
+            if (info[i].iiAddress.Address.sa_family != AF_INET) continue;
+            uint32_t ip = ntohl(info[i].iiAddress.AddressIn.sin_addr.s_addr);
+            uint32_t mask = ntohl(info[i].iiNetmask.AddressIn.sin_addr.s_addr);
+            if (ip == 0 || (ip >> 16) == 0xA9FE) continue; // skip 169.254.x.x link-local
+            if (mask >= 0xFFFFFFFEu) continue; // /31,/32 (e.g. VPN tunnels) have no broadcast domain
+            out.push_back({ip, (ip & mask) | ~mask});
+        }
+    }
+#else
+    (void)probeSock;
+    ifaddrs* ifa = nullptr;
+    if (getifaddrs(&ifa) == 0) {
+        for (ifaddrs* it = ifa; it; it = it->ifa_next) {
+            if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET) continue;
+            if (!(it->ifa_flags & IFF_UP) || (it->ifa_flags & IFF_LOOPBACK)) continue;
+            uint32_t ip = ntohl(reinterpret_cast<sockaddr_in*>(it->ifa_addr)->sin_addr.s_addr);
+            uint32_t mask = it->ifa_netmask ? ntohl(reinterpret_cast<sockaddr_in*>(it->ifa_netmask)->sin_addr.s_addr) : 0xFFFFFF00u;
+            if (ip == 0 || (ip >> 16) == 0xA9FE) continue;
+            if (mask >= 0xFFFFFFFEu) continue; // /31,/32 (e.g. VPN tunnels) have no broadcast domain
+            out.push_back({ip, (ip & mask) | ~mask});
+        }
+        freeifaddrs(ifa);
+    }
+#endif
+    return out;
+}
+
+std::string ipv4ToString(uint32_t hostOrderIp) {
+    return std::to_string((hostOrderIp >> 24) & 255) + "." + std::to_string((hostOrderIp >> 16) & 255) + "." +
+           std::to_string((hostOrderIp >> 8) & 255) + "." + std::to_string(hostOrderIp & 255);
+}
+
+bool isPrivateLan(uint32_t ip) {
+    return (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8;
+}
+
+// Human readable list of this machine's addresses, LAN addresses first (what a friend types to join).
+std::string localAddressSummary(SocketHandle probeSock, uint16_t port) {
+    auto ifs = listLocalIfaces(probeSock);
+    std::stable_sort(ifs.begin(), ifs.end(), [](const LocalIface& a, const LocalIface& b) {
+        return isPrivateLan(a.ip) > isPrivateLan(b.ip);
+    });
+    std::string out;
+    for (size_t i = 0; i < ifs.size() && i < 3; ++i) {
+        if (!out.empty()) out += " / ";
+        out += ipv4ToString(ifs[i].ip) + ":" + std::to_string(port);
+    }
+    return out;
 }
 
 bool udpSendTo(SocketHandle sock, const void* data, size_t len, const sockaddr_in& dst) {
@@ -756,6 +840,8 @@ struct NetManager::Impl {
 
     // Discovery clock
     float discoveryClock = 0.0f;
+    std::string localAddrText;
+    float localAddrClock = 0.0f;
 
     void stopPlayitInternal() {
 #ifdef _WIN32
@@ -1208,6 +1294,30 @@ struct NetManager::Impl {
             hdr.echoClientTimeMs = peer.lastClientTimeMs;
             const Fighter* pf = gs.getFighterById(peer.fighterId);
             hdr.recipientDamageDealt = pf ? static_cast<uint32_t>(std::max(0, pf->damageDealt)) : 0u;
+            // Peers that are not on a private LAN (internet / playit tunnel shows up as 127.0.0.1)
+            // get snapshots kept under the ~1472-byte UDP payload limit to avoid IP fragmentation,
+            // which many routers/tunnels drop. We shed projectiles first (visual only).
+            uint32_t peerIp = ntohl(peer.addr.sin_addr.s_addr);
+            constexpr size_t SAFE_UDP_PAYLOAD = 1400;
+            if (offset > SAFE_UDP_PAYLOAD && !isPrivateLan(peerIp)) {
+                size_t fixed = sizeof(PktSnapshotHeader) + static_cast<size_t>(numFighters) * sizeof(NetFighterState) +
+                               static_cast<size_t>(numDomes) * sizeof(NetDomeState);
+                size_t room = (SAFE_UDP_PAYLOAD > fixed) ? (SAFE_UDP_PAYLOAD - fixed) / sizeof(NetProjState) : 0;
+                size_t keep = std::min<size_t>(static_cast<size_t>(numProjs), room);
+                PktSnapshotHeader h2 = hdr;
+                h2.numProjectiles = static_cast<uint8_t>(keep);
+                uint8_t small[SAFE_UDP_PAYLOAD + 64];
+                size_t o2 = 0;
+                std::memcpy(small, &h2, sizeof(h2)); o2 += sizeof(h2);
+                std::memcpy(small + o2, fighterBuf.data(), static_cast<size_t>(numFighters) * sizeof(NetFighterState));
+                o2 += static_cast<size_t>(numFighters) * sizeof(NetFighterState);
+                std::memcpy(small + o2, projBuf.data(), keep * sizeof(NetProjState));
+                o2 += keep * sizeof(NetProjState);
+                std::memcpy(small + o2, domeBuf.data(), static_cast<size_t>(numDomes) * sizeof(NetDomeState));
+                o2 += static_cast<size_t>(numDomes) * sizeof(NetDomeState);
+                udpSendTo(gameSock, small, o2, peer.addr);
+                continue;
+            }
             std::memcpy(pktBuf, &hdr, sizeof(PktSnapshotHeader));
             udpSendTo(gameSock, pktBuf, offset, peer.addr);
         }
@@ -1224,19 +1334,32 @@ struct NetManager::Impl {
         beacon.playerCount = static_cast<uint8_t>(std::clamp(totalHumans, 1, MAX_NET_FIGHTERS));
         beacon.maxPlayers = static_cast<uint8_t>(MAX_NET_FIGHTERS);
 
-        sockaddr_in bcastAddr{};
-        bcastAddr.sin_family = AF_INET;
-        bcastAddr.sin_port = htons(LAN_BEACON_PORT);
-        bcastAddr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+        auto sendFrom = [&](uint32_t srcIp, uint32_t dstIp) {
+            SocketHandle t = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+            if (t == INVALID_SOCK) return false;
+            enableBroadcast(t);
+            sockaddr_in src{};
+            src.sin_family = AF_INET;
+            src.sin_addr.s_addr = htonl(srcIp);
+            sockaddr_in dst{};
+            dst.sin_family = AF_INET;
+            dst.sin_port = htons(LAN_BEACON_PORT);
+            dst.sin_addr.s_addr = htonl(dstIp);
+            bool ok = bind(t, reinterpret_cast<const sockaddr*>(&src), sizeof(src)) == 0 &&
+                      udpSendTo(t, &beacon, sizeof(beacon), dst);
+            closeSocket(t);
+            return ok;
+        };
 
-        if (!udpSendTo(gameSock, &beacon, sizeof(beacon), bcastAddr)) {
-            // Fallback to loopback so local second-window testing works even without an active LAN interface
-            sockaddr_in loopAddr{};
-            loopAddr.sin_family = AF_INET;
-            loopAddr.sin_port = htons(LAN_BEACON_PORT);
-            loopAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            udpSendTo(gameSock, &beacon, sizeof(beacon), loopAddr);
-        }
+        // One beacon per adapter, sent FROM that adapter's own IP to its directed broadcast address.
+        // (A single 255.255.255.255 send leaves through only one adapter and carries that adapter's
+        // source IP - e.g. a VPN/Tailscale/Hyper-V address - so other PCs would list an unreachable IP.)
+        auto ifs = listLocalIfaces(gameSock);
+        bool any = false;
+        for (const auto& f : ifs) any |= sendFrom(f.ip, f.broadcast);
+        // Loopback so a second window on this same PC can also see the server.
+        (void)any;
+        sendFrom(0x7F000001u, 0x7F000001u);
     }
 
     bool applySnapshotOnClient(GameState& gs, const uint8_t* data, int len) {
@@ -1864,7 +1987,7 @@ bool NetManager::startPlayitTunnel(GameState& gs) {
     if (exePath.empty()) {
         gs.playitRunning = false;
         gs.playitInviteAddr.clear();
-        impl_->status = "PLAYIT NOT FOUND - RUN ./setup_playit.sh OR GET PLAYIT.GG (UDP 27960)";
+        impl_->status = "PLAYIT NOT FOUND - RUN setup_playit.bat (WINDOWS) / ./setup_playit.sh (LINUX)";
         gs.netStatusMsg = impl_->status;
         return false;
     }
@@ -1942,7 +2065,7 @@ bool NetManager::startPlayitTunnel(GameState& gs) {
     if (exePath.empty()) {
         gs.playitRunning = false;
         gs.playitInviteAddr.clear();
-        impl_->status = "PLAYIT NOT FOUND - RUN ./setup_playit.sh OR GET PLAYIT.GG (UDP 27960)";
+        impl_->status = "PLAYIT NOT FOUND - RUN setup_playit.bat (WINDOWS) / ./setup_playit.sh (LINUX)";
         gs.netStatusMsg = impl_->status;
         return false;
     }
@@ -2134,6 +2257,7 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
 
     enableReuseAddr(sock, false);
     enableBroadcast(sock);
+    disableUdpConnReset(sock);
     if (!setNonBlocking(sock)) {
         closeSocket(sock);
         impl_->status = "FAILED TO SET NON-BLOCKING";
@@ -2183,7 +2307,8 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     } else if (impl_->playitActive && !impl_->playitClaimUrl.empty()) {
         impl_->status = "OPEN IN BROWSER TO LINK PLAYIT: " + impl_->playitClaimUrl;
     } else {
-        impl_->status = "HOSTING ON UDP " + std::to_string(bindPort);
+        std::string ips = localAddressSummary(impl_->gameSock, bindPort);
+        impl_->status = "HOSTING - FRIENDS JOIN: " + (ips.empty() ? "UDP " + std::to_string(bindPort) : ips);
     }
     gs.netStatusMsg = impl_->status;
     return true;
@@ -2222,6 +2347,7 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
         return false;
     }
 
+    disableUdpConnReset(sock);
     sockaddr_in localAddr{};
     localAddr.sin_family = AF_INET;
     localAddr.sin_port = htons(0);
@@ -2323,6 +2449,7 @@ void NetManager::startDiscovery() {
     if (sock == INVALID_SOCK) return;
 
     enableReuseAddr(sock, true);
+    disableUdpConnReset(sock);
     if (!setNonBlocking(sock)) {
         closeSocket(sock);
         return;
@@ -2629,8 +2756,12 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
             impl_->status = "OPEN IN BROWSER TO LINK PLAYIT: " + impl_->playitClaimUrl;
         }
     } else {
-        impl_->status = "HOSTING UDP " + std::to_string(impl_->hostPort) +
-                        " (" + std::to_string(impl_->clients.size()) + " CLIENTS)";
+        if (impl_->localAddrText.empty() || impl_->localAddrClock <= 0.0f) {
+            impl_->localAddrText = localAddressSummary(impl_->gameSock, impl_->hostPort);
+            impl_->localAddrClock = 5.0f;
+        }
+        impl_->localAddrClock -= dt;
+        impl_->status = "HOSTING " + impl_->localAddrText + " (" + std::to_string(impl_->clients.size()) + " CLIENTS)";
     }
     gs.netStatusMsg = impl_->status;
 }

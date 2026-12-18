@@ -15,6 +15,18 @@ A blazing-fast native C++20 / SDL2 / OpenGL 3.3 Core **PS2-era Online Arena FPS*
 ./play.sh
 ```
 
+## Multiplayer: which method to use
+
+| Situation | Method | Setup |
+|---|---|---|
+| Same Wi-Fi / router (Linux + Windows mix works) | **SERVERS list** auto-discovers LAN games, or type the host's LAN IP (shown in the host status bar, e.g. `192.168.0.33:27960`) | Windows: run `allow_firewall_windows.bat` once (or click *Allow* on the firewall prompt, tick **Private**). |
+| Same Wi-Fi but the list is empty (router "AP/client isolation", guest Wi-Fi) | Direct IP join | Disable client isolation, or use Tailscale below |
+| Internet, easiest, no router access | **Tailscale** (free VPN): both install it, host shares its `100.x.x.x` IP, friend joins `100.x.x.x:27960` | Works like LAN |
+| Internet, no install other than playit | **playit.gg** tunnel (`setup_playit.bat` / `./setup_playit.sh`, then SERVERS -> 1-CLICK PLAYIT.GG) | Create a UDP tunnel to `127.0.0.1:27960` |
+| Internet, you control the router | Forward **UDP 27960** to the host PC; friend joins `your.public.ip:27960` | Router setting |
+
+Ports: game `UDP 27960`, LAN discovery `UDP 27961`. Host and clients must run the same version.
+
 ## Easy Internet Play with Friends Far Away (`playit.gg`)
 1. Run `./setup_playit.sh` once (downloads the official `playit` agent into this folder).
 2. Open **RIFTFRAG '99 → SERVERS** and click **`[1-CLICK PLAYIT.GG TUNNEL]`** (first time: click the claim link and create a UDP tunnel to `127.0.0.1:27960`).

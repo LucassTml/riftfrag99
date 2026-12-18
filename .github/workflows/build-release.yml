@@ -57,7 +57,7 @@ jobs:
       - name: Package Windows zip
         run: |
           mkdir -p dist/riftfrag-windows
-          cp -r riftfrag.exe README.md assets dist/riftfrag-windows/
+          cp -r riftfrag.exe README.md assets allow_firewall_windows.bat setup_playit.bat dist/riftfrag-windows/
           printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" riftfrag.exe\r\n' > dist/riftfrag-windows/PLAY.bat
           ls -la dist/riftfrag-windows/
           cd dist && zip -r ../riftfrag-v4-windows-x64.zip riftfrag-windows
