@@ -580,6 +580,7 @@ constexpr float SNAPSHOT_INTERVAL = 1.0f / 60.0f; // LAN peers get 60 Hz, intern
 constexpr float INPUT_INTERVAL = 1.0f / 60.0f;
 constexpr float BEACON_INTERVAL = 1.0f;
 constexpr double PEER_TIMEOUT_SEC = 6.0;
+constexpr double REJOIN_REPLACE_SEC = 2.5; // silent this long + same name rejoined = the old one is gone
 constexpr float CONNECT_RETRY_INTERVAL = 0.35f;
 constexpr float CONNECT_TIMEOUT_SEC = 4.0f;
 constexpr float LAN_EXPIRE_SEC = 4.0f;
@@ -1538,6 +1539,17 @@ struct NetManager::Impl {
                 }
                 break;
             }
+        }
+    }
+
+    // Removes player bodies nobody controls (left over from another server or a lost connection)
+    void removeOrphanedPlayers(GameState& gs, std::vector<PlayerInput>* otherInputs = nullptr) {
+        for (int i = static_cast<int>(gs.bots.size()) - 1; i >= 0; --i) {
+            if (!gs.bots[i].isRemoteHuman) continue;
+            int fid = gs.bots[i].id;
+            bool owned = std::any_of(clients.begin(), clients.end(),
+                                     [fid](const ClientPeer& c) { return c.fighterId == fid; });
+            if (!owned) removeFighterById(gs, fid, otherInputs);
         }
     }
 
@@ -3105,6 +3117,16 @@ bool NetManager::initSockets() {
 
 void NetManager::shutdown() {
     if (!impl_) return;
+    // Closing the game must tell the other side, or our body stays behind until it times out
+    if (impl_->gameSock != INVALID_SOCK) {
+        for (int i = 0; i < 2; ++i) {
+            if (impl_->netRole == NetRole::Client) {
+                impl_->sendDisconnectPkt(impl_->serverAddr, 0);
+            } else if (impl_->netRole == NetRole::Host) {
+                for (const auto& peer : impl_->clients) impl_->sendDisconnectPkt(peer.addr, 2);
+            }
+        }
+    }
     impl_->stopPlayitInternal();
     impl_->rx.stop();
     closeSocket(impl_->gameSock);
@@ -3691,6 +3713,10 @@ void NetManager::disconnect(GameState& gs) {
         }
     }
 
+    // Forget the players of the match we are leaving, so they cannot reappear in our next one
+    impl_->clients.clear();
+    impl_->removeOrphanedPlayers(gs);
+
     // Cleanly stop any running playit.gg tunnel process on disconnect
     impl_->stopPlayitInternal();
     gs.playitRunning = false;
@@ -3866,6 +3892,9 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             }
             if (existing) {
                 existing->lastRecvTime = now;
+                // A rejoin through the same address starts its input numbering over
+                existing->hasInput = false;
+                existing->cmds.clear();
                 impl_->sendJoinAck(gs, from, static_cast<int8_t>(existing->fighterId));
                 continue;
             }
@@ -3983,6 +4012,30 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
         }
     }
 
+    // Someone who lost connection and came back: drop the silent old body, keep their score
+    for (size_t oi = 0; oi < impl_->clients.size();) {
+        const ClientPeer old = impl_->clients[oi];
+        size_t ni = impl_->clients.size();
+        if (now - old.lastRecvTime >= REJOIN_REPLACE_SEC) {
+            for (ni = oi + 1; ni < impl_->clients.size(); ++ni) {
+                const ClientPeer& c = impl_->clients[ni];
+                if (c.config.callsign == old.config.callsign && now - c.lastRecvTime < 1.0) break;
+            }
+        }
+        if (ni >= impl_->clients.size()) {
+            ++oi;
+            continue;
+        }
+        const Fighter* oldBody = gs.getFighterById(old.fighterId);
+        Fighter* newBody = gs.getFighterById(impl_->clients[ni].fighterId);
+        if (oldBody && newBody) {
+            newBody->frags += oldBody->frags;
+            newBody->deaths += oldBody->deaths;
+        }
+        impl_->removeFighterById(gs, old.fighterId, &otherInputs);
+        impl_->clients.erase(impl_->clients.begin() + static_cast<std::ptrdiff_t>(oi));
+    }
+
     // Evict dropped/timed-out clients after 6.0s of silence
     for (auto it = impl_->clients.begin(); it != impl_->clients.end(); ) {
         if (now - it->lastRecvTime > PEER_TIMEOUT_SEC) {
@@ -3993,6 +4046,8 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             ++it;
         }
     }
+
+    impl_->removeOrphanedPlayers(gs, &otherInputs);
 
     // Align otherInputs with gs.bots and apply each remote client's input
     if (otherInputs.size() != gs.bots.size()) {
