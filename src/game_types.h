@@ -18,7 +18,7 @@ constexpr float RAD2DEG = 180.0f / PI;
 // Fixed 120 Hz physics timestep for identical stair climbing, bhop & movement at any FPS
 constexpr float FIXED_SIM_DT = 1.0f / 120.0f;
 // Network protocol / build compatibility tag checked on join
-inline constexpr const char* NET_PROTOCOL_VERSION = "v6.0";
+inline constexpr const char* NET_PROTOCOL_VERSION = "v6.2";
 
 // ============================================================================
 // Math Types
@@ -1135,6 +1135,7 @@ struct Fighter {
     bool isBot = false;
     bool isRemoteHuman = false;
     bool isSpectator = false;
+    bool netDriven = false;  // host only: stepped from a joined player's command stream
     int team = 0; // 0 = FFA, 1 = RED, 2 = BLUE
     int livesLeft = LMS_START_LIVES; // Last Man Standing
     int gunGameTier = 0;             // 0..11 Gun Game progression

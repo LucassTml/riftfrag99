@@ -2433,25 +2433,32 @@ void triggerDoubleJump(GameState& gs, Fighter& f, const Vec3& wishDir) {
                      gs.randRange(0.95f, 1.08f), 44.0f);
 }
 
+// Phase Dash movement only (no VFX). Shared by the authoritative sim and client-side prediction,
+// so a joining player's dash starts instantly instead of after a network round trip.
+bool applyPhaseDash(Fighter& f, const PlayerInput& in, const Vec3& wishDir, Vec3& dashDir) {
+    if (!in.blinkPressed || f.blinkCooldown > 0.0f) return false;
+    f.blinkCooldown = CD_DASH;
+    f.blinkActiveTimer = DUR_DASH;
+    f.isSlamming = false;
+    f.isSliding = false;
+    f.slideTimer = 0.0f;
+    f.isWallRiding = false;
+    f.grappleActive = false;
+    f.grappleTimer = 0.0f;
+
+    dashDir = (lengthXZ(wishDir) > 0.1f) ? wishDir : forwardFlat(f.yaw);
+    float speed = std::max(24.5f, lengthXZ(f.vel) * 1.06f);
+    f.vel.x = dashDir.x * speed;
+    f.vel.z = dashDir.z * speed;
+    f.vel.y = std::max(f.vel.y, 2.3f);
+    f.onGround = false;
+    return true;
+}
+
 void handleAbilities(GameState& gs, Fighter& f, const PlayerInput& in, const Vec3& wishDir) {
     // [SHIFT] Permanent Phase Dash (fair 3.8s CD, 24.5 m/s burst, brief 0.08s dodge grace)
-    if (in.blinkPressed && f.blinkCooldown <= 0.0f) {
-        f.blinkCooldown = CD_DASH;
-        f.blinkActiveTimer = DUR_DASH;
-        f.isSlamming = false;
-        f.isSliding = false;
-        f.slideTimer = 0.0f;
-        f.isWallRiding = false;
-        f.grappleActive = false;
-        f.grappleTimer = 0.0f;
-
-        Vec3 dashDir = (lengthXZ(wishDir) > 0.1f) ? wishDir : forwardFlat(f.yaw);
-        float speed = std::max(24.5f, lengthXZ(f.vel) * 1.06f);
-        f.vel.x = dashDir.x * speed;
-        f.vel.z = dashDir.z * speed;
-        f.vel.y = std::max(f.vel.y, 2.3f);
-        f.onGround = false;
-
+    Vec3 dashDir;
+    if (applyPhaseDash(f, in, wishDir, dashDir)) {
         Vec3 visorCol = f.custom.visorColor();
         spawnBurst(gs, f.centerPos(), 16, visorCol, 2.0f, 9.0f, 0.09f, 0.20f, 0.16f, 0.38f, 0.05f,
                    -dashDir * 3.2f);
@@ -4596,8 +4603,28 @@ SoundId botVoiceForArchetype(BotArchetype arch) {
 void simulateFighterMovementOnly(const ArenaMap& map, Fighter& f, const PlayerInput& in,
                                  float dt, float gravScale, float speedMult) {
     float clampedDt = clampf(dt, 0.0f, 0.05f);
-    if (clampedDt <= 0.0f) return;
+    if (clampedDt <= 0.0f || !f.alive || f.isSpectator) return;
+
+    // Same order as updateFighter(): dash timers, then dash, then movement
+    f.blinkCooldown    = std::max(0.0f, f.blinkCooldown - clampedDt);
+    f.blinkActiveTimer = std::max(0.0f, f.blinkActiveTimer - clampedDt);
+    Vec3 wishVec = forwardFlat(f.yaw) * in.moveForward + rightDir(f.yaw) * in.moveRight;
+    float wishLen = lengthXZ(wishVec);
+    Vec3 wishDir = (wishLen > 1e-4f) ? (wishVec / wishLen) : Vec3{0.0f, 0.0f, 0.0f};
+    Vec3 dashDir;
+    applyPhaseDash(f, in, wishDir, dashDir);
+
     simulateFighterMovementCore(map, f, in, clampedDt, clampedDt, gravScale, speedMult, true, nullptr);
+}
+
+void runNetFighterCommand(GameState& gs, Fighter& f, const PlayerInput& in, float dt) {
+    if (gs.screen != GameScreen::Playing) return;
+    float fDt = isInsideEnemyChronoDome(gs, f) ? (dt * 0.55f) : dt;
+    updateFighter(gs, f, in, fDt, dt);
+}
+
+void predictWeaponSwitch(GameState& gs, Fighter& f, const PlayerInput& in) {
+    handleWeaponSwitch(gs, f, in);
 }
 
 void respawnFighter(GameState& gs, Fighter& f) {
@@ -5019,6 +5046,7 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     const PlayerInput emptyInput{};
     for (size_t i = 0; i < gs.bots.size(); ++i) {
         Fighter& other = gs.bots[i];
+        if (other.netDriven) continue; // joined players are stepped by NetManager, one step per received command
         const PlayerInput& oin = (i < otherInputs.size()) ? otherInputs[i] : emptyInput;
         float oDt = isInsideEnemyChronoDome(gs, other) ? (rawDt * 0.55f) : rawDt;
         updateFighter(gs, other, oin, oDt, rawDt);

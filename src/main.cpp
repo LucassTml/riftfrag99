@@ -560,14 +560,15 @@ int runDedicatedServer(int argc, char** argv) {
                 battleModeName(gs.battleMode), gs.botCount);
     std::fflush(stdout);
 
-    constexpr float dt = 1.0f / 60.0f;
+    // Same 120 Hz step as the game itself: joined players predict at that rate
+    constexpr float dt = FIXED_SIM_DT;
+    const double tickCounts = static_cast<double>(SDL_GetPerformanceFrequency()) * static_cast<double>(dt);
+    double nextTick = static_cast<double>(SDL_GetPerformanceCounter());
     float logTimer = 0.0f;
     float intermissionTimer = 0.0f;
     std::string lastPlayitAddr;
 
     while (g_dedicatedRunning) {
-        uint32_t tickStart = SDL_GetTicks();
-
         if (withPlayit) {
             net.pollPlayitTunnel(gs);
             if (!gs.playitInviteAddr.empty() && gs.playitInviteAddr != lastPlayitAddr) {
@@ -622,8 +623,11 @@ int runDedicatedServer(int argc, char** argv) {
             std::fflush(stdout);
         }
 
-        uint32_t elapsed = SDL_GetTicks() - tickStart;
-        if (elapsed < 16) SDL_Delay(16 - elapsed);
+        nextTick += tickCounts;
+        double ahead = nextTick - static_cast<double>(SDL_GetPerformanceCounter());
+        if (ahead < -30.0 * tickCounts) nextTick = static_cast<double>(SDL_GetPerformanceCounter()); // long stall: do not race to catch up
+        double waitMs = ahead / static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
+        if (waitMs >= 1.0) SDL_Delay(static_cast<uint32_t>(waitMs));
     }
 
     std::printf("[DEDICATED] Shutting down cleanly...\n");
@@ -2424,6 +2428,9 @@ int main(int argc, char** argv) {
                 simAccum = std::min(simAccum + dt, 0.08f);
                 PlayerInput stepIn = pIn;
                 int steps = 0;
+                // A host in the pause menu keeps the match running for everyone who joined
+                const bool hostPaused = (gs.screen == GameScreen::Paused);
+                if (hostPaused) gs.screen = GameScreen::Playing;
                 while (simAccum >= FIXED_SIM_DT && steps < 10) {
                     simAccum -= FIXED_SIM_DT;
                     auto otherInputs = updateAllBotsAI(gs, FIXED_SIM_DT);
@@ -2452,6 +2459,7 @@ int main(int argc, char** argv) {
                     gs.player.yaw += pIn.yawDelta;
                     gs.player.pitch = clampf(gs.player.pitch + pIn.pitchDelta, -1.48f, 1.48f);
                 }
+                if (hostPaused && gs.screen == GameScreen::Playing) gs.screen = GameScreen::Paused;
                 if (net.role() == NetRole::Host) {
                     gs.netStatusMsg = net.statusText();
                     gs.currentPingMs = 0;
@@ -2474,7 +2482,20 @@ int main(int argc, char** argv) {
                            gs.screen == GameScreen::Playing ||
                            (gs.screen == GameScreen::Paused && net.role() != NetRole::Offline) ||
                            (gs.screen == GameScreen::Servers && net.role() == NetRole::Client));
-            if (!driven && net.role() == NetRole::Host) {
+            if (!driven && net.role() == NetRole::Host &&
+                gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Paused) {
+                // Options opened from the pause menu: same rule, the match goes on
+                gs.screen = GameScreen::Playing;
+                simAccum = std::min(simAccum + dt, 0.08f);
+                while (simAccum >= FIXED_SIM_DT && gs.screen == GameScreen::Playing) {
+                    simAccum -= FIXED_SIM_DT;
+                    auto otherInputs = updateAllBotsAI(gs, FIXED_SIM_DT);
+                    net.hostPreSim(gs, otherInputs, FIXED_SIM_DT);
+                    updateGameSimulation(gs, PlayerInput{}, otherInputs, FIXED_SIM_DT);
+                }
+                if (gs.screen == GameScreen::Playing) gs.screen = GameScreen::Options;
+                net.hostPostSim(gs, dt);
+            } else if (!driven && net.role() == NetRole::Host) {
                 std::vector<PlayerInput> dummy(gs.bots.size());
                 net.hostPreSim(gs, dummy, dt);
                 net.hostPostSim(gs, dt);

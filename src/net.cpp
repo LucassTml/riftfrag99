@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -11,7 +12,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -616,7 +620,8 @@ enum FighterFlagBits : uint16_t {
     FFLAG_MUZZLE_FLASH   = 1u << 7,
     FFLAG_IS_SPECTATOR   = 1u << 8,
     FFLAG_IS_WALL_RIDING = 1u << 9,
-    FFLAG_GRAPPLE_ACTIVE = 1u << 10
+    FFLAG_GRAPPLE_ACTIVE = 1u << 10,
+    FFLAG_IS_SLAMMING    = 1u << 11
 };
 
 enum ProjFlagBits : uint8_t {
@@ -695,19 +700,28 @@ struct PktChat {
     uint8_t color[3];
 };
 
+// One 120 Hz simulation step of a joined player's input.
+struct NetCmd {
+    uint16_t buttons;
+    int8_t forwardQ; // x100
+    int8_t rightQ;   // x100
+    int16_t yawQ;
+    int16_t pitchQ;
+    int8_t weaponSelect;
+    int8_t weaponWheel;
+};
+
+constexpr int MAX_CMDS_PER_PACKET = 30; // 250 ms of input: a lost packet is fully covered by the next one
+
+// Header followed by numCmds NetCmd entries with consecutive seqs ending at newestSeq (oldest first).
 struct PktInput {
     uint8_t magic[4];
     uint8_t msgType;
-    uint32_t seq;
+    uint32_t newestSeq;
     uint32_t clientTimeMs;
+    uint32_t viewTime;      // host time (0.1 ms units) at which the client is drawing other fighters
     uint16_t reportedPingMs;
-    float moveForward;
-    float moveRight;
-    float yaw;
-    float pitch;
-    uint16_t buttons;
-    int8_t weaponSelect;
-    int8_t weaponWheel;
+    uint8_t numCmds;
 };
 
 struct PktDisconnect {
@@ -776,7 +790,8 @@ struct PktSnapshotHeader {
     uint8_t magic[4];
     uint8_t msgType;
     uint32_t snapSeq;
-    uint32_t lastAckInputSeq;
+    uint32_t hostTime;        // host simulation clock, 0.1 ms units
+    uint32_t lastAckInputSeq; // last input step the host actually SIMULATED
     uint32_t echoClientTimeMs;
     float matchTime;
     uint8_t mapId;
@@ -859,7 +874,7 @@ struct NetDomeState {
 #pragma pack(pop)
 
 // Compile-time MTU invariants: base snapshot + 8 fighters + 4 domes always leaves plenty of headroom <= 1200B
-static_assert(sizeof(PktSnapshotHeader) <= 104, "PktSnapshotHeader grew unexpectedly");
+static_assert(sizeof(PktSnapshotHeader) <= 108, "PktSnapshotHeader grew unexpectedly");
 static_assert(sizeof(NetFighterState) <= 108, "NetFighterState grew unexpectedly");
 static_assert(sizeof(PktSnapshotHeader) +
               MAX_NET_FIGHTERS * sizeof(NetFighterState) +
@@ -885,12 +900,78 @@ inline bool hasValidMagic(const uint8_t* data, int len) {
 // Client-Side Prediction Ring Buffer (120 Hz)
 // ============================================================================
 
+// Everything the shared movement step reads or writes, so the client can compare and rewind exactly.
+struct MoveState {
+    Vec3 pos, vel;
+    bool onGround = false;
+    float timeOffGround = 0.0f;
+    bool isSliding = false;
+    float slideTimer = 0.0f, slideCooldown = 0.0f;
+    Vec3 slideDir;
+    float eyeHeight = FIGHTER_EYE_H;
+    int wallKicksLeft = 2;
+    float wallKickCooldown = 0.0f;
+    bool isWallRiding = false;
+    float wallRideTimer = 0.0f;
+    Vec3 wallRideNormal;
+    bool grappleActive = false;
+    Vec3 grapplePoint;
+    float grappleTimer = 0.0f;
+    bool isSlamming = false;
+    float jumpPadCooldown = 0.0f, teleportCooldown = 0.0f;
+    float blinkCooldown = 0.0f, blinkActiveTimer = 0.0f;
+
+    static MoveState from(const Fighter& f) {
+        MoveState m;
+        m.pos = f.pos; m.vel = f.vel; m.onGround = f.onGround; m.timeOffGround = f.timeOffGround;
+        m.isSliding = f.isSliding; m.slideTimer = f.slideTimer; m.slideCooldown = f.slideCooldown; m.slideDir = f.slideDir;
+        m.eyeHeight = f.eyeHeightCurrent; m.wallKicksLeft = f.wallKicksLeft; m.wallKickCooldown = f.wallKickCooldown;
+        m.isWallRiding = f.isWallRiding; m.wallRideTimer = f.wallRideTimer; m.wallRideNormal = f.wallRideNormal;
+        m.grappleActive = f.grappleActive; m.grapplePoint = f.grapplePoint; m.grappleTimer = f.grappleTimer;
+        m.isSlamming = f.isSlamming; m.jumpPadCooldown = f.jumpPadCooldown; m.teleportCooldown = f.teleportCooldown;
+        m.blinkCooldown = f.blinkCooldown; m.blinkActiveTimer = f.blinkActiveTimer;
+        return m;
+    }
+    void applyTo(Fighter& f) const {
+        f.pos = pos; f.vel = vel; f.onGround = onGround; f.timeOffGround = timeOffGround;
+        f.isSliding = isSliding; f.slideTimer = slideTimer; f.slideCooldown = slideCooldown; f.slideDir = slideDir;
+        f.eyeHeightCurrent = eyeHeight; f.wallKicksLeft = wallKicksLeft; f.wallKickCooldown = wallKickCooldown;
+        f.isWallRiding = isWallRiding; f.wallRideTimer = wallRideTimer; f.wallRideNormal = wallRideNormal;
+        f.grappleActive = grappleActive; f.grapplePoint = grapplePoint; f.grappleTimer = grappleTimer;
+        f.isSlamming = isSlamming; f.jumpPadCooldown = jumpPadCooldown; f.teleportCooldown = teleportCooldown;
+        f.blinkCooldown = blinkCooldown; f.blinkActiveTimer = blinkActiveTimer;
+    }
+};
+
+inline void decodeCmd(const NetCmd& c, PlayerInput& in, float& yaw, float& pitch) {
+    in = PlayerInput{};
+    in.moveForward = clampf(static_cast<float>(c.forwardQ) / 100.0f, -1.0f, 1.0f);
+    in.moveRight = clampf(static_cast<float>(c.rightQ) / 100.0f, -1.0f, 1.0f);
+    in.jumpHeld = (c.buttons & BTN_JUMP_HELD) != 0;
+    in.jumpPressed = (c.buttons & BTN_JUMP_PRESSED) != 0;
+    in.crouchHeld = (c.buttons & BTN_CROUCH_HELD) != 0;
+    in.crouchPressed = (c.buttons & BTN_CROUCH_PRESSED) != 0;
+    in.fireHeld = (c.buttons & BTN_FIRE_HELD) != 0;
+    in.firePressed = (c.buttons & BTN_FIRE_PRESSED) != 0;
+    in.blinkPressed = (c.buttons & BTN_BLINK_PRESSED) != 0;
+    in.activePressed = (c.buttons & BTN_ACTIVE_PRESSED) != 0;
+    in.quickSwap = (c.buttons & BTN_QUICK_SWAP) != 0;
+    in.zoomHeld = (c.buttons & BTN_ZOOM_HELD) != 0;
+    in.tauntPressed = (c.buttons & BTN_TAUNT_PRESSED) != 0;
+    in.meleePressed = (c.buttons & BTN_MELEE_PRESSED) != 0;
+    in.inspectPressed = (c.buttons & BTN_INSPECT_PRESSED) != 0;
+    if (c.weaponSelect >= 0 && c.weaponSelect < WEAPON_COUNT) in.weaponSelect = c.weaponSelect;
+    if (c.weaponWheel != 0) in.weaponWheel = (c.weaponWheel > 0) ? 1 : -1;
+    yaw = wrapAngle(unpackYaw(c.yawQ));
+    pitch = clampf(unpackPitch(c.pitchQ), -1.48f, 1.48f);
+}
+
 struct PendingInput {
     uint32_t seq = 0;
     float dt = FIXED_SIM_DT;
-    PlayerInput in{};
-    float yaw = 0.0f;
-    float pitch = 0.0f;
+    NetCmd cmd{};
+    MoveState after;        // predicted state after this step
+    bool predicted = false;
 };
 
 struct PendingInputRing {
@@ -923,9 +1004,108 @@ struct PendingInputRing {
         }
     }
 
-    const PendingInput& at(size_t i) const {
+    PendingInput& at(size_t i) {
         return buf[(head + i) % CAPACITY];
     }
+};
+
+// Receives on its own thread so packets are timestamped on arrival and pings are answered at once,
+// instead of both waiting for the next rendered frame.
+struct RxPacket {
+    double time = 0.0;
+    sockaddr_in from{};
+    std::vector<uint8_t> data;
+};
+
+class NetReceiver {
+public:
+    ~NetReceiver() { stop(); }
+
+    void start(SocketHandle s) {
+        stop();
+        sock_ = s;
+        running_ = true;
+        thread_ = std::thread([this] { loop(); });
+    }
+
+    void stop() {
+        running_ = false;
+        if (thread_.joinable()) thread_.join();
+        std::lock_guard<std::mutex> lock(mutex_);
+        queue_.clear();
+    }
+
+    bool pop(RxPacket& out) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (queue_.empty()) return false;
+        out = std::move(queue_.front());
+        queue_.pop_front();
+        return true;
+    }
+
+private:
+    void loop() {
+        std::vector<uint8_t> buf(4096);
+        while (running_) {
+            fd_set rd;
+            FD_ZERO(&rd);
+            FD_SET(sock_, &rd);
+            timeval tv{};
+            tv.tv_usec = 20000;
+            if (select(static_cast<int>(sock_) + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
+            for (int i = 0; i < 64; ++i) {
+                sockaddr_in from{};
+                int n = udpRecvFrom(sock_, buf.data(), buf.size(), from);
+                if (n <= 0) break;
+                if (!hasValidMagic(buf.data(), n)) continue;
+                RxPacket p;
+                p.time = monotonicSeconds();
+                p.from = from;
+                p.data.assign(buf.begin(), buf.begin() + n);
+                if (buf[4] == PKT_PING && n >= static_cast<int>(sizeof(PktPingPong))) {
+                    buf[4] = PKT_PONG;
+                    udpSendTo(sock_, buf.data(), sizeof(PktPingPong), from);
+                }
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (queue_.size() < 2048) queue_.push_back(std::move(p));
+            }
+        }
+    }
+
+    SocketHandle sock_ = INVALID_SOCK;
+    std::atomic<bool> running_{false};
+    std::thread thread_;
+    std::mutex mutex_;
+    std::deque<RxPacket> queue_;
+};
+
+// Ask the OS / Wi-Fi for low-latency priority (honoured on Linux; harmless no-op elsewhere).
+void setLowLatency(SocketHandle sock) {
+    int tos = 0xB8; // DSCP EF
+    setsockopt(sock, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof(tos));
+}
+
+struct QueuedCmd {
+    uint32_t seq = 0;
+    uint32_t viewTime = 0;
+    NetCmd cmd{};
+};
+
+// Positions of other fighters, stamped with the host clock and drawn slightly in the past so that
+// uneven packet arrival never shows up as uneven motion.
+struct InterpSample {
+    double t = 0.0;
+    Vec3 pos, vel;
+    float yaw = 0.0f, pitch = 0.0f;
+};
+
+struct InterpTrack {
+    std::deque<InterpSample> samples;
+    Vec3 blend{};       // leftover error after running out of data, faded out
+    Vec3 lastOut{};
+    Vec3 lastVel{};
+    bool wasAhead = false;
+    bool hasOut = false;
 };
 
 struct ClientPeer {
@@ -937,13 +1117,14 @@ struct ClientPeer {
     CharacterConfig config;
     double lastRecvTime = 0.0;
     bool hasInput = false;
-    uint32_t lastInputSeq = 0;
+    uint32_t lastQueuedSeq = 0;  // newest input step received
+    uint32_t lastInputSeq = 0;   // newest input step simulated (this is what gets acknowledged)
     uint32_t lastClientTimeMs = 0;
-    PlayerInput pendingInput{};
-    bool toggleSpectateQueued = false;
-    bool hasTargetAngles = false;
-    float targetYaw = 0.0f;
-    float targetPitch = 0.0f;
+    std::deque<QueuedCmd> cmds;
+    int starvedTicks = 0;
+    int windowTicks = 0;
+    int windowMinDepth = 1000;
+    int excessCmds = 0;
 };
 
 } // namespace
@@ -955,6 +1136,7 @@ struct ClientPeer {
 struct NetManager::Impl {
     bool socketsReady = false;
     SocketHandle gameSock = INVALID_SOCK;
+    NetReceiver rx;
     SocketHandle discoverySock = INVALID_SOCK;
 
     NetRole netRole = NetRole::Offline;
@@ -980,6 +1162,14 @@ struct NetManager::Impl {
     uint32_t snapSeq = 0;
     float snapshotTimer = 0.0f;
     float beaconTimer = 0.0f;
+    double hostClock = 0.0; // simulated seconds
+
+    // Recent fighter positions for lag compensation (what a joined player saw when they fired)
+    struct PoseFrame {
+        double t = 0.0;
+        std::vector<std::pair<int, Vec3>> poses;
+    };
+    std::deque<PoseFrame> poseHistory;
 
     // Host transient event tracking (repeated briefly for UDP packet-loss resilience)
     uint32_t hostFeedSeq = 0;
@@ -1035,8 +1225,149 @@ struct NetManager::Impl {
     float predAccum = 0.0f;
     Vec3 predSmoothOffset = {0.0f, 0.0f, 0.0f};
     bool predOffsetApplied = false;
-    bool predJumpPressed = false;
-    bool predCrouchPressed = false;
+    Vec3 predSimPos{};              // exact simulated position while gs.player.pos holds the drawn one
+    Vec3 predPrevTickPos{};
+    MoveState ackedState;
+    uint32_t ackedSeq = 0;
+    bool hasAckedState = false;
+    bool serverPlaying = false;
+    float predFireCooldown = 0.0f;
+    double lastPredictedShot = -10.0;
+    uint32_t weaponPredictSeq = 0;
+    bool weaponPredicted = false;
+
+    // Snapshot interpolation clock
+    std::unordered_map<int, InterpTrack> tracks;
+    std::deque<std::pair<double, double>> clockSamples; // (arrival time, host time - arrival time)
+    double clockOffset = 0.0;
+    double interpDelay = 0.05;
+    double renderTime = 0.0;
+    double presentTime = 0.0;
+    double lastSnapHostTime = 0.0;
+    double lastFrameTime = 0.0;
+    bool clockReady = false;
+
+    void resetClientSync() {
+        pendingInputs.clear();
+        predAccum = 0.0f;
+        predSmoothOffset = {0.0f, 0.0f, 0.0f};
+        predOffsetApplied = false;
+        hasAckedState = false;
+        ackedSeq = 0;
+        serverPlaying = false;
+        predFireCooldown = 0.0f;
+        lastPredictedShot = -10.0;
+        weaponPredicted = false;
+        tracks.clear();
+        clockSamples.clear();
+        clockReady = false;
+        lastSnapHostTime = 0.0;
+        interpDelay = 0.05;
+    }
+
+    void noteSnapshotTime(double hostT, double arrival) {
+        if (clockReady && std::fabs(hostT - lastSnapHostTime) > 2.0) {
+            clockSamples.clear();
+            tracks.clear();
+            clockReady = false;
+        }
+        double interval = clockReady ? std::max(0.0, hostT - lastSnapHostTime) : 0.0;
+        lastSnapHostTime = hostT;
+        clockSamples.push_back({arrival, hostT - arrival});
+        while (clockSamples.size() > 2 && arrival - clockSamples.front().first > 3.0) clockSamples.pop_front();
+
+        // The least-delayed packet tells us the host's "now"; everyone else's lateness is the jitter.
+        double best = clockSamples.front().second;
+        for (const auto& c : clockSamples) best = std::max(best, c.second);
+        clockOffset = best;
+        std::vector<double> late;
+        late.reserve(clockSamples.size());
+        for (const auto& c : clockSamples) late.push_back(best - c.second);
+        size_t k = std::min(late.size() - 1, late.size() * 97 / 100);
+        std::nth_element(late.begin(), late.begin() + static_cast<long>(k), late.end());
+        snapInterval += (std::min(interval, 0.1) - snapInterval) * 0.05;
+        interpDelay = std::clamp(late[k] + std::max(snapInterval, 1.0 / 60.0) * 1.25 + 0.004, 0.025, 0.16);
+        if (!clockReady) {
+            presentTime = arrival + clockOffset;
+            renderTime = presentTime - interpDelay;
+            clockReady = true;
+        }
+    }
+    double snapInterval = 1.0 / 60.0;
+
+    // Advance both clocks at (almost) real speed, easing toward their targets so motion never hitches.
+    void advanceClocks(double nowS) {
+        double step = std::clamp(nowS - lastFrameTime, 0.0, 0.25);
+        lastFrameTime = nowS;
+        if (!clockReady) return;
+        auto ease = [step](double& v, double target) {
+            double err = target - v;
+            if (std::fabs(err) > 0.3) v = target;
+            else v += step * (1.0 + std::clamp(err * 3.0, -0.10, 0.10));
+        };
+        ease(presentTime, nowS + clockOffset);
+        ease(renderTime, nowS + clockOffset - interpDelay);
+    }
+
+    void pushTrackSample(int id, const InterpSample& smp, bool reset) {
+        InterpTrack& tr = tracks[id];
+        if (reset) tr = InterpTrack{};
+        if (!tr.samples.empty() && smp.t <= tr.samples.back().t) tr.samples.back() = smp;
+        else tr.samples.push_back(smp);
+        while (tr.samples.size() > 64) tr.samples.pop_front();
+    }
+
+    void interpolateRemoteFighters(GameState& gs, float dt) {
+        if (!clockReady) return;
+        for (auto& b : gs.bots) {
+            auto it = tracks.find(b.id);
+            if (it == tracks.end() || it->second.samples.empty()) continue;
+            InterpTrack& tr = it->second;
+            auto& q = tr.samples;
+            while (q.size() > 2 && q[1].t <= renderTime) q.pop_front();
+
+            const InterpSample& a = q.front();
+            Vec3 pos = a.pos;
+            Vec3 vel = a.vel;
+            bool ahead = false;
+            if (q.size() >= 2 && renderTime < q[1].t) {
+                const InterpSample& c = q[1];
+                double span = c.t - a.t;
+                float k = clampf(static_cast<float>((renderTime - a.t) / std::max(span, 1e-6)), 0.0f, 1.0f);
+                bool warped = length(c.pos - a.pos) > 2.5f + 45.0f * static_cast<float>(span);
+                pos = warped ? (k < 0.5f ? a.pos : c.pos) : lerp(a.pos, c.pos, k);
+                vel = lerp(a.vel, c.vel, k);
+                b.yaw = lerpAngle(a.yaw, c.yaw, k);
+                b.pitch = a.pitch + (c.pitch - a.pitch) * k;
+            } else {
+                const InterpSample& l = q.back();
+                float over = clampf(static_cast<float>(renderTime - l.t), 0.0f, 0.12f);
+                ahead = renderTime > l.t;
+                pos = l.pos + l.vel * over;
+                vel = l.vel;
+                b.yaw = l.yaw;
+                b.pitch = l.pitch;
+            }
+            if (tr.wasAhead && tr.hasOut) {
+                // Data resumed (or changed) after guessing: fade the difference out instead of jumping
+                tr.blend = tr.lastOut + tr.lastVel * dt - pos;
+                if (lengthSq(tr.blend) > 9.0f) tr.blend = {0.0f, 0.0f, 0.0f};
+            }
+            tr.blend *= std::exp(-14.0f * dt);
+            pos += tr.blend;
+            tr.wasAhead = ahead;
+            tr.lastOut = pos;
+            tr.lastVel = vel;
+            tr.hasOut = true;
+            b.pos = pos;
+        }
+    }
+
+    void predictStep(GameState& gs, Fighter& lp, const PendingInput& pi) {
+        PlayerInput in;
+        decodeCmd(pi.cmd, in, lp.yaw, lp.pitch);
+        simulateFighterMovementOnly(gs.map, lp, in, pi.dt, computeGravScale(gs), computeSpeedMult(gs));
+    }
     float localSlideSoundCooldown = 0.0f;
     bool prevLocalSpectator = false;
     bool pendingSpectateToggle = false;
@@ -1273,6 +1604,7 @@ struct NetManager::Impl {
         if (f.isSpectator)              fl |= FFLAG_IS_SPECTATOR;
         if (f.isWallRiding)             fl |= FFLAG_IS_WALL_RIDING;
         if (f.grappleActive)            fl |= FFLAG_GRAPPLE_ACTIVE;
+        if (f.isSlamming)               fl |= FFLAG_IS_SLAMMING;
         out.flags = fl;
 
         uint8_t teamBits = static_cast<uint8_t>(std::clamp(f.team, 0, 2)) & 0x03u;
@@ -1456,6 +1788,129 @@ struct NetManager::Impl {
         for (const auto& b : gs.bots) checkTaunt(b);
     }
 
+    void recordPoses(const GameState& gs) {
+        PoseFrame fr;
+        fr.t = hostClock;
+        if (gs.player.alive) fr.poses.push_back({gs.player.id, gs.player.pos});
+        for (const auto& b : gs.bots) if (b.alive) fr.poses.push_back({b.id, b.pos});
+        poseHistory.push_back(std::move(fr));
+        while (poseHistory.size() > 48) poseHistory.pop_front(); // 0.4 s at 120 Hz
+    }
+
+    bool poseAt(int id, double t, Vec3& out) const {
+        const Vec3* prev = nullptr;
+        double prevT = 0.0;
+        for (const auto& fr : poseHistory) {
+            const Vec3* cur = nullptr;
+            for (const auto& p : fr.poses) if (p.first == id) { cur = &p.second; break; }
+            if (!cur) { prev = nullptr; continue; }
+            if (fr.t >= t) {
+                if (!prev || length(*cur - *prev) > 2.0f) out = *cur;
+                else out = lerp(*prev, *cur, static_cast<float>((t - prevT) / std::max(fr.t - prevT, 1e-6)));
+                return true;
+            }
+            prev = cur;
+            prevT = fr.t;
+        }
+        return false;
+    }
+
+    // Executes one input step of a joined player. While they attack, the others are put back where that
+    // player saw them, so aiming straight at a target hits it despite the network delay.
+    void runOneCommand(GameState& gs, ClientPeer& peer, size_t botIdx, const PlayerInput& in, uint32_t viewTime) {
+        Fighter& pf = gs.bots[botIdx];
+        struct Moved { Fighter* f; Vec3 real, seen; };
+        std::vector<Moved> moved;
+        if ((in.fireHeld || in.firePressed || in.meleePressed) && pf.alive && viewTime != 0) {
+            double t = std::clamp(static_cast<double>(viewTime) / 10000.0, hostClock - 0.30, hostClock);
+            auto rewind = [&](Fighter& f) {
+                Vec3 seen;
+                if (f.id == peer.fighterId || !f.alive || !poseAt(f.id, t, seen)) return;
+                moved.push_back({&f, f.pos, seen});
+                f.pos = seen;
+            };
+            rewind(gs.player);
+            for (auto& b : gs.bots) rewind(b);
+        }
+        runNetFighterCommand(gs, pf, in, FIXED_SIM_DT);
+        for (auto& m : moved) m.f->pos = m.real;
+    }
+
+    void toggleSpectate(GameState& gs, Fighter& pf) {
+        if (gs.battleMode == BattleMode::LastManStanding && pf.livesLeft <= 0) return;
+        pf.isSpectator = !pf.isSpectator;
+        if (pf.isSpectator) {
+            for (int fi = 0; fi < 2; ++fi) {
+                if (gs.flags[fi].carrierId == pf.id) {
+                    gs.flags[fi].carrierId = -1;
+                    gs.flags[fi].dropReturnTimer = 20.0f;
+                }
+            }
+            pf.alive = false;
+        } else {
+            respawnFighter(gs, pf);
+        }
+    }
+
+    // Called once per 120 Hz host tick. Plays the player's own steps back one by one, so the host ends up
+    // exactly where the player's machine predicted. The queue absorbs uneven packet arrival.
+    void runPeerCommands(GameState& gs, ClientPeer& peer, size_t botIdx) {
+        if (gs.screen != GameScreen::Playing) {
+            for (const auto& qc : peer.cmds) {
+                if (qc.cmd.buttons & BTN_TOGGLE_SPECTATE) toggleSpectate(gs, gs.bots[botIdx]);
+            }
+            peer.cmds.clear();
+            peer.lastInputSeq = peer.lastQueuedSeq;
+            peer.starvedTicks = 0;
+            return;
+        }
+
+        constexpr int IDLE_AFTER_TICKS = 30; // 250 ms of silence
+        if (peer.cmds.empty()) {
+            if (++peer.starvedTicks > IDLE_AFTER_TICKS) {
+                runOneCommand(gs, peer, botIdx, PlayerInput{}, 0); // keep falling / respawning
+            }
+            return;
+        }
+        if (peer.starvedTicks > IDLE_AFTER_TICKS) {
+            // We already simulated that time without them; do not fast-forward through the backlog
+            while (peer.cmds.size() > 6) {
+                peer.lastInputSeq = peer.cmds.front().seq;
+                peer.cmds.pop_front();
+            }
+        }
+        peer.starvedTicks = 0;
+
+        // Trim leftover delay once the connection has been calmer for a few seconds
+        int depth = static_cast<int>(peer.cmds.size());
+        peer.windowMinDepth = std::min(peer.windowMinDepth, depth - 1);
+        if (++peer.windowTicks >= 360) {
+            peer.excessCmds = std::max(0, peer.windowMinDepth - 1);
+            peer.windowTicks = 0;
+            peer.windowMinDepth = 1000;
+        }
+        int steps = 1;
+        if (depth > 36) {
+            steps = 3;
+        } else if (peer.excessCmds > 0 && depth > 1 && (peer.windowTicks % 8) == 0) {
+            steps = 2;
+            --peer.excessCmds;
+        }
+        for (int i = 0; i < steps && !peer.cmds.empty() && gs.screen == GameScreen::Playing; ++i) {
+            QueuedCmd qc = peer.cmds.front();
+            peer.cmds.pop_front();
+            peer.lastInputSeq = qc.seq;
+            Fighter& pf = gs.bots[botIdx];
+            if (qc.cmd.buttons & BTN_TOGGLE_SPECTATE) toggleSpectate(gs, pf);
+            PlayerInput in;
+            float yaw = 0.0f, pitch = 0.0f;
+            decodeCmd(qc.cmd, in, yaw, pitch);
+            pf.yaw = yaw;
+            pf.pitch = pitch;
+            runOneCommand(gs, peer, botIdx, in, qc.viewTime);
+        }
+    }
+
     void broadcastSnapshots(const GameState& gs) {
         if (clients.empty()) return;
 
@@ -1624,9 +2079,13 @@ struct NetManager::Impl {
         fillMagic(hdr.magic);
         hdr.msgType = PKT_SNAPSHOT;
         hdr.snapSeq = snapSeq;
+        hdr.hostTime = static_cast<uint32_t>(static_cast<uint64_t>(hostClock * 10000.0 + 0.5));
         hdr.matchTime = gs.matchTime;
         hdr.mapId = static_cast<uint8_t>(gs.selectedMap);
-        hdr.screen = static_cast<uint8_t>(gs.screen);
+        // The host opening its own menu must not pause or confuse the other players
+        bool hostInMenu = gs.screen == GameScreen::Paused ||
+                          (gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Paused);
+        hdr.screen = static_cast<uint8_t>(hostInMenu ? GameScreen::Playing : gs.screen);
         hdr.introTimerCs = packU16Scale(gs.introTimer, 100.0f);
         hdr.battleMode = static_cast<uint8_t>(gs.battleMode);
         hdr.mutatorMode = static_cast<uint8_t>(gs.mutatorMode);
@@ -1754,7 +2213,7 @@ struct NetManager::Impl {
         sendFrom(0x7F000001u, 0x7F000001u);
     }
 
-    bool applySnapshotOnClient(GameState& gs, const uint8_t* data, int len) {
+    bool applySnapshotOnClient(GameState& gs, const uint8_t* data, int len, double arrival) {
         if (len < static_cast<int>(sizeof(PktSnapshotHeader))) return false;
 
         PktSnapshotHeader hdr{};
@@ -1786,6 +2245,8 @@ struct NetManager::Impl {
         hasReceivedSnap = true;
         lastSnapSeq = hdr.snapSeq;
         lastServerRecvTime = monotonicSeconds();
+        const double hostT = static_cast<double>(hdr.hostTime) / 10000.0;
+        noteSnapshotTime(hostT, arrival);
 
         // Fallback RTT from snapshot echo only until direct PKT_PING/PKT_PONG responds
         if (!hasDirectPong && hdr.echoClientTimeMs != 0) {
@@ -1804,6 +2265,7 @@ struct NetManager::Impl {
             gs.selectedMap = srvMap;
             gs.map = buildArenaMap(srvMap);
             mapChanged = true;
+            tracks.clear();
         }
 
         gs.matchTime = hdr.matchTime;
@@ -1861,6 +2323,7 @@ struct NetManager::Impl {
 
         // Sync match screen cleanly without overriding local Pause during active play
         GameScreen srvScreen = static_cast<GameScreen>(std::clamp<int>(hdr.screen, 0, static_cast<int>(GameScreen::Lobby)));
+        serverPlaying = (srvScreen == GameScreen::Playing);
         if (srvScreen == GameScreen::Lobby) {
             if (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby ||
                 gs.screen == GameScreen::Title || gs.screen == GameScreen::MatchOver ||
@@ -1889,7 +2352,17 @@ struct NetManager::Impl {
             gs.map.pickups[i].active = nowActive;
         }
 
-        // Drop acknowledged inputs before fighter reconciliation
+        // Look up what we predicted for the step the host just confirmed, then drop confirmed steps
+        for (size_t ri = 0; ri < pendingInputs.size(); ++ri) {
+            const PendingInput& pi = pendingInputs.at(ri);
+            if (pi.seq == hdr.lastAckInputSeq) {
+                ackedSeq = pi.seq;
+                ackedState = pi.after;
+                hasAckedState = pi.predicted;
+                break;
+            }
+        }
+        if (ackedSeq != hdr.lastAckInputSeq) hasAckedState = false;
         pendingInputs.dropUpTo(hdr.lastAckInputSeq);
 
         // Parse fighters
@@ -1908,6 +2381,7 @@ struct NetManager::Impl {
             dst.isSpectator = (nf.flags & FFLAG_IS_SPECTATOR) != 0;
             dst.isWallRiding = (nf.flags & FFLAG_IS_WALL_RIDING) != 0;
             dst.grappleActive = (nf.flags & FFLAG_GRAPPLE_ACTIVE) != 0;
+            dst.isSlamming = (nf.flags & FFLAG_IS_SLAMMING) != 0;
 
             dst.team = std::clamp<int>(nf.teamAndMeta & 0x03u, 0, 2);
             dst.archetype = static_cast<BotArchetype>(std::clamp<int>((nf.teamAndMeta >> 2) & 0x07u, 0, 4));
@@ -1978,60 +2452,108 @@ struct NetManager::Impl {
                 Fighter& lp = gs.player;
                 bool respawned = (!prevLocalAlive && nowAlive);
 
-                // Save predicted physics & visual positions before applying authoritative snapshot
-                Vec3 preReconcilePos = lp.pos;
-                Vec3 preReconcileVisualPos = lp.pos + predSmoothOffset;
-                float savedYaw = lp.yaw;
-                float savedPitch = lp.pitch;
+                const MoveState predicted = MoveState::from(lp);
+                const Vec3 drawnPos = lp.pos + predSmoothOffset;
+                const float savedYaw = lp.yaw;
+                const float savedPitch = lp.pitch;
+                const WeaponType localWeapon = lp.weapon;
 
                 // Apply authoritative Host state
-                lp.pos = srvPos;
                 copyCommonFighterFields(lp, nf);
+                lp.pos = srvPos;
                 lp.isBot = false;
                 lp.isRemoteHuman = false;
                 lp.pingMs = pingMs;
                 prevLocalSpectator = lp.isSpectator;
-                if (lp.onGround) lp.wallKicksLeft = 2;
 
-                if (!hasAppliedLocal || respawned || mapChanged) {
-                    lp.yaw = srvYaw;
-                    lp.pitch = srvPitch;
-                    pendingInputs.clear();
-                    predSmoothOffset = {0.0f, 0.0f, 0.0f};
-                    predAccum = 0.0f;
-                    gs.clientPredErr = 0.0f;
-                } else if (!nowAlive || lp.isSpectator || gs.screen != GameScreen::Playing) {
-                    pendingInputs.clear();
-                    predSmoothOffset = {0.0f, 0.0f, 0.0f};
-                    predAccum = 0.0f;
-                    gs.clientPredErr = 0.0f;
-                } else {
-                    // Replay every unacknowledged PendingInput (seq > lastAckInputSeq) through 120 Hz prediction!
-                    float gravScale = computeGravScale(gs);
-                    float speedMult = computeSpeedMult(gs);
-                    for (size_t ri = 0; ri < pendingInputs.size(); ++ri) {
-                        const PendingInput& pi = pendingInputs.at(ri);
-                        lp.yaw = pi.yaw;
-                        lp.pitch = pi.pitch;
-                        simulateFighterMovementOnly(gs.map, lp, pi.in, pi.dt, gravScale, speedMult);
+                // Keep a locally predicted weapon until the host has processed that key press
+                if (weaponPredicted) {
+                    if (static_cast<int32_t>(hdr.lastAckInputSeq - weaponPredictSeq) >= 0 || !nowAlive) {
+                        weaponPredicted = false;
+                    } else if (lp.hasWeapon[static_cast<int>(localWeapon)]) {
+                        lp.weapon = localWeapon;
                     }
-                    // Restore zero-latency local aim angles
-                    lp.yaw = savedYaw;
-                    lp.pitch = savedPitch;
+                }
 
-                    // Compute prediction error and apply quiet exponential visual reconciliation
-                    float err = length(lp.pos - preReconcilePos);
-                    gs.clientPredErr = err;
-
-                    Vec3 visDiff = preReconcileVisualPos - lp.pos;
-                    float visErr = length(visDiff);
-                    if (err >= 2.2f || visErr >= 2.2f) {
-                        // Snap cleanly on teleports, jump pads, or large authoritative warps
-                        predSmoothOffset = {0.0f, 0.0f, 0.0f};
-                    } else if (err > 0.005f || visErr > 0.005f) {
-                        predSmoothOffset = visDiff;
+                bool fresh = !hasAppliedLocal || respawned || mapChanged;
+                if (!nowAlive || lp.isSpectator || !serverPlaying) {
+                    predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                    predPrevTickPos = lp.pos;
+                    hasAckedState = false;
+                    gs.clientPredErr = 0.0f;
+                    if (fresh) {
+                        lp.yaw = srvYaw;
+                        lp.pitch = srvPitch;
+                    }
+                } else {
+                    const MoveState server = MoveState::from(lp);
+                    bool agrees = !fresh && hasAckedState &&
+                                  length(server.pos - ackedState.pos) < 0.01f &&
+                                  length(server.vel - ackedState.vel) < 0.05f &&
+                                  server.onGround == ackedState.onGround &&
+                                  server.isSliding == ackedState.isSliding &&
+                                  server.isWallRiding == ackedState.isWallRiding &&
+                                  server.grappleActive == ackedState.grappleActive &&
+                                  server.isSlamming == ackedState.isSlamming;
+                    if (agrees) {
+                        // Prediction was right: keep it untouched
+                        predicted.applyTo(lp);
+                        gs.clientPredErr = 0.0f;
                     } else {
-                        predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                        // Something we could not foresee (knockback, bumping a player): rewind to the
+                        // confirmed step, adopt the host's result and replay the steps still in flight.
+                        if (!fresh && hasAckedState) {
+                            bool keepSlide = server.isSliding && ackedState.isSliding;
+                            MoveState base = ackedState;
+                            base.pos = server.pos;
+                            base.vel = server.vel;
+                            base.onGround = server.onGround;
+                            base.isSliding = server.isSliding;
+                            if (!keepSlide) base.slideTimer = server.slideTimer;
+                            base.isWallRiding = server.isWallRiding;
+                            base.wallRideTimer = server.wallRideTimer;
+                            base.grappleActive = server.grappleActive;
+                            base.grapplePoint = server.grapplePoint;
+                            base.grappleTimer = server.grappleTimer;
+                            base.isSlamming = server.isSlamming;
+                            base.blinkCooldown = server.blinkCooldown;
+                            base.applyTo(lp);
+                        } else if (lp.onGround) {
+                            lp.wallKicksLeft = 2;
+                        }
+                        ackedState = MoveState::from(lp);
+                        ackedSeq = hdr.lastAckInputSeq;
+                        hasAckedState = true;
+
+                        predPrevTickPos = lp.pos;
+                        const float bob = lp.bobPhase, walk = lp.animWalkPhase, dip = lp.landDip;
+                        for (size_t ri = 0; ri < pendingInputs.size(); ++ri) {
+                            PendingInput& pi = pendingInputs.at(ri);
+                            predPrevTickPos = lp.pos;
+                            predictStep(gs, lp, pi);
+                            pi.after = MoveState::from(lp);
+                            pi.predicted = true;
+                        }
+                        lp.bobPhase = bob;
+                        lp.animWalkPhase = walk;
+                        lp.landDip = dip;
+
+                        if (fresh) {
+                            lp.yaw = srvYaw;
+                            lp.pitch = srvPitch;
+                            predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                            gs.clientPredErr = 0.0f;
+                        } else {
+                            // Fade the correction in over a few frames; snap only on real teleports
+                            gs.clientPredErr = length(lp.pos - predicted.pos);
+                            Vec3 diff = drawnPos - lp.pos;
+                            predSmoothOffset = (length(diff) < 2.2f) ? diff : Vec3{0.0f, 0.0f, 0.0f};
+                        }
+                        if (length(lp.pos - predPrevTickPos) > 1.5f) predPrevTickPos = lp.pos;
+                    }
+                    if (!fresh) {
+                        lp.yaw = savedYaw;
+                        lp.pitch = savedPitch;
                     }
                 }
 
@@ -2043,7 +2565,9 @@ struct NetManager::Impl {
                     if (lp.weapon != prevLocalWeapon) {
                         lp.weaponSwitchAnim = 1.0f;
                         gs.pushSound(SoundId::WeaponSwitch, 0.6f);
-                    } else if ((lp.ammo[wIdx] < prevLocalAmmo[wIdx]) || (nowMuzzle && lp.muzzleFlashTimer <= 0.0f)) {
+                    } else if (((lp.ammo[wIdx] < prevLocalAmmo[wIdx]) || (nowMuzzle && lp.muzzleFlashTimer <= 0.0f)) &&
+                               monotonicSeconds() - lastPredictedShot > 0.25 + static_cast<double>(pingMs) / 1000.0) {
+                        // (skipped when the shot was already shown the moment the trigger was pulled)
                         lp.weaponRecoil = 0.28f;
                         lp.muzzleFlashTimer = 0.06f;
                         if (lp.weapon == WeaponType::DesertEagle) lp.slideBlowback = 1.0f;
@@ -2071,9 +2595,6 @@ struct NetManager::Impl {
                                      : (delta >= 20u) ? SoundId::HitBeepMid
                                                       : SoundId::HitBeepLow;
                         gs.pushSound(beep, 0.80f);
-                    }
-                    if (lp.blinkCooldown > prevLocalBlinkCd + 1.0f) {
-                        gs.pushSound(SoundId::PhaseBlink, 0.85f);
                     }
                     if (srvSliding && !prevLocalSliding && localSlideSoundCooldown <= 0.0f) {
                         gs.pushSound(SoundId::SlideStart, 0.72f);
@@ -2110,15 +2631,13 @@ struct NetManager::Impl {
                 bool prevAlive = existing ? existing->alive : false;
                 float prevMuzzle = existing ? existing->muzzleFlashTimer : 0.0f;
 
-                if (!existing || (!prevAlive && nowAlive) || length(srvPos - rfFighter.pos) > 5.5f) {
+                bool resetTrack = !existing || (!prevAlive && nowAlive);
+                if (resetTrack) {
                     rfFighter.pos = srvPos;
                     rfFighter.yaw = srvYaw;
                     rfFighter.pitch = srvPitch;
-                } else {
-                    rfFighter.pos = lerp(rfFighter.pos, srvPos, 0.35f);
-                    rfFighter.yaw = lerpAngle(rfFighter.yaw, srvYaw, 0.40f);
-                    rfFighter.pitch = rfFighter.pitch + (srvPitch - rfFighter.pitch) * 0.40f;
                 }
+                pushTrackSample(nf.id, {hostT, srvPos, {nf.vel[0], nf.vel[1], nf.vel[2]}, srvYaw, srvPitch}, resetTrack);
 
                 copyCommonFighterFields(rfFighter, nf);
                 // Any non-bot fighter in gs.bots on a client (including the Host id=0!) is a remote human
@@ -2168,6 +2687,8 @@ struct NetManager::Impl {
             p.radius = projectileVisualRadius(p.type);
             p.boostedQuad = (np.flags & PFLAG_BOOSTED_QUAD) != 0;
             p.reflected = (np.flags & PFLAG_REFLECTED) != 0;
+            // Place it where it is on the host's clock right now, not where it was when the packet left
+            p.pos += p.vel * clampf(static_cast<float>(presentTime - hostT), 0.0f, 0.15f);
             newProjs.push_back(p);
 
             if (p.type == WeaponType::Rocket || p.type == WeaponType::Grenade || p.type == WeaponType::Nova) {
@@ -2331,6 +2852,133 @@ struct NetManager::Impl {
         return mapChanged;
     }
 
+    bool canPredict(const GameState& gs) const {
+        return hasAppliedLocal && serverPlaying && gs.player.alive && !gs.player.isSpectator &&
+               !gs.map.brushes.empty();
+    }
+
+    void clientTick(GameState& gs) {
+        Fighter& lp = gs.player;
+        PlayerInput& in = clientAccumInput;
+        bool canAct = (gs.screen == GameScreen::Playing && !lp.isSpectator);
+
+        NetCmd cmd{};
+        uint16_t btns = 0;
+        if (canAct) {
+            cmd.forwardQ = static_cast<int8_t>(std::lround(clampf(in.moveForward, -1.0f, 1.0f) * 100.0f));
+            cmd.rightQ = static_cast<int8_t>(std::lround(clampf(in.moveRight, -1.0f, 1.0f) * 100.0f));
+            if (in.jumpHeld)       btns |= BTN_JUMP_HELD;
+            if (in.jumpPressed)    btns |= BTN_JUMP_PRESSED;
+            if (in.crouchHeld)     btns |= BTN_CROUCH_HELD;
+            if (in.crouchPressed)  btns |= BTN_CROUCH_PRESSED;
+            if (in.fireHeld)       btns |= BTN_FIRE_HELD;
+            if (in.firePressed)    btns |= BTN_FIRE_PRESSED;
+            if (in.blinkPressed)   btns |= BTN_BLINK_PRESSED;
+            if (in.activePressed)  btns |= BTN_ACTIVE_PRESSED;
+            if (in.quickSwap)      btns |= BTN_QUICK_SWAP;
+            if (in.zoomHeld)       btns |= BTN_ZOOM_HELD;
+            if (in.tauntPressed)   btns |= BTN_TAUNT_PRESSED;
+            if (in.meleePressed)   btns |= BTN_MELEE_PRESSED;
+            if (in.inspectPressed) btns |= BTN_INSPECT_PRESSED;
+            cmd.weaponSelect = static_cast<int8_t>(in.weaponSelect);
+            cmd.weaponWheel = static_cast<int8_t>(in.weaponWheel);
+        } else {
+            cmd.weaponSelect = -1;
+        }
+        if (pendingSpectateToggle) {
+            btns |= BTN_TOGGLE_SPECTATE;
+            pendingSpectateToggle = false;
+        }
+        cmd.buttons = btns;
+        cmd.yawQ = packYaw(lp.yaw);
+        cmd.pitchQ = packPitch(lp.pitch);
+
+        // Key presses belong to exactly one step
+        in.jumpPressed = in.crouchPressed = in.firePressed = in.blinkPressed = in.activePressed = false;
+        in.quickSwap = in.tauntPressed = in.meleePressed = in.inspectPressed = false;
+        in.weaponSelect = -1;
+        in.weaponWheel = 0;
+
+        PendingInput pi;
+        pi.seq = ++inputSeq;
+        pi.dt = gs.playerInsideEnemyChrono ? (FIXED_SIM_DT * 0.55f) : FIXED_SIM_DT;
+        pi.cmd = cmd;
+        if (canPredict(gs)) {
+            const float aimYaw = lp.yaw, aimPitch = lp.pitch;
+            const bool wasSliding = lp.isSliding;
+            const float blinkBefore = lp.blinkCooldown;
+            predPrevTickPos = lp.pos;
+
+            PlayerInput step;
+            float qYaw = 0.0f, qPitch = 0.0f;
+            decodeCmd(cmd, step, qYaw, qPitch);
+            predictStep(gs, lp, pi);
+            // Keep the unrounded aim, unless the step itself turned us (teleporter exit)
+            if (std::fabs(wrapAngle(lp.yaw - qYaw)) < 1e-4f) lp.yaw = aimYaw;
+            lp.pitch = aimPitch;
+            if (length(lp.pos - predPrevTickPos) > 1.5f) predPrevTickPos = lp.pos;
+
+            if (!wasSliding && lp.isSliding && localSlideSoundCooldown <= 0.0f) {
+                gs.pushSound(SoundId::SlideStart, 0.72f);
+                localSlideSoundCooldown = 0.35f;
+            }
+            if (lp.blinkCooldown > blinkBefore + 1.0f) gs.pushSound(SoundId::PhaseBlink, 0.85f);
+            predictCombatFeedback(gs, lp, step, pi.seq);
+            pi.after = MoveState::from(lp);
+            pi.predicted = true;
+        }
+        pendingInputs.push(pi);
+    }
+
+    // Weapon switch, muzzle flash, recoil and gun sound react to the trigger instantly.
+    // Ammo, hits and damage still come only from the host.
+    void predictCombatFeedback(GameState& gs, Fighter& lp, const PlayerInput& in, uint32_t seq) {
+        predFireCooldown = std::max(0.0f, predFireCooldown - FIXED_SIM_DT);
+        WeaponType before = lp.weapon;
+        predictWeaponSwitch(gs, lp, in);
+        if (lp.weapon != before) {
+            weaponPredicted = true;
+            weaponPredictSeq = seq;
+            prevLocalWeapon = lp.weapon;
+            prevLocalAmmo = lp.ammo;
+            predFireCooldown = std::max(predFireCooldown, 0.14f);
+        }
+        if (!(in.fireHeld || in.firePressed) || predFireCooldown > 0.0f || lp.weapon == WeaponType::Lightning) return;
+        const int w = static_cast<int>(lp.weapon);
+        const WeaponStats& ws = WEAPON_TABLE[w];
+        if (!lp.hasWeapon[w] || lp.ammo[w] < ws.ammoPerShot) return;
+        predFireCooldown = ws.fireInterval / (computeSpeedMult(gs) > 1.05f ? 1.32f : 1.0f);
+        if (isMeleeWeapon(lp.weapon)) {
+            lp.meleeAnim = 1.0f;
+            return;
+        }
+        lp.weaponRecoil = 0.28f;
+        lp.muzzleFlashTimer = 0.06f;
+        if (lp.weapon == WeaponType::DesertEagle) lp.slideBlowback = 1.0f;
+        gs.pushSound(weaponFireSound(lp.weapon), 0.85f);
+        lastPredictedShot = monotonicSeconds();
+    }
+
+    // Sends every step the host has not confirmed yet, so a lost packet costs nothing.
+    void sendInputPacket() {
+        uint8_t out[sizeof(PktInput) + MAX_CMDS_PER_PACKET * sizeof(NetCmd)];
+        size_t total = pendingInputs.size();
+        size_t count = std::min<size_t>(total, MAX_CMDS_PER_PACKET);
+        PktInput pkt{};
+        fillMagic(pkt.magic);
+        pkt.msgType = PKT_INPUT;
+        pkt.newestSeq = pendingInputs.at(total - 1).seq;
+        pkt.clientTimeMs = monotonicMs();
+        pkt.viewTime = clockReady ? static_cast<uint32_t>(std::max(0.0, renderTime) * 10000.0) : 0u;
+        pkt.reportedPingMs = static_cast<uint16_t>(std::clamp(pingMs, 0, 9999));
+        pkt.numCmds = static_cast<uint8_t>(count);
+        std::memcpy(out, &pkt, sizeof(pkt));
+        for (size_t i = 0; i < count; ++i) {
+            std::memcpy(out + sizeof(PktInput) + i * sizeof(NetCmd), &pendingInputs.at(total - count + i).cmd, sizeof(NetCmd));
+        }
+        udpSendTo(gameSock, out, sizeof(PktInput) + count * sizeof(NetCmd), serverAddr);
+    }
+
     void tickClientVisuals(GameState& gs, const PlayerInput& localInput, float dt) {
         // Extrapolate projectiles smoothly between snapshots
         for (auto& p : gs.projectiles) {
@@ -2365,14 +3013,13 @@ struct NetManager::Impl {
         gs.player.landDip = std::max(0.0f, gs.player.landDip - dt * 6.0f);
         gs.player.wallKickRoll *= std::exp(-8.0f * dt);
 
-        // Animate remote fighters & softly dead-reckon between snapshots
+        // Animate remote fighters (their positions come from interpolateRemoteFighters)
         for (auto& b : gs.bots) {
             if (b.alive && !b.isSpectator) {
                 float spdXZ = lengthXZ(b.vel);
                 if (spdXZ > 0.5f) {
                     b.animWalkPhase += dt * (3.5f + spdXZ * 0.55f);
                 }
-                b.pos += b.vel * (dt * 0.8f);
             }
             b.muzzleFlashTimer = std::max(0.0f, b.muzzleFlashTimer - dt);
             b.hitFlashTimer = std::max(0.0f, b.hitFlashTimer - dt);
@@ -2446,6 +3093,7 @@ bool NetManager::initSockets() {
 void NetManager::shutdown() {
     if (!impl_) return;
     impl_->stopPlayitInternal();
+    impl_->rx.stop();
     closeSocket(impl_->gameSock);
     closeSocket(impl_->discoverySock);
     impl_->clients.clear();
@@ -2858,7 +3506,11 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
         return false;
     }
 
+    setLowLatency(sock);
     impl_->gameSock = sock;
+    impl_->rx.start(sock);
+    impl_->hostClock = 0.0;
+    impl_->poseHistory.clear();
     impl_->hostPort = bindPort;
     std::string cleanName = trimString(serverName);
     impl_->serverName = cleanName.empty() ? "RIFTFRAG ARENA" : cleanName;
@@ -2946,7 +3598,9 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
         return false;
     }
 
+    setLowLatency(sock);
     impl_->gameSock = sock;
+    impl_->rx.start(sock);
     impl_->serverAddr = targetAddr;
     impl_->serverIpStr = sockaddrToIp(targetAddr);
     impl_->serverPort = resolvedPort;
@@ -2963,8 +3617,7 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     impl_->predAccum = 0.0f;
     impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
     impl_->predOffsetApplied = false;
-    impl_->predJumpPressed = false;
-    impl_->predCrouchPressed = false;
+    impl_->resetClientSync();
     impl_->localSlideSoundCooldown = 0.0f;
     impl_->prevLocalSpectator = false;
     impl_->pendingSpectateToggle = false;
@@ -3011,7 +3664,7 @@ void NetManager::disconnect(GameState& gs) {
     if (!impl_) return;
 
     if (impl_->predOffsetApplied) {
-        gs.player.pos -= impl_->predSmoothOffset;
+        gs.player.pos = impl_->predSimPos;
         impl_->predOffsetApplied = false;
     }
 
@@ -3030,14 +3683,14 @@ void NetManager::disconnect(GameState& gs) {
     gs.playitRunning = false;
     gs.playitInviteAddr.clear();
 
+    impl_->rx.stop();
     closeSocket(impl_->gameSock);
     impl_->clients.clear();
     impl_->pendingInputs.clear();
     impl_->predAccum = 0.0f;
     impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
     impl_->predOffsetApplied = false;
-    impl_->predJumpPressed = false;
-    impl_->predCrouchPressed = false;
+    impl_->resetClientSync();
     impl_->pendingSpectateToggle = false;
     impl_->netRole = NetRole::Offline;
     impl_->connecting = false;
@@ -3154,10 +3807,11 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
 // ============================================================================
 
 void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs, float dt) {
-    (void)dt;
     if (impl_->netRole != NetRole::Host || impl_->gameSock == INVALID_SOCK) return;
 
     double now = monotonicSeconds();
+    impl_->recordPoses(gs);
+    impl_->hostClock += dt;
     gs.player.pingMs = 0;
 
     // Ensure every connected client has a live fighter slot (even after host restarts match)
@@ -3166,12 +3820,11 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
     }
 
     // Drain incoming packets from remote clients
-    uint8_t buf[2048];
-    sockaddr_in from{};
-    for (int iter = 0; iter < 256; ++iter) {
-        int n = udpRecvFrom(impl_->gameSock, buf, sizeof(buf), from);
-        if (n <= 0) break;
-        if (!hasValidMagic(buf, n)) continue;
+    RxPacket rxPkt;
+    for (int iter = 0; iter < 256 && impl_->rx.pop(rxPkt); ++iter) {
+        const uint8_t* buf = rxPkt.data.data();
+        const int n = static_cast<int>(rxPkt.data.size());
+        const sockaddr_in& from = rxPkt.from;
 
         uint8_t msgType = buf[4];
 
@@ -3253,10 +3906,6 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             peer.autoSwitch = (req.flags & 1) != 0;
 
             impl_->ensurePeerFighterInGameState(gs, peer);
-            if (const Fighter* pf = gs.getFighterById(newId)) {
-                peer.targetYaw = pf->yaw;
-                peer.targetPitch = pf->pitch;
-            }
             impl_->clients.push_back(peer);
             impl_->sendJoinAck(gs, from, static_cast<int8_t>(newId));
 
@@ -3270,49 +3919,30 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                 if (!sockaddrEqual(peer.addr, from)) continue;
                 peer.lastRecvTime = now;
 
-                if (!peer.hasInput || static_cast<int32_t>(pkt.seq - peer.lastInputSeq) > 0) {
+                int count = std::min<int>(pkt.numCmds, MAX_CMDS_PER_PACKET);
+                if (n < static_cast<int>(sizeof(PktInput) + static_cast<size_t>(count) * sizeof(NetCmd))) break;
+                if (!peer.hasInput) {
                     peer.hasInput = true;
-                    peer.lastInputSeq = pkt.seq;
-                    peer.lastClientTimeMs = pkt.clientTimeMs;
-                    peer.pingMs = std::clamp<int>(pkt.reportedPingMs, 0, 9999);
-
-                    peer.pendingInput.moveForward = clampf(pkt.moveForward, -1.0f, 1.0f);
-                    peer.pendingInput.moveRight = clampf(pkt.moveRight, -1.0f, 1.0f);
-                    peer.pendingInput.jumpHeld = (pkt.buttons & BTN_JUMP_HELD) != 0;
-                    peer.pendingInput.crouchHeld = (pkt.buttons & BTN_CROUCH_HELD) != 0;
-                    peer.pendingInput.fireHeld = (pkt.buttons & BTN_FIRE_HELD) != 0;
-                    peer.pendingInput.zoomHeld = (pkt.buttons & BTN_ZOOM_HELD) != 0;
-
-                    // Accumulate edge-triggered inputs so rapid presses between ticks are never dropped
-                    if (pkt.buttons & BTN_JUMP_PRESSED)    peer.pendingInput.jumpPressed = true;
-                    if (pkt.buttons & BTN_CROUCH_PRESSED)  peer.pendingInput.crouchPressed = true;
-                    if (pkt.buttons & BTN_FIRE_PRESSED)    peer.pendingInput.firePressed = true;
-                    if (pkt.buttons & BTN_BLINK_PRESSED)   peer.pendingInput.blinkPressed = true;
-                    if (pkt.buttons & BTN_ACTIVE_PRESSED)  peer.pendingInput.activePressed = true;
-                    if (pkt.buttons & BTN_QUICK_SWAP)      peer.pendingInput.quickSwap = true;
-                    if (pkt.buttons & BTN_TAUNT_PRESSED)   peer.pendingInput.tauntPressed = true;
-                    if (pkt.buttons & BTN_MELEE_PRESSED)   peer.pendingInput.meleePressed = true;
-                    if (pkt.buttons & BTN_INSPECT_PRESSED) peer.pendingInput.inspectPressed = true;
-                    if (pkt.buttons & BTN_TOGGLE_SPECTATE) peer.toggleSpectateQueued = true;
-
-                    if (pkt.weaponSelect >= 0 && pkt.weaponSelect < WEAPON_COUNT) {
-                        peer.pendingInput.weaponSelect = pkt.weaponSelect;
-                    }
-                    if (pkt.weaponWheel != 0) {
-                        peer.pendingInput.weaponWheel = (pkt.weaponWheel > 0) ? 1 : -1;
-                    }
-
-                    peer.hasTargetAngles = true;
-                    peer.targetYaw = wrapAngle(pkt.yaw);
-                    peer.targetPitch = clampf(pkt.pitch, -1.48f, 1.48f);
+                    peer.lastQueuedSeq = peer.lastInputSeq = pkt.newestSeq - static_cast<uint32_t>(count);
+                }
+                if (static_cast<int32_t>(pkt.newestSeq - peer.lastQueuedSeq) <= 0) break;
+                peer.lastClientTimeMs = pkt.clientTimeMs;
+                peer.pingMs = std::clamp<int>(pkt.reportedPingMs, 0, 9999);
+                for (int ci = 0; ci < count; ++ci) {
+                    uint32_t behind = static_cast<uint32_t>(count - 1 - ci);
+                    uint32_t seq = pkt.newestSeq - behind;
+                    if (static_cast<int32_t>(seq - peer.lastQueuedSeq) <= 0) continue;
+                    QueuedCmd qc;
+                    qc.seq = seq;
+                    qc.viewTime = pkt.viewTime - behind * 83u;
+                    std::memcpy(&qc.cmd, buf + sizeof(PktInput) + static_cast<size_t>(ci) * sizeof(NetCmd), sizeof(NetCmd));
+                    peer.cmds.push_back(qc);
+                    peer.lastQueuedSeq = seq;
                 }
                 break;
             }
         } else if (msgType == PKT_PING && n >= static_cast<int>(sizeof(PktPingPong))) {
-            PktPingPong pp{};
-            std::memcpy(&pp, buf, sizeof(pp));
-            pp.msgType = PKT_PONG;
-            udpSendTo(impl_->gameSock, &pp, sizeof(pp), from);
+            // (already answered by the receive thread)
             for (auto& peer : impl_->clients) {
                 if (sockaddrEqual(peer.addr, from)) { peer.lastRecvTime = now; break; }
             }
@@ -3366,47 +3996,9 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             Fighter& pf = gs.bots[idx];
             pf.pingMs = peer.pingMs;
 
-            // Handle client spectator toggle request (respecting LMS elimination rules)
-            if (peer.toggleSpectateQueued) {
-                peer.toggleSpectateQueued = false;
-                if (gs.battleMode != BattleMode::LastManStanding || pf.livesLeft > 0) {
-                    pf.isSpectator = !pf.isSpectator;
-                    if (pf.isSpectator) {
-                        for (int fi = 0; fi < 2; ++fi) {
-                            if (gs.flags[fi].carrierId == pf.id) {
-                                gs.flags[fi].carrierId = -1;
-                                gs.flags[fi].dropReturnTimer = 20.0f;
-                            }
-                        }
-                        pf.alive = false;
-                    } else {
-                        respawnFighter(gs, pf);
-                    }
-                }
-            }
-
-            PlayerInput applied = peer.pendingInput;
-            if (peer.hasTargetAngles) {
-                applied.yawDelta = wrapAngle(peer.targetYaw - pf.yaw);
-                applied.pitchDelta = peer.targetPitch - pf.pitch;
-            } else {
-                applied.yawDelta = 0.0f;
-                applied.pitchDelta = 0.0f;
-            }
-            otherInputs[idx] = applied;
-
-            // Consume edge-triggered flags once applied
-            peer.pendingInput.jumpPressed = false;
-            peer.pendingInput.crouchPressed = false;
-            peer.pendingInput.firePressed = false;
-            peer.pendingInput.blinkPressed = false;
-            peer.pendingInput.activePressed = false;
-            peer.pendingInput.quickSwap = false;
-            peer.pendingInput.tauntPressed = false;
-            peer.pendingInput.meleePressed = false;
-            peer.pendingInput.inspectPressed = false;
-            peer.pendingInput.weaponSelect = -1;
-            peer.pendingInput.weaponWheel = 0;
+            otherInputs[idx] = PlayerInput{};
+            pf.netDriven = true;
+            impl_->runPeerCommands(gs, peer, idx);
             break;
         }
     }
@@ -3446,8 +4038,8 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
     }
 
     impl_->snapshotTimer += dt;
-    if (impl_->snapshotTimer >= SNAPSHOT_INTERVAL) {
-        impl_->snapshotTimer = std::fmod(impl_->snapshotTimer, SNAPSHOT_INTERVAL);
+    if (impl_->snapshotTimer >= SNAPSHOT_INTERVAL - 0.002f) { // tolerance: a 60 FPS host must not skip every other one
+        impl_->snapshotTimer = std::min(impl_->snapshotTimer - SNAPSHOT_INTERVAL, SNAPSHOT_INTERVAL);
         impl_->broadcastSnapshots(gs);
     }
 
@@ -3504,9 +4096,9 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
 
     // 2. Local prediction (120 Hz) + zero-latency mouse look + 60 Hz PKT_INPUT
     if (impl_->connected) {
-        // Recover clean simulation position before running prediction or reconciliation
+        // Recover the exact simulated position (gs.player.pos holds the smoothed, drawn one between frames)
         if (impl_->predOffsetApplied) {
-            gs.player.pos -= impl_->predSmoothOffset;
+            gs.player.pos = impl_->predSimPos;
             impl_->predOffsetApplied = false;
         }
 
@@ -3529,53 +4121,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             }
         }
 
-        // Run fixed 120 Hz client-side movement prediction locally!
         impl_->localSlideSoundCooldown = std::max(0.0f, impl_->localSlideSoundCooldown - frameDt);
-        if (impl_->hasAppliedLocal && gs.screen == GameScreen::Playing &&
-            gs.player.alive && !gs.player.isSpectator && !gs.map.brushes.empty()) {
-            impl_->predJumpPressed |= localInput.jumpPressed;
-            impl_->predCrouchPressed |= localInput.crouchPressed;
-            impl_->predAccum += frameDt;
-            float gravScale = computeGravScale(gs);
-            float speedMult = computeSpeedMult(gs);
-
-            int steps = 0;
-            while (impl_->predAccum >= FIXED_SIM_DT && steps < 8) {
-                impl_->predAccum -= FIXED_SIM_DT;
-                ++steps;
-
-                PlayerInput stepIn = localInput;
-                stepIn.yawDelta = 0.0f;
-                stepIn.pitchDelta = 0.0f;
-                stepIn.jumpPressed = impl_->predJumpPressed;
-                stepIn.crouchPressed = impl_->predCrouchPressed;
-                impl_->predJumpPressed = false;
-                impl_->predCrouchPressed = false;
-
-                float stepDt = gs.playerInsideEnemyChrono ? (FIXED_SIM_DT * 0.55f) : FIXED_SIM_DT;
-                bool wasSliding = gs.player.isSliding;
-                simulateFighterMovementOnly(gs.map, gs.player, stepIn, stepDt, gravScale, speedMult);
-                if (!wasSliding && gs.player.isSliding && impl_->localSlideSoundCooldown <= 0.0f) {
-                    gs.pushSound(SoundId::SlideStart, 0.72f);
-                    impl_->localSlideSoundCooldown = 0.35f;
-                }
-
-                uint32_t seq = ++impl_->inputSeq;
-                impl_->pendingInputs.push({seq, stepDt, stepIn, gs.player.yaw, gs.player.pitch});
-            }
-            if (impl_->predAccum > FIXED_SIM_DT * 4.0f) {
-                impl_->predAccum = 0.0f;
-            }
-        } else {
-            impl_->predAccum = 0.0f;
-            impl_->predJumpPressed = false;
-            impl_->predCrouchPressed = false;
-            if (!gs.player.alive || gs.player.isSpectator || gs.screen != GameScreen::Playing) {
-                impl_->pendingInputs.clear();
-                impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
-                gs.clientPredErr = 0.0f;
-            }
-        }
 
         // Accumulate continuous + edge-triggered inputs between 60 Hz sends
         impl_->clientAccumInput.moveForward = localInput.moveForward;
@@ -3596,66 +4142,17 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         if (localInput.weaponSelect >= 0) impl_->clientAccumInput.weaponSelect = localInput.weaponSelect;
         if (localInput.weaponWheel != 0)  impl_->clientAccumInput.weaponWheel = localInput.weaponWheel;
 
+        // Every 120 Hz step is recorded, predicted here at once, and later replayed identically by the host
+        impl_->predAccum += frameDt;
+        while (impl_->predAccum >= FIXED_SIM_DT) {
+            impl_->predAccum -= FIXED_SIM_DT;
+            impl_->clientTick(gs);
+        }
+
         impl_->inputSendTimer += frameDt;
-        if (impl_->inputSendTimer >= INPUT_INTERVAL) {
-            impl_->inputSendTimer = std::fmod(impl_->inputSendTimer, INPUT_INTERVAL);
-
-            if (impl_->inputSeq == impl_->lastSentInputSeq) {
-                ++impl_->inputSeq;
-            }
-            impl_->lastSentInputSeq = impl_->inputSeq;
-
-            PktInput pkt{};
-            fillMagic(pkt.magic);
-            pkt.msgType = PKT_INPUT;
-            pkt.seq = impl_->inputSeq;
-            pkt.clientTimeMs = monotonicMs();
-            pkt.reportedPingMs = static_cast<uint16_t>(std::clamp(impl_->pingMs, 0, 9999));
-
-            bool canAct = (gs.screen == GameScreen::Playing && !gs.player.isSpectator);
-            pkt.moveForward = canAct ? impl_->clientAccumInput.moveForward : 0.0f;
-            pkt.moveRight = canAct ? impl_->clientAccumInput.moveRight : 0.0f;
-            pkt.yaw = gs.player.yaw;
-            pkt.pitch = gs.player.pitch;
-
-            uint16_t btns = 0;
-            if (canAct) {
-                if (impl_->clientAccumInput.jumpHeld)       btns |= BTN_JUMP_HELD;
-                if (impl_->clientAccumInput.jumpPressed)    btns |= BTN_JUMP_PRESSED;
-                if (impl_->clientAccumInput.crouchHeld)     btns |= BTN_CROUCH_HELD;
-                if (impl_->clientAccumInput.crouchPressed)  btns |= BTN_CROUCH_PRESSED;
-                if (impl_->clientAccumInput.fireHeld)       btns |= BTN_FIRE_HELD;
-                if (impl_->clientAccumInput.firePressed)    btns |= BTN_FIRE_PRESSED;
-                if (impl_->clientAccumInput.blinkPressed)   btns |= BTN_BLINK_PRESSED;
-                if (impl_->clientAccumInput.activePressed)  btns |= BTN_ACTIVE_PRESSED;
-                if (impl_->clientAccumInput.quickSwap)      btns |= BTN_QUICK_SWAP;
-                if (impl_->clientAccumInput.zoomHeld)       btns |= BTN_ZOOM_HELD;
-                if (impl_->clientAccumInput.tauntPressed)   btns |= BTN_TAUNT_PRESSED;
-                if (impl_->clientAccumInput.meleePressed)   btns |= BTN_MELEE_PRESSED;
-                if (impl_->clientAccumInput.inspectPressed) btns |= BTN_INSPECT_PRESSED;
-            }
-            if (impl_->pendingSpectateToggle) {
-                btns |= BTN_TOGGLE_SPECTATE;
-                impl_->pendingSpectateToggle = false;
-            }
-            pkt.buttons = btns;
-            pkt.weaponSelect = canAct ? static_cast<int8_t>(impl_->clientAccumInput.weaponSelect) : -1;
-            pkt.weaponWheel = canAct ? static_cast<int8_t>(impl_->clientAccumInput.weaponWheel) : 0;
-
-            udpSendTo(impl_->gameSock, &pkt, sizeof(pkt), impl_->serverAddr);
-
-            // Reset edge-triggered accumulator
-            impl_->clientAccumInput.jumpPressed = false;
-            impl_->clientAccumInput.crouchPressed = false;
-            impl_->clientAccumInput.firePressed = false;
-            impl_->clientAccumInput.blinkPressed = false;
-            impl_->clientAccumInput.activePressed = false;
-            impl_->clientAccumInput.quickSwap = false;
-            impl_->clientAccumInput.tauntPressed = false;
-            impl_->clientAccumInput.meleePressed = false;
-            impl_->clientAccumInput.inspectPressed = false;
-            impl_->clientAccumInput.weaponSelect = -1;
-            impl_->clientAccumInput.weaponWheel = 0;
+        if (impl_->inputSendTimer >= INPUT_INTERVAL - 0.001f && !impl_->pendingInputs.empty()) {
+            impl_->inputSendTimer = std::min(std::max(impl_->inputSendTimer - INPUT_INTERVAL, 0.0f), INPUT_INTERVAL);
+            impl_->sendInputPacket();
         }
     }
 
@@ -3685,14 +4182,13 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
     }
     gs.outgoingChat.clear();
 
-    // 3. Drain incoming UDP packets from the authoritative Host
-    uint8_t buf[4096];
-    sockaddr_in from{};
-    for (int iter = 0; iter < 128; ++iter) {
-        int n = udpRecvFrom(impl_->gameSock, buf, sizeof(buf), from);
-        if (n <= 0) break;
-        if (!hasValidMagic(buf, n)) continue;
-        if (!sockaddrEqual(from, impl_->serverAddr)) continue;
+    // 3. Process packets from the authoritative Host (timestamped on arrival by the receive thread)
+    impl_->advanceClocks(now);
+    RxPacket rxPkt;
+    for (int iter = 0; iter < 256 && impl_->rx.pop(rxPkt); ++iter) {
+        const uint8_t* buf = rxPkt.data.data();
+        const int n = static_cast<int>(rxPkt.data.size());
+        if (!sockaddrEqual(rxPkt.from, impl_->serverAddr)) continue;
 
         uint8_t msgType = buf[4];
         if (msgType == PKT_JOIN_REJECT && n >= 6) {
@@ -3762,7 +4258,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         } else if (msgType == PKT_PONG && n >= static_cast<int>(sizeof(PktPingPong))) {
             PktPingPong pp{};
             std::memcpy(&pp, buf, sizeof(pp));
-            uint32_t rtt = monotonicMs() - pp.clientTimeMs;
+            uint32_t rtt = static_cast<uint32_t>(rxPkt.time * 1000.0) - pp.clientTimeMs;
             if (rtt < 2500u) {
                 impl_->pingMs = !impl_->hasDirectPong
                     ? static_cast<int>(rtt)
@@ -3773,7 +4269,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             }
         } else if (msgType == PKT_SNAPSHOT) {
             if (impl_->connected) {
-                if (impl_->applySnapshotOnClient(gs, buf, n)) {
+                if (impl_->applySnapshotOnClient(gs, buf, n, rxPkt.time)) {
                     mapChanged = true;
                 }
             }
@@ -3807,19 +4303,19 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
 
     // 5. Smooth exponential decay of quiet reconciliation offset & VFX tick
     if (impl_->connected) {
-        if (impl_->hasAppliedLocal && gs.screen == GameScreen::Playing &&
-            gs.player.alive && !gs.player.isSpectator) {
-            float decay = std::exp(-18.0f * frameDt);
-            impl_->predSmoothOffset *= decay;
-            if (lengthSq(impl_->predSmoothOffset) < 1e-6f) {
-                impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
-            }
-            gs.player.pos += impl_->predSmoothOffset;
+        if (impl_->canPredict(gs)) {
+            impl_->predSmoothOffset *= std::exp(-14.0f * frameDt);
+            if (lengthSq(impl_->predSmoothOffset) < 1e-6f) impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+            // Draw between the last two 120 Hz steps, so motion is even at any frame rate
+            float k = clampf(impl_->predAccum / FIXED_SIM_DT, 0.0f, 1.0f);
+            impl_->predSimPos = gs.player.pos;
+            gs.player.pos = lerp(impl_->predPrevTickPos, gs.player.pos, k) + impl_->predSmoothOffset;
             impl_->predOffsetApplied = true;
         } else {
             impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
             impl_->predOffsetApplied = false;
         }
+        impl_->interpolateRemoteFighters(gs, frameDt);
 
         impl_->tickClientVisuals(gs, localInput, frameDt);
         gs.currentPingMs = estimatedPingMs();
