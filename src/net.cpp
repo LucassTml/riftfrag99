@@ -170,7 +170,7 @@ std::string ipv4ToString(uint32_t hostOrderIp) {
 }
 
 bool isPrivateLan(uint32_t ip) {
-    return (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8;
+    return (ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8;
 }
 
 // Human readable list of this machine's addresses, LAN addresses first (what a friend types to join).
@@ -583,7 +583,9 @@ enum MsgType : uint8_t {
     PKT_SNAPSHOT    = 5,
     PKT_DISCONNECT  = 6,
     PKT_CHAT        = 7,
-    PKT_JOIN_REJECT = 8
+    PKT_JOIN_REJECT = 8,
+    PKT_PING        = 9,
+    PKT_PONG        = 10
 };
 
 enum InputBtnBits : uint16_t {
@@ -631,6 +633,12 @@ enum SnapEventBits : uint8_t {
 };
 
 #pragma pack(push, 1)
+
+struct PktPingPong {
+    uint8_t magic[4];
+    uint8_t msgType;
+    uint32_t clientTimeMs;
+};
 
 struct PktLanBeacon {
     uint8_t magic[4];
@@ -1036,6 +1044,8 @@ struct NetManager::Impl {
     bool hasReceivedSnap = false;
     uint32_t lastSnapSeq = 0;
     int pingMs = 0;
+    bool hasDirectPong = false;
+    float pingSendTimer = 0.0f;
 
     // Client local state tracking for audio/VFX deltas
     bool hasAppliedLocal = false;
@@ -1777,8 +1787,8 @@ struct NetManager::Impl {
         lastSnapSeq = hdr.snapSeq;
         lastServerRecvTime = monotonicSeconds();
 
-        // Update RTT ping from echoed client timestamp and sync to gs.currentPingMs
-        if (hdr.echoClientTimeMs != 0) {
+        // Fallback RTT from snapshot echo only until direct PKT_PING/PKT_PONG responds
+        if (!hasDirectPong && hdr.echoClientTimeMs != 0) {
             uint32_t nowM = monotonicMs();
             uint32_t rtt = nowM - hdr.echoClientTimeMs;
             if (rtt < 2500u) {
@@ -2446,6 +2456,8 @@ void NetManager::shutdown() {
     impl_->connecting = false;
     impl_->connected = false;
     impl_->pingMs = 0;
+    impl_->hasDirectPong = false;
+    impl_->pingSendTimer = 0.35f;
     impl_->status = "OFFLINE";
 #ifdef _WIN32
     if (impl_->socketsReady) {
@@ -2959,6 +2971,8 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     impl_->hasReceivedSnap = false;
     impl_->lastSnapSeq = 0;
     impl_->pingMs = 0;
+    impl_->hasDirectPong = false;
+    impl_->pingSendTimer = 0.35f;
     impl_->hasAppliedLocal = false;
     impl_->clientLastFeedSeq = 0;
     impl_->clientLastBeamSeq = 0;
@@ -3031,6 +3045,8 @@ void NetManager::disconnect(GameState& gs) {
     impl_->hasReceivedSnap = false;
     impl_->hasAppliedLocal = false;
     impl_->pingMs = 0;
+    impl_->hasDirectPong = false;
+    impl_->pingSendTimer = 0.35f;
     impl_->status = "OFFLINE";
 
     gs.netRole = NetRole::Offline;
@@ -3291,6 +3307,14 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     peer.targetPitch = clampf(pkt.pitch, -1.48f, 1.48f);
                 }
                 break;
+            }
+        } else if (msgType == PKT_PING && n >= static_cast<int>(sizeof(PktPingPong))) {
+            PktPingPong pp{};
+            std::memcpy(&pp, buf, sizeof(pp));
+            pp.msgType = PKT_PONG;
+            udpSendTo(impl_->gameSock, &pp, sizeof(pp), from);
+            for (auto& peer : impl_->clients) {
+                if (sockaddrEqual(peer.addr, from)) { peer.lastRecvTime = now; break; }
             }
         } else if (msgType == PKT_CHAT && n >= static_cast<int>(sizeof(PktChat))) {
             PktChat pc{};
@@ -3635,6 +3659,19 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         }
     }
 
+    // Direct lightweight RTT ping every 0.35s (avoids snapshot-tick queueing inflation!)
+    if (impl_->connected) {
+        impl_->pingSendTimer += frameDt;
+        if (impl_->pingSendTimer >= 0.35f) {
+            impl_->pingSendTimer = 0.0f;
+            PktPingPong pp{};
+            fillMagic(pp.magic);
+            pp.msgType = PKT_PING;
+            pp.clientTimeMs = monotonicMs();
+            udpSendTo(impl_->gameSock, &pp, sizeof(pp), impl_->serverAddr);
+        }
+    }
+
     // Chat lines typed locally go to the host, which echoes them back to everyone
     if (impl_->connected) {
         for (const auto& line : gs.outgoingChat) {
@@ -3722,6 +3759,18 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             gs.netStatusMsg = impl_->status;
             gs.pushFeed("JOINED " + sname + "!", {0.25f, 0.95f, 1.0f});
             gs.pushSound(SoundId::MenuClick, 0.80f, 1.20f);
+        } else if (msgType == PKT_PONG && n >= static_cast<int>(sizeof(PktPingPong))) {
+            PktPingPong pp{};
+            std::memcpy(&pp, buf, sizeof(pp));
+            uint32_t rtt = monotonicMs() - pp.clientTimeMs;
+            if (rtt < 2500u) {
+                impl_->pingMs = !impl_->hasDirectPong
+                    ? static_cast<int>(rtt)
+                    : static_cast<int>(std::round(impl_->pingMs * 0.70f + static_cast<float>(rtt) * 0.30f));
+                impl_->hasDirectPong = true;
+                gs.currentPingMs = impl_->pingMs;
+                gs.player.pingMs = impl_->pingMs;
+            }
         } else if (msgType == PKT_SNAPSHOT) {
             if (impl_->connected) {
                 if (impl_->applySnapshotOnClient(gs, buf, n)) {
