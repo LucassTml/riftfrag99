@@ -253,56 +253,66 @@ float archetypeWeaponPickupWeight(BotArchetype arch, WeaponType w) {
     switch (arch) {
         case BotArchetype::Tactician:
             switch (w) {
-                case WeaponType::Shotgun:   return 1.34f;
-                case WeaponType::Rocket:    return 1.32f;
-                case WeaponType::Railgun:   return 1.30f;
-                case WeaponType::IonLance:  return 1.26f;
-                case WeaponType::Nova:      return 1.18f;
-                case WeaponType::Lightning: return 1.08f;
-                default:                    return 0.98f;
+                case WeaponType::DesertEagle: return 1.42f;
+                case WeaponType::Shotgun:     return 1.34f;
+                case WeaponType::Rocket:      return 1.32f;
+                case WeaponType::Railgun:     return 1.30f;
+                case WeaponType::IonLance:    return 1.26f;
+                case WeaponType::Nova:        return 1.18f;
+                case WeaponType::Lightning:   return 1.08f;
+                case WeaponType::Sword:       return 1.04f;
+                default:                      return 0.98f;
             }
         case BotArchetype::Berserker:
             switch (w) {
-                case WeaponType::Shotgun:   return 1.54f;
-                case WeaponType::Flak:      return 1.48f;
-                case WeaponType::Grenade:   return 1.34f;
-                case WeaponType::Rocket:    return 1.18f;
-                case WeaponType::Nova:      return 1.12f;
-                case WeaponType::Railgun:   return 0.78f;
-                case WeaponType::IonLance:  return 0.80f;
-                default:                    return 1.00f;
+                case WeaponType::Sword:       return 1.62f;
+                case WeaponType::Shotgun:     return 1.54f;
+                case WeaponType::Flak:        return 1.48f;
+                case WeaponType::Grenade:     return 1.34f;
+                case WeaponType::Rocket:      return 1.18f;
+                case WeaponType::Nova:        return 1.12f;
+                case WeaponType::DesertEagle: return 0.88f;
+                case WeaponType::Railgun:     return 0.78f;
+                case WeaponType::IonLance:    return 0.80f;
+                default:                      return 1.00f;
             }
         case BotArchetype::Sniper:
             switch (w) {
-                case WeaponType::Railgun:   return 1.56f;
-                case WeaponType::IonLance:  return 1.50f;
-                case WeaponType::Nova:      return 1.06f;
-                case WeaponType::Rocket:    return 0.98f;
-                case WeaponType::Shotgun:   return 0.92f;
-                case WeaponType::Flak:      return 0.76f;
-                case WeaponType::Grenade:   return 0.76f;
-                default:                    return 0.92f;
+                case WeaponType::Railgun:     return 1.56f;
+                case WeaponType::IonLance:    return 1.50f;
+                case WeaponType::DesertEagle: return 1.48f;
+                case WeaponType::Nova:        return 1.06f;
+                case WeaponType::Rocket:      return 0.98f;
+                case WeaponType::Shotgun:     return 0.92f;
+                case WeaponType::Flak:        return 0.76f;
+                case WeaponType::Grenade:     return 0.76f;
+                case WeaponType::Sword:       return 0.72f;
+                default:                      return 0.92f;
             }
         case BotArchetype::SpeedDemon:
             switch (w) {
-                case WeaponType::Lightning: return 1.50f;
-                case WeaponType::Plasma:    return 1.40f;
-                case WeaponType::Shotgun:   return 1.18f;
-                case WeaponType::IonLance:  return 1.08f;
-                case WeaponType::Flak:      return 1.08f;
-                case WeaponType::Rocket:    return 1.02f;
-                default:                    return 0.95f;
+                case WeaponType::Sword:       return 1.54f;
+                case WeaponType::Lightning:   return 1.50f;
+                case WeaponType::Plasma:      return 1.40f;
+                case WeaponType::Shotgun:     return 1.18f;
+                case WeaponType::DesertEagle: return 1.12f;
+                case WeaponType::IonLance:    return 1.08f;
+                case WeaponType::Flak:        return 1.08f;
+                case WeaponType::Rocket:      return 1.02f;
+                default:                      return 0.95f;
             }
         case BotArchetype::Juggernaut:
             switch (w) {
-                case WeaponType::Nova:      return 1.50f;
-                case WeaponType::Grenade:   return 1.40f;
-                case WeaponType::Rocket:    return 1.36f;
-                case WeaponType::Flak:      return 1.16f;
-                case WeaponType::Shotgun:   return 1.08f;
-                case WeaponType::Plasma:    return 0.95f;
-                case WeaponType::Railgun:   return 0.88f;
-                default:                    return 0.96f;
+                case WeaponType::Nova:        return 1.50f;
+                case WeaponType::Grenade:     return 1.40f;
+                case WeaponType::Rocket:      return 1.36f;
+                case WeaponType::Flak:        return 1.16f;
+                case WeaponType::Shotgun:     return 1.08f;
+                case WeaponType::Sword:       return 1.02f;
+                case WeaponType::Plasma:      return 0.95f;
+                case WeaponType::DesertEagle: return 0.95f;
+                case WeaponType::Railgun:     return 0.88f;
+                default:                      return 0.96f;
             }
         default:
             return 1.0f;
@@ -314,6 +324,8 @@ float archetypeActivePickupWeight(BotArchetype arch, ActiveAbilityType act) {
         case BotArchetype::Tactician:
             switch (act) {
                 case ActiveAbilityType::ChronoField: return 1.42f;
+                case ActiveAbilityType::Grapple:     return 1.28f;
+                case ActiveAbilityType::DoubleJump:  return 1.26f;
                 case ActiveAbilityType::AegisShield: return 1.16f;
                 case ActiveAbilityType::Repulsor:    return 1.12f;
                 case ActiveAbilityType::GravSlam:    return 0.96f;
@@ -322,21 +334,27 @@ float archetypeActivePickupWeight(BotArchetype arch, ActiveAbilityType act) {
         case BotArchetype::Berserker:
             switch (act) {
                 case ActiveAbilityType::GravSlam:    return 1.48f;
+                case ActiveAbilityType::Grapple:     return 1.46f;
                 case ActiveAbilityType::AegisShield: return 1.38f;
+                case ActiveAbilityType::DoubleJump:  return 1.30f;
                 case ActiveAbilityType::Repulsor:    return 1.02f;
                 case ActiveAbilityType::ChronoField: return 0.92f;
                 default:                             return 1.0f;
             }
         case BotArchetype::Sniper:
             switch (act) {
-                case ActiveAbilityType::ChronoField: return 1.24f;
+                case ActiveAbilityType::Grapple:     return 1.40f;
+                case ActiveAbilityType::DoubleJump:  return 1.36f;
                 case ActiveAbilityType::Repulsor:    return 1.26f;
+                case ActiveAbilityType::ChronoField: return 1.24f;
                 case ActiveAbilityType::AegisShield: return 1.18f;
                 case ActiveAbilityType::GravSlam:    return 0.72f;
                 default:                             return 1.0f;
             }
         case BotArchetype::SpeedDemon:
             switch (act) {
+                case ActiveAbilityType::Grapple:     return 1.56f;
+                case ActiveAbilityType::DoubleJump:  return 1.52f;
                 case ActiveAbilityType::Repulsor:    return 1.48f;
                 case ActiveAbilityType::GravSlam:    return 1.22f;
                 case ActiveAbilityType::AegisShield: return 1.06f;
@@ -347,6 +365,8 @@ float archetypeActivePickupWeight(BotArchetype arch, ActiveAbilityType act) {
             switch (act) {
                 case ActiveAbilityType::AegisShield: return 1.50f;
                 case ActiveAbilityType::ChronoField: return 1.42f;
+                case ActiveAbilityType::DoubleJump:  return 1.14f;
+                case ActiveAbilityType::Grapple:     return 1.10f;
                 case ActiveAbilityType::GravSlam:    return 1.08f;
                 case ActiveAbilityType::Repulsor:    return 0.96f;
                 default:                             return 1.0f;
@@ -359,34 +379,44 @@ float archetypeActivePickupWeight(BotArchetype arch, ActiveAbilityType act) {
 float archetypeWeaponCombatBonus(BotArchetype arch, WeaponType w) {
     switch (arch) {
         case BotArchetype::Tactician:
-            if (w == WeaponType::Rocket)   return 18.0f;
-            if (w == WeaponType::Railgun)  return 16.0f;
-            if (w == WeaponType::IonLance) return 18.0f;
-            if (w == WeaponType::Nova)     return 10.0f;
+            if (w == WeaponType::DesertEagle) return 20.0f;
+            if (w == WeaponType::Rocket)      return 18.0f;
+            if (w == WeaponType::IonLance)    return 18.0f;
+            if (w == WeaponType::Railgun)     return 16.0f;
+            if (w == WeaponType::Nova)        return 10.0f;
+            if (w == WeaponType::Sword)       return 4.0f;
             return 0.0f;
         case BotArchetype::Berserker:
-            if (w == WeaponType::Shotgun)  return 24.0f;
-            if (w == WeaponType::Flak)     return 26.0f;
-            if (w == WeaponType::Grenade)  return 18.0f;
-            if (w == WeaponType::Railgun)  return -14.0f;
-            if (w == WeaponType::IonLance) return -10.0f;
+            if (w == WeaponType::Sword)       return 32.0f;
+            if (w == WeaponType::Flak)        return 26.0f;
+            if (w == WeaponType::Shotgun)     return 24.0f;
+            if (w == WeaponType::Grenade)     return 18.0f;
+            if (w == WeaponType::DesertEagle) return -4.0f;
+            if (w == WeaponType::IonLance)    return -10.0f;
+            if (w == WeaponType::Railgun)     return -14.0f;
             return 0.0f;
         case BotArchetype::Sniper:
-            if (w == WeaponType::Railgun)  return 28.0f;
-            if (w == WeaponType::IonLance) return 26.0f;
-            if (w == WeaponType::Shotgun)  return -12.0f;
-            if (w == WeaponType::Flak)     return -10.0f;
+            if (w == WeaponType::Railgun)     return 28.0f;
+            if (w == WeaponType::IonLance)    return 26.0f;
+            if (w == WeaponType::DesertEagle) return 24.0f;
+            if (w == WeaponType::Flak)        return -10.0f;
+            if (w == WeaponType::Shotgun)     return -12.0f;
+            if (w == WeaponType::Sword)       return -18.0f;
             return 0.0f;
         case BotArchetype::SpeedDemon:
-            if (w == WeaponType::Lightning)  return 26.0f;
-            if (w == WeaponType::Plasma)     return 22.0f;
-            if (w == WeaponType::PulseRifle) return 18.0f;
+            if (w == WeaponType::Sword)       return 26.0f;
+            if (w == WeaponType::Lightning)   return 26.0f;
+            if (w == WeaponType::Plasma)      return 22.0f;
+            if (w == WeaponType::PulseRifle)  return 18.0f;
+            if (w == WeaponType::DesertEagle) return 8.0f;
             return 0.0f;
         case BotArchetype::Juggernaut:
-            if (w == WeaponType::Nova)     return 26.0f;
-            if (w == WeaponType::Grenade)  return 24.0f;
-            if (w == WeaponType::Rocket)   return 22.0f;
-            if (w == WeaponType::Flak)     return 10.0f;
+            if (w == WeaponType::Nova)        return 26.0f;
+            if (w == WeaponType::Grenade)     return 24.0f;
+            if (w == WeaponType::Rocket)      return 22.0f;
+            if (w == WeaponType::Flak)        return 10.0f;
+            if (w == WeaponType::Sword)       return 6.0f;
+            if (w == WeaponType::DesertEagle) return 4.0f;
             return 0.0f;
         default:
             return 0.0f;
@@ -394,7 +424,7 @@ float archetypeWeaponCombatBonus(BotArchetype arch, WeaponType w) {
 }
 
 // ============================================================================
-// Math & Safety Helpers (7-Map Aware: Hazards + Skyline & Twin Bastions Void)
+// Math & Safety Helpers (9-Map Aware: Hazards + Skyline & Twin Bastions Void)
 // ============================================================================
 
 float wrapAngle(float a) {
@@ -503,6 +533,16 @@ bool canUseWeapon(const Fighter& f, WeaponType w) {
            f.ammo[static_cast<size_t>(idx)] >= WEAPON_TABLE[idx].ammoPerShot;
 }
 
+WeaponType gunGameWeaponFor(const Fighter& f) {
+    int tier = std::clamp(f.gunGameTier, 0, WEAPON_COUNT - 1);
+    return GUN_GAME_ORDER[tier];
+}
+
+bool isInstagibActive(const GameState& gs) {
+    return gs.mutatorMode == MutatorMode::InstagibRail ||
+           gs.battleMode == BattleMode::InstagibCTF;
+}
+
 int computeEffectiveAmmo(const Fighter& f) {
     int score = 0;
     if (f.hasWeapon[static_cast<size_t>(WeaponType::Shotgun)])
@@ -525,6 +565,10 @@ int computeEffectiveAmmo(const Fighter& f) {
         score += (f.ammo[static_cast<size_t>(WeaponType::IonLance)] + 1) / 2;
     if (f.hasWeapon[static_cast<size_t>(WeaponType::Nova)])
         score += f.ammo[static_cast<size_t>(WeaponType::Nova)] * 4;
+    if (f.hasWeapon[static_cast<size_t>(WeaponType::DesertEagle)])
+        score += f.ammo[static_cast<size_t>(WeaponType::DesertEagle)];
+    if (f.hasWeapon[static_cast<size_t>(WeaponType::Sword)])
+        score += 4; // Katana never runs out of swings
     return score;
 }
 
@@ -622,7 +666,7 @@ struct CtfContext {
 
 CtfContext buildCtfContext(const GameState& gs, const Fighter& bot) {
     CtfContext ctf;
-    if (gs.battleMode != BattleMode::CaptureTheFlag || (bot.team != 1 && bot.team != 2)) {
+    if (!isCtfMode(gs.battleMode) || (bot.team != 1 && bot.team != 2)) {
         return ctf;
     }
 
@@ -638,13 +682,13 @@ CtfContext buildCtfContext(const GameState& gs, const Fighter& bot) {
 
     if (ctf.ownFlagStolen) {
         const Fighter* carrier = gs.getFighterById(ctf.ownFlag->carrierId);
-        if (carrier && carrier->alive && gs.areEnemies(bot, *carrier)) {
+        if (carrier && carrier->alive && !carrier->isSpectator && gs.areEnemies(bot, *carrier)) {
             ctf.enemyFlagCarrier = carrier;
         }
     }
     if (ctf.enemyFlag->carrierId >= 0 && ctf.enemyFlag->carrierId != bot.id) {
         const Fighter* ally = gs.getFighterById(ctf.enemyFlag->carrierId);
-        if (ally && ally->alive && !gs.areEnemies(bot, *ally)) {
+        if (ally && ally->alive && !ally->isSpectator && !gs.areEnemies(bot, *ally)) {
             ctf.alliedFlagCarrier = ally;
         }
     }
@@ -658,7 +702,7 @@ CtfContext buildCtfContext(const GameState& gs, const Fighter& bot) {
 }
 
 // ============================================================================
-// Multi-Bot Enemy Enumeration & Target Selection (FFA, VsTeamBots & CTF)
+// Multi-Bot Enemy & Ally Enumeration & Target Selection (All 8 Battle Modes!)
 // ============================================================================
 
 struct TargetEval {
@@ -671,11 +715,23 @@ struct TargetEval {
 
 template <typename Fn>
 void forEachLivingEnemy(const GameState& gs, const Fighter& bot, Fn&& fn) {
-    if (gs.player.alive && gs.areEnemies(bot, gs.player)) {
+    if (gs.player.alive && !gs.player.isSpectator && gs.areEnemies(bot, gs.player)) {
         fn(gs.player);
     }
     for (const Fighter& other : gs.bots) {
-        if (other.alive && gs.areEnemies(bot, other)) {
+        if (other.alive && !other.isSpectator && gs.areEnemies(bot, other)) {
+            fn(other);
+        }
+    }
+}
+
+template <typename Fn>
+void forEachLivingAlly(const GameState& gs, const Fighter& bot, Fn&& fn) {
+    if (gs.player.id != bot.id && gs.player.alive && !gs.player.isSpectator && !gs.areEnemies(bot, gs.player)) {
+        fn(gs.player);
+    }
+    for (const Fighter& other : gs.bots) {
+        if (other.id != bot.id && other.alive && !other.isSpectator && !gs.areEnemies(bot, other)) {
             fn(other);
         }
     }
@@ -686,6 +742,9 @@ TargetEval selectBestTarget(const GameState& gs,
                             const BotBrain& brain,
                             const CtfContext& ctf) {
     const ArenaMap& map = gs.map;
+    const bool isInstagibCtf = (gs.battleMode == BattleMode::InstagibCTF);
+    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool isTeamBattle = isTeamMode(gs.battleMode) || gs.battleMode == BattleMode::VsTeamBots;
     TargetEval best;
     float bestScore = -1e9f;
 
@@ -697,13 +756,26 @@ TargetEval selectBestTarget(const GameState& gs,
                    hasLineOfSight(map, bot.eyePos(), cand.eyePos());
 
         float distDecay = (bot.archetype == BotArchetype::Sniper) ? 0.032f : 0.065f;
+        if (isSolarCanyon || isInstagibCtf) {
+            distDecay *= 0.68f; // Long canyon / instagib sightlines!
+        }
         float score = 100.0f / (1.0f + dist * distDecay);
 
-        // Sniper loves clear long-range targets; Berserker loves close targets!
-        if (bot.archetype == BotArchetype::Sniper && los && dist >= 16.0f && dist <= 36.0f) {
+        // Sniper loves clear long-range targets; Berserker & Katana love close targets!
+        if (bot.archetype == BotArchetype::Sniper && los && dist >= 16.0f &&
+            dist <= (isSolarCanyon ? 52.0f : 36.0f)) {
             score += 22.0f;
-        } else if (bot.archetype == BotArchetype::Berserker && dist < 13.0f) {
+        } else if ((bot.archetype == BotArchetype::Berserker || bot.weapon == WeaponType::Sword) &&
+                   dist < 13.0f) {
+            score += 22.0f;
+        }
+
+        // InstagibCTF: aggressive Railgun peek-shooting on visible cross-lane targets
+        if (isInstagibCtf && los) {
             score += 20.0f;
+            if (dist >= 14.0f && dist <= 44.0f) {
+                score += 14.0f;
+            }
         }
 
         // Strong priority for enemies we can actually see right now
@@ -726,7 +798,20 @@ TargetEval selectBestTarget(const GameState& gs,
             score += los ? 34.0f : 18.0f;
         }
 
-        // CTF tactical target priorities (enemy flag carrier, base intruders, escort threats)
+        // Team modes (TDM / CTF / VsTeamBots): focus-fire enemies pressuring a living squadmate!
+        if (isTeamBattle) {
+            bool threateningAlly = false;
+            forEachLivingAlly(gs, bot, [&](const Fighter& ally) {
+                if (length(cand.pos - ally.pos) < 15.0f) {
+                    threateningAlly = true;
+                }
+            });
+            if (threateningAlly) {
+                score += los ? 16.0f : 9.0f;
+            }
+        }
+
+        // CTF & InstagibCTF tactical target priorities (enemy flag carrier, base intruders, escort threats)
         if (ctf.active) {
             if (ctf.ownFlagStolen && cand.id == ctf.ownFlag->carrierId) {
                 if (ctf.carryingEnemyFlag) {
@@ -908,7 +993,7 @@ const Teleporter* findBestTeleporterForLink(const ArenaMap& map, const Vec3& fro
 }
 
 // ============================================================================
-// Tactical Goal Scoring (9 Weapon Pickups + 4 Active Pickups + CTF + Archetypes)
+// Tactical Goal Scoring (11 Weapon Pickups + 6 Active Pickups + 8 Modes + 9 Maps)
 // ============================================================================
 
 struct TacticalGoal {
@@ -932,7 +1017,15 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
     const ArenaMap& map = gs.map;
     const Fighter* target = targetEval.fighter;
     const bool hasLOS = targetEval.hasLOS;
-    const bool isInstagib = (gs.mutatorMode == MutatorMode::InstagibRail);
+    const bool isInstagib = isInstagibActive(gs);
+    const bool isGunGame = (gs.battleMode == BattleMode::GunGame);
+    const bool isLMS = (gs.battleMode == BattleMode::LastManStanding);
+    const bool lmsFinalLife = isLMS && (bot.livesLeft <= 1);
+    const bool isTdm = (gs.battleMode == BattleMode::TeamDeathmatch);
+    const bool isCrucible = (map.id == MapId::CrucibleDuel);
+    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool gunGameKatanaRush = isGunGame && (bot.gunGameTier >= WEAPON_COUNT - 1 || bot.weapon == WeaponType::Sword);
+    const bool holdingKatana = (bot.weapon == WeaponType::Sword) || gunGameKatanaRush;
 
     TacticalGoal best;
     if (map.navNodes.empty()) {
@@ -945,14 +1038,20 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
     const int effAmmo = computeEffectiveAmmo(bot);
     const int rawAmmo = computeOwnedWeaponAmmoSum(bot);
     const int ownedWeapons = countOwnedWeapons(bot);
-    const bool lowHealth = !isInstagib && (bot.health < 60);
-    const bool critHealth = !isInstagib && (bot.health < 38);
-    const bool lowAmmo = !isInstagib && (effAmmo < 10 || rawAmmo < 8);
+    const bool lowHealth = !isInstagib && (bot.health < (lmsFinalLife ? 82 : 60));
+    const bool critHealth = !isInstagib && (bot.health < (lmsFinalLife ? 52 : 38));
+    const bool lowAmmo = !isInstagib && !isGunGame && (effAmmo < 10 || rawAmmo < 8);
     const bool botHasQuad = bot.quadTimer > 0.0f;
     const bool targetHasQuad = target && target->quadTimer > 0.0f;
     const bool needsActiveSlot = (bot.heldActive == ActiveAbilityType::None || bot.activeCharges <= 0);
 
-    // 1. Score all pickups (9 map weapon pickups incl. Shotgun, 4 limited-use actives, Mega/Quad/Armor/Health/Ammo)
+    // CrucibleDuel: tighter item timing window for classic 1v1 Mega Health / Mega Armor loops!
+    float preTimeWindow = cfg.preTimeWindow;
+    if (isCrucible) {
+        preTimeWindow += isEasyDifficulty(gs.difficulty) ? 0.5f : 1.4f;
+    }
+
+    // 1. Score all pickups (11 map weapon pickups, 6 limited-use actives, Mega/Quad/Armor/Health/Ammo)
     for (const Pickup& pk : map.pickups) {
         bool readyNow = pk.active;
         bool preTiming = false;
@@ -961,16 +1060,20 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                               pk.type == PickupType::MegaHealth ||
                               pk.type == PickupType::MegaArmor ||
                               pk.type == PickupType::WeaponNova);
-            if (majorItem && !pk.isSurgeOnly && cfg.preTimeWindow > 0.0f &&
-                pk.respawnTimer <= cfg.preTimeWindow) {
+            if (majorItem && !pk.isSurgeOnly && preTimeWindow > 0.0f &&
+                pk.respawnTimer <= preTimeWindow) {
                 preTiming = true;
             } else {
                 continue;
             }
         }
 
-        // In InstagibRail, skip irrelevant weapon/health/armor/ammo pickups
+        // In InstagibRail / InstagibCTF, skip irrelevant weapon/health/armor/ammo pickups
         if (isInstagib && !isActivePickup(pk.type) && pk.type != PickupType::QuadDamage) {
+            continue;
+        }
+        // In Gun Game, weapons are locked to GUN_GAME_ORDER[gunGameTier]: NEVER waste time hunting weapon pickups!
+        if (isGunGame && isWeaponPickup(pk.type)) {
             continue;
         }
 
@@ -992,7 +1095,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
             if (!alreadyOwned) {
                 switch (pk.type) {
                     case PickupType::WeaponShotgun:
-                        base = 194.0f;
+                        base = isCrucible ? 204.0f : 194.0f;
                         label = "SHOTGUN!";
                         urgent = (!hasLOS || ownedWeapons <= 1 || dist < 13.0f ||
                                   bot.archetype == BotArchetype::Berserker ||
@@ -1004,22 +1107,38 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                         urgent = (!hasLOS || dist < 14.5f);
                         break;
                     case PickupType::WeaponRailgun:
-                        base = (map.id == MapId::Skyline || map.id == MapId::TwinBastions) ? 220.0f : 198.0f;
+                        base = (map.id == MapId::Skyline || map.id == MapId::TwinBastions || isSolarCanyon) ? 224.0f :
+                               (isCrucible ? 208.0f : 198.0f);
                         label = "RAIL!";
-                        urgent = (!hasLOS || dist < 12.0f || bot.archetype == BotArchetype::Sniper);
+                        urgent = (!hasLOS || dist < 12.0f || bot.archetype == BotArchetype::Sniper || isSolarCanyon);
                         break;
                     case PickupType::WeaponIonLance:
-                        base = 196.0f;
+                        base = isSolarCanyon ? 212.0f : 196.0f;
                         label = "ION!";
-                        urgent = (!hasLOS || dist < 11.5f || bot.archetype == BotArchetype::Sniper);
+                        urgent = (!hasLOS || dist < 11.5f || bot.archetype == BotArchetype::Sniper || isSolarCanyon);
+                        break;
+                    case PickupType::WeaponDesertEagle:
+                        base = (isSolarCanyon || map.id == MapId::Skyline) ? 214.0f :
+                               (isCrucible ? 206.0f : 198.0f);
+                        label = "DEAGLE!";
+                        urgent = (!hasLOS || dist < 12.5f ||
+                                  bot.archetype == BotArchetype::Sniper ||
+                                  bot.archetype == BotArchetype::Tactician);
+                        break;
+                    case PickupType::WeaponSword:
+                        base = isCrucible ? 208.0f : 192.0f;
+                        label = "KATANA!";
+                        urgent = (!hasLOS || dist < 12.5f ||
+                                  bot.archetype == BotArchetype::Berserker ||
+                                  bot.archetype == BotArchetype::SpeedDemon);
                         break;
                     case PickupType::WeaponRocket:
-                        base = 202.0f;
+                        base = isCrucible ? 212.0f : 202.0f;
                         label = "ROCKET!";
                         urgent = (!hasLOS || dist < 11.5f);
                         break;
                     case PickupType::WeaponLightning:
-                        base = 194.0f;
+                        base = isCrucible ? 204.0f : 194.0f;
                         label = "ARC!";
                         urgent = (!hasLOS || dist < 11.0f || bot.archetype == BotArchetype::SpeedDemon);
                         break;
@@ -1053,7 +1172,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 } else if (ownedWeapons == 2) {
                     base *= 1.14f;
                 }
-            } else if (curAmmo < std::max(2, startAmmo / 2)) {
+            } else if (wt != WeaponType::Sword && curAmmo < std::max(2, startAmmo / 2)) {
                 base = ((pk.type == PickupType::WeaponNova) ? 135.0f : 86.0f) * archMult;
                 if (lowAmmo) {
                     base += 48.0f;
@@ -1072,11 +1191,29 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
             float archMult = archetypeActivePickupWeight(bot.archetype, act);
             base = 176.0f * archMult;
             urgent = (!hasLOS || dist < 11.0f);
+
+            // Map & Mode synergy for Grapple, DoubleJump & AegisShield!
+            if ((act == ActiveAbilityType::Grapple || act == ActiveAbilityType::DoubleJump) &&
+                (isSolarCanyon || isOpenVoidMap(map) || gunGameKatanaRush)) {
+                base *= isSolarCanyon ? 1.24f : 1.16f;
+                if (dist < 16.0f) {
+                    urgent = true;
+                }
+            }
+            if (act == ActiveAbilityType::AegisShield && lmsFinalLife) {
+                base *= 1.58f;
+                urgent = true;
+            } else if (act == ActiveAbilityType::AegisShield && isLMS) {
+                base *= 1.18f;
+            }
+
             switch (act) {
                 case ActiveAbilityType::Repulsor:    label = "REPULSOR"; break;
                 case ActiveAbilityType::GravSlam:    label = "SLAM!";    break;
                 case ActiveAbilityType::ChronoField: label = "CHRONO!";  break;
                 case ActiveAbilityType::AegisShield: label = "SHIELD!";  break;
+                case ActiveAbilityType::Grapple:     label = "GRAPPLE!"; break;
+                case ActiveAbilityType::DoubleJump:  label = "DBL-JUMP"; break;
                 default:                             label = "ACTIVE";   break;
             }
         } else {
@@ -1093,9 +1230,19 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                         urgent = true;
                     } else if (bot.health < 165) {
                         base = 124.0f * cfg.itemControlWeight * arch.megaControlBonus;
-                        urgent = !hasLOS;
+                        urgent = !hasLOS || lmsFinalLife;
                     } else {
                         base = 56.0f * cfg.itemControlWeight * arch.megaControlBonus;
+                    }
+                    if (lmsFinalLife) {
+                        base *= 1.52f;
+                        if (bot.health < 135) urgent = true;
+                    } else if (isLMS) {
+                        base *= 1.16f;
+                    }
+                    if (isCrucible) {
+                        base *= 1.28f;
+                        if (bot.health < 140) urgent = true;
                     }
                     label = critHealth ? "RETREAT" : "MEGA-HP";
                     break;
@@ -1103,22 +1250,34 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 case PickupType::MegaArmor:
                     if (bot.armor < 80) {
                         base = (160.0f + static_cast<float>(80 - bot.armor) * 0.88f) * arch.armorControlBonus;
-                        urgent = (bot.armor < 40 || bot.archetype == BotArchetype::Juggernaut);
+                        urgent = (bot.armor < 40 || bot.archetype == BotArchetype::Juggernaut || lmsFinalLife || isCrucible);
                     } else if (bot.armor < 130) {
                         base = 96.0f * cfg.itemControlWeight * arch.armorControlBonus;
+                        if (lmsFinalLife || isCrucible) urgent = !hasLOS;
                     } else {
                         base = 44.0f * cfg.itemControlWeight * arch.armorControlBonus;
+                    }
+                    if (lmsFinalLife) {
+                        base *= 1.48f;
+                        if (bot.armor < 110) urgent = true;
+                    } else if (isLMS) {
+                        base *= 1.14f;
+                    }
+                    if (isCrucible) {
+                        base *= 1.28f;
                     }
                     label = "MEGA-AP";
                     break;
 
                 case PickupType::HealthSmall:
                     if (lowHealth) {
-                        base = 128.0f + static_cast<float>(60 - bot.health) * 1.6f;
+                        float hpCeiling = lmsFinalLife ? 82.0f : 60.0f;
+                        base = 128.0f + std::max(0.0f, hpCeiling - static_cast<float>(bot.health)) * 1.6f;
+                        if (lmsFinalLife) base *= 1.22f;
                         urgent = critHealth;
                         label = critHealth ? "RETREAT" : "HEALTH";
-                    } else if (bot.health < 92) {
-                        base = 48.0f;
+                    } else if (bot.health < (lmsFinalLife ? 98 : 92)) {
+                        base = lmsFinalLife ? 78.0f : 48.0f;
                         label = "HEALTH";
                     } else {
                         continue;
@@ -1126,8 +1285,10 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                     break;
 
                 case PickupType::ArmorShard:
-                    if (bot.armor < 55) {
-                        base = (88.0f + static_cast<float>(55 - bot.armor) * 0.65f) * arch.armorControlBonus;
+                    if (bot.armor < (lmsFinalLife ? 85 : 55)) {
+                        float apCeiling = lmsFinalLife ? 85.0f : 55.0f;
+                        base = (88.0f + std::max(0.0f, apCeiling - static_cast<float>(bot.armor)) * 0.65f) * arch.armorControlBonus;
+                        if (lmsFinalLife) base *= 1.28f;
                         label = "ARMOR";
                     } else if (bot.armor < 95) {
                         base = 38.0f * arch.armorControlBonus;
@@ -1138,6 +1299,9 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                     break;
 
                 case PickupType::AmmoPack:
+                    if (isGunGame) {
+                        continue;
+                    }
                     if (lowAmmo) {
                         base = 168.0f;
                         urgent = (rawAmmo < 5);
@@ -1148,7 +1312,8 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                                !canUseWeapon(bot, WeaponType::Lightning) &&
                                !canUseWeapon(bot, WeaponType::IonLance) &&
                                !canUseWeapon(bot, WeaponType::Flak) &&
-                               !canUseWeapon(bot, WeaponType::Grenade)) {
+                               !canUseWeapon(bot, WeaponType::Grenade) &&
+                               !canUseWeapon(bot, WeaponType::DesertEagle)) {
                         base = 110.0f;
                         label = "AMMO";
                     } else if (effAmmo < 20) {
@@ -1165,13 +1330,14 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
         }
 
         if (preTiming) {
-            base *= 0.78f;
+            base *= isCrucible ? 0.88f : 0.78f;
         }
         if (!critHealth && !lowAmmo && pk.type != PickupType::QuadDamage && !isWepOrActive) {
             base *= (0.70f + 0.30f * cfg.itemControlWeight) * arch.itemControlMult;
         }
 
-        float distFactor = 1.0f / (1.0f + dist * 0.036f);
+        float distDecay = isSolarCanyon ? 0.026f : 0.036f;
+        float distFactor = 1.0f / (1.0f + dist * distDecay);
         float score = base * distFactor;
 
         // Contest major powerups / Nova if an enemy is racing for them!
@@ -1185,7 +1351,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 }
             });
             if (enemyRacing) {
-                score *= 1.16f;
+                score *= isCrucible ? 1.24f : 1.16f;
             }
         }
 
@@ -1195,13 +1361,21 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
             score *= 0.50f;
         }
 
-        // When carrying the enemy flag in CTF, ignore distant detours unless right on the way!
+        // GunGame final tier (Rift Katana): stay laser-focused on securing the winning blade frag!
+        if (gunGameKatanaRush && !critHealth && pk.type != PickupType::QuadDamage &&
+            pk.type != PickupType::ActiveGrapple && pk.type != PickupType::ActiveDoubleJump) {
+            score *= 0.45f;
+        }
+
+        // When carrying the enemy flag in CTF / InstagibCTF, ignore distant detours unless right on the way!
         if (ctf.active && ctf.carryingEnemyFlag) {
             bool quickSurvivalGrab = (dist < 6.2f) &&
                                      (pk.type == PickupType::QuadDamage ||
                                       pk.type == PickupType::MegaHealth ||
                                       (lowHealth && pk.type == PickupType::HealthSmall) ||
-                                      (needsActiveSlot && pk.type == PickupType::ActiveShield));
+                                      (needsActiveSlot && (pk.type == PickupType::ActiveShield ||
+                                                           pk.type == PickupType::ActiveGrapple ||
+                                                           pk.type == PickupType::ActiveDoubleJump)));
             score *= quickSurvivalGrab ? 1.15f : 0.32f;
         }
 
@@ -1223,7 +1397,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
         }
     }
 
-    // 1B. Capture The Flag Tactical Roles & Live Flag Objectives!
+    // 1B. Capture The Flag & Instagib CTF Tactical Roles & Live Flag Objectives!
     if (ctf.active) {
         auto considerFlagGoal = [&](float score,
                                     const Vec3& targetPos,
@@ -1337,7 +1511,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                         continue;
                     }
                     float nScore = 40.0f - dHome * 0.85f;
-                    if (bot.archetype == BotArchetype::Sniper) {
+                    if (bot.archetype == BotArchetype::Sniper || isInstagib) {
                         nScore += (np.y - homePos.y) * 9.5f;
                     } else {
                         nScore -= std::fabs(np.y - homePos.y) * 1.5f;
@@ -1357,7 +1531,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 if (intruder) {
                     // Enemy invading our base — rally hard to defend!
                     defScore = 278.0f;
-                    if (bot.archetype == BotArchetype::Juggernaut) {
+                    if (bot.archetype == BotArchetype::Juggernaut && !isInstagib) {
                         defPos = intruder->pos;
                         bestDefNode = findNearestNavNode(map, intruder->pos);
                     }
@@ -1371,14 +1545,48 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
     if (target) {
         Vec3 targetPos = (brain.timeSinceSawTarget < 7.5f) ? brain.lastSeenTargetPos : target->pos;
 
-        // Subtle flank spread in VsTeamBots / CTF so squadmates encircle cleanly
+        // Subtle flank spread in TeamDeathmatch / VsTeamBots / CTF so squadmates encircle cleanly!
         Vec3 huntPos = targetPos;
-        if ((gs.battleMode == BattleMode::VsTeamBots || gs.battleMode == BattleMode::CaptureTheFlag) &&
+        if ((isTeamMode(gs.battleMode) || gs.battleMode == BattleMode::VsTeamBots) &&
             gs.bots.size() > 1 && !hasLOS) {
             float flankAngle = static_cast<float>(bot.id) * 1.25f;
-            Vec3 offset = {std::cos(flankAngle) * 3.8f, 0.0f, std::sin(flankAngle) * 3.8f};
+            float flankRadius = isTdm ? 4.4f : 3.8f;
+            Vec3 offset = {std::cos(flankAngle) * flankRadius, 0.0f, std::sin(flankAngle) * flankRadius};
             if (isGroundSafeAt(map, targetPos + offset)) {
                 huntPos = targetPos + offset;
+            }
+        }
+
+        // TeamDeathmatch: coordinate / regroup toward a nearby fighting teammate when far apart!
+        if (isTdm && !hasLOS && !critHealth && !botHasQuad) {
+            const Fighter* bestAlly = nullptr;
+            float bestAllyDist = 1e9f;
+            forEachLivingAlly(gs, bot, [&](const Fighter& ally) {
+                float dToTarget = length(ally.pos - targetPos);
+                float dToBot = length(ally.pos - bot.pos);
+                if (dToTarget < 18.0f && dToBot > 14.0f && dToBot < 36.0f && dToBot < bestAllyDist) {
+                    bestAllyDist = dToBot;
+                    bestAlly = &ally;
+                }
+            });
+            if (bestAlly) {
+                Vec3 flankSide = normalizeXZ(cross(targetPos - bestAlly->pos, {0.0f, 1.0f, 0.0f}));
+                float sideSign = ((bot.id % 2) == 0) ? 1.0f : -1.0f;
+                Vec3 squadPos = bestAlly->pos + flankSide * (3.5f * sideSign);
+                if (!isGroundSafeAt(map, squadPos)) {
+                    squadPos = bestAlly->pos;
+                }
+                float squadScore = 122.0f + arch.aggressionBias * 0.6f;
+                if (squadScore > best.score) {
+                    best.score = squadScore;
+                    best.nodeIdx = findNearestNavNode(map, squadPos);
+                    best.worldPos = squadPos;
+                    best.label = "FLANK";
+                    best.isPickup = false;
+                    best.isUrgentItem = false;
+                    best.isWeaponHunt = false;
+                    best.isFlagObjective = false;
+                }
             }
         }
 
@@ -1388,12 +1596,20 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
         if (isInstagib) {
             huntScore += 55.0f;
         }
+        if (isGunGame) {
+            huntScore += 44.0f; // Gun Game: focus aggressively on hunting enemies to climb tiers!
+        }
+        if (gunGameKatanaRush) {
+            huntScore += 76.0f; // Tier 11 Rift Katana: all-in blade rush for the winning frag!
+        } else if (bot.weapon == WeaponType::Sword && hasLOS && targetEval.dist < 10.5f) {
+            huntScore += 32.0f;
+        }
         if (bot.health >= 70 && !lowAmmo) {
             huntScore += 28.0f;
         }
         if (ownedWeapons >= 3) {
             huntScore += 18.0f;
-        } else if (ownedWeapons <= 1 && !isInstagib && !botHasQuad &&
+        } else if (ownedWeapons <= 1 && !isInstagib && !isGunGame && !botHasQuad &&
                    !(hasLOS && (target->health < 40 || targetEval.dist < 8.0f))) {
             // Encourage freshly spawned PulseRifle-only bots to grab a nearby map weapon first!
             huntScore -= 26.0f;
@@ -1404,8 +1620,13 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
         if (hasLOS && target->health < 45) {
             huntScore += 45.0f;
         }
-        if (critHealth && bot.armor < 25 && bot.shieldHP <= 0) {
-            huntScore -= (bot.archetype == BotArchetype::Berserker) ? 38.0f : 68.0f;
+        if (lmsFinalLife && !botHasQuad && (bot.health + bot.armor + bot.shieldHP < 135) &&
+            !(hasLOS && target->health < 35)) {
+            // Last Man Standing final life: value survival & item control over reckless pushes!
+            huntScore -= 26.0f;
+        }
+        if (critHealth && bot.armor < (lmsFinalLife ? 35 : 25) && bot.shieldHP <= 0) {
+            huntScore -= (bot.archetype == BotArchetype::Berserker && !lmsFinalLife) ? 38.0f : 68.0f;
         }
         if (targetHasQuad && !botHasQuad && bot.health < 95 && bot.archetype != BotArchetype::Berserker) {
             huntScore -= 45.0f;
@@ -1424,26 +1645,30 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
             best.score = huntScore;
             best.nodeIdx = huntNode;
             best.worldPos = targetPos;
-            best.label = hasLOS ? "DUEL" : "HUNT";
+            best.label = gunGameKatanaRush ? "BLADE RUSH" : (hasLOS ? "DUEL" : "HUNT");
             best.isPickup = false;
             best.isUrgentItem = false;
             best.isWeaponHunt = false;
             best.isFlagObjective = false;
         }
 
-        // 3. High-ground vantage point near target (NYX-77 Sniper & Instagib strongly prefer towers/catwalks!)
+        // 3. High-ground vantage point near target (NYX-77 Sniper, SolarCanyon mesas, & Instagib!)
         const bool hasVantageWeapon = isInstagib ||
                                       canUseWeapon(bot, WeaponType::Railgun) ||
                                       canUseWeapon(bot, WeaponType::IonLance) ||
+                                      canUseWeapon(bot, WeaponType::DesertEagle) ||
                                       canUseWeapon(bot, WeaponType::Rocket) ||
                                       canUseWeapon(bot, WeaponType::Grenade) ||
                                       canUseWeapon(bot, WeaponType::Nova) ||
                                       canUseWeapon(bot, WeaponType::Lightning);
         if ((isInstagib || bot.health >= 55) && hasVantageWeapon &&
+            !holdingKatana &&
             bot.archetype != BotArchetype::Berserker &&
             !(ctf.active && ctf.carryingEnemyFlag)) {
-            const float minVantageDist = (bot.archetype == BotArchetype::Sniper) ? 14.0f : 7.0f;
-            const float maxVantageDist = (bot.archetype == BotArchetype::Sniper) ? 36.0f : 26.0f;
+            const float minVantageDist = (bot.archetype == BotArchetype::Sniper) ? (isCrucible ? 10.0f : 14.0f) : 7.0f;
+            const float maxVantageDist = isSolarCanyon
+                ? ((bot.archetype == BotArchetype::Sniper) ? 48.0f : 36.0f)
+                : ((bot.archetype == BotArchetype::Sniper) ? 36.0f : 26.0f);
             int bestVantage = -1;
             float bestVantageScore = -1e9f;
             for (int i = 0; i < static_cast<int>(map.navNodes.size()); ++i) {
@@ -1457,9 +1682,12 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 }
                 float dBot = length(np - bot.pos);
                 float vScore = 114.0f + arch.highGroundBonus +
-                               (np.y - targetPos.y) * 4.6f - dBot * 1.15f;
+                               (np.y - targetPos.y) * 4.6f - dBot * (isSolarCanyon ? 0.85f : 1.15f);
                 if (isInstagib) {
                     vScore += 28.0f;
+                }
+                if (isSolarCanyon) {
+                    vScore += 18.0f; // Claim canyon mesas for dominant long-range sightlines!
                 }
                 if (botHasQuad) {
                     vScore += 45.0f;
@@ -1483,9 +1711,9 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
             }
         }
 
-        // 4. Retreat to safe node far from target if critically injured or facing Quad
-        if (!isInstagib && !(ctf.active && ctf.carryingEnemyFlag) &&
-            ((critHealth && bot.armor < 20 && bot.shieldHP <= 0) ||
+        // 4. Retreat to safe node far from target if critically injured or facing Quad (earlier on LMS final life!)
+        if (!isInstagib && !(ctf.active && ctf.carryingEnemyFlag) && !gunGameKatanaRush &&
+            ((critHealth && bot.armor < (lmsFinalLife ? 35 : 20) && bot.shieldHP <= 0) ||
              (targetHasQuad && !botHasQuad && bot.health < 75 && bot.archetype != BotArchetype::Berserker))) {
             int retreatNode = -1;
             float bestRetreat = -1e9f;
@@ -1496,7 +1724,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 }
                 float dTarget = length(np - target->pos);
                 float dBot = length(np - bot.pos);
-                float rScore = 115.0f + dTarget * 2.2f - dBot * 1.2f;
+                float rScore = (lmsFinalLife ? 132.0f : 115.0f) + dTarget * 2.2f - dBot * 1.2f;
                 if (rScore > bestRetreat) {
                     bestRetreat = rScore;
                     retreatNode = i;
@@ -1535,7 +1763,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
 }
 
 // ============================================================================
-// 10-Weapon Mastery Selection (Owned + Ammo > 0, Archetype-Weighted, Instagib-Aware)
+// 12-Weapon Mastery Selection (Owned + Ammo > 0, Archetype-Weighted, Mode-Aware)
 // ============================================================================
 
 bool isTargetNearWalls(const ArenaMap& map, const Vec3& targetCenter) {
@@ -1559,8 +1787,17 @@ WeaponType chooseBestWeapon(const GameState& gs,
                             float dist,
                             bool hasLOS,
                             int enemiesNearTarget) {
-    // InstagibRail mutator: always Volt-Rail!
-    if (gs.mutatorMode == MutatorMode::InstagibRail) {
+    // Gun Game: always stay locked to the current tier weapon!
+    if (gs.battleMode == BattleMode::GunGame) {
+        WeaponType ggWep = gunGameWeaponFor(bot);
+        if (canUseWeapon(bot, ggWep)) {
+            return ggWep;
+        }
+        return bot.weapon;
+    }
+
+    // InstagibRail mutator & InstagibCTF: always Volt-Rail!
+    if (isInstagibActive(gs)) {
         if (canUseWeapon(bot, WeaponType::Railgun)) {
             return WeaponType::Railgun;
         }
@@ -1576,6 +1813,7 @@ WeaponType chooseBestWeapon(const GameState& gs,
     const bool targetAirborne = target && !target->onGround;
     const bool targetLowHP = target && target->health <= 75;
     const bool targetVeryLowHP = target && target->health <= 48;
+    const bool isSolarCanyon = (gs.map.id == MapId::SolarCanyon);
 
     WeaponType bestWeapon = bot.weapon;
     float bestScore = -1e9f;
@@ -1629,7 +1867,7 @@ WeaponType chooseBestWeapon(const GameState& gs,
 
             case WeaponType::Railgun:
                 if (dist > 15.0f) {
-                    score = 120.0f + clampf((dist - 15.0f) * 0.8f, 0.0f, 18.0f);
+                    score = 120.0f + clampf((dist - 15.0f) * 0.8f, 0.0f, isSolarCanyon ? 26.0f : 18.0f);
                 } else if (dist > 9.5f) {
                     score = 88.0f + (dist - 9.5f) * 3.8f;
                 } else {
@@ -1696,8 +1934,8 @@ WeaponType chooseBestWeapon(const GameState& gs,
 
             case WeaponType::IonLance:
                 // Crisp mid-to-long-range precision burning hitscan beam!
-                if (dist >= 10.0f && dist <= 32.0f) {
-                    score = 112.0f - std::fabs(dist - 19.5f) * 0.9f;
+                if (dist >= 10.0f && dist <= (isSolarCanyon ? 44.0f : 32.0f)) {
+                    score = 112.0f - std::fabs(dist - 19.5f) * (isSolarCanyon ? 0.55f : 0.9f);
                 } else if (dist < 10.0f) {
                     score = 72.0f + dist * 2.2f;
                 } else {
@@ -1714,24 +1952,43 @@ WeaponType chooseBestWeapon(const GameState& gs,
                     score = 12.0f;
                 } else {
                     score = 98.0f;
-                    if (enemiesNearTarget >= 2)         score += 34.0f;
-                    if (nearWalls && dist <= 22.0f)     score += 22.0f;
+                    if (enemiesNearTarget >= 2)          score += 34.0f;
+                    if (nearWalls && dist <= 22.0f)      score += 22.0f;
                     if (!target || target->health >= 55) score += 16.0f;
                 }
                 break;
 
             case WeaponType::DesertEagle:
-                // Precise sidearm: good mid/long backup, weaker than real long-range weapons
-                if (dist >= 7.0f && dist <= 32.0f) score = 76.0f - std::fabs(dist - 16.0f) * 0.7f;
-                else score = 58.0f;
-                if (!hasLOS) score -= 18.0f;
+                // .50 AE precision hand-cannon: crisp mid-to-long range hitscan with lethal 2.2x headshots!
+                if (dist >= 10.0f && dist <= (isSolarCanyon ? 42.0f : 34.0f)) {
+                    score = 114.0f - std::fabs(dist - 19.0f) * (isSolarCanyon ? 0.55f : 0.85f);
+                } else if (dist >= 5.0f && dist < 10.0f) {
+                    score = 86.0f + (dist - 5.0f) * 4.4f;
+                } else if (dist < 5.0f) {
+                    score = 74.0f;
+                } else {
+                    score = 100.0f;
+                }
+                if (hasLOS && targetLowHP && dist > 6.5f) score += 16.0f;
+                if (hasLOS && targetAirborne && dist > 9.0f) score += 14.0f;
+                if (!hasLOS) score -= 22.0f;
                 break;
 
             case WeaponType::Sword:
-                // Only worth it when the target is already in blade range
-                if (dist < 2.6f) score = 128.0f;
-                else if (dist < 4.5f) score = (bot.archetype == BotArchetype::Berserker) ? 84.0f : 40.0f;
-                else score = 0.0f;
+                // Rift Katana: lethal close-range (< 6.5m) lunge & slide blade!
+                if (dist < 3.6f) {
+                    score = 138.0f;
+                } else if (dist < 6.5f) {
+                    score = 118.0f - (dist - 3.6f) * 8.5f;
+                    if (target && target->health <= 85) score += 14.0f;
+                    if (bot.quadTimer > 0.0f) score += 16.0f;
+                } else if (dist < 8.5f && hasLOS &&
+                           (bot.archetype == BotArchetype::Berserker || bot.archetype == BotArchetype::SpeedDemon)) {
+                    score = 78.0f;
+                } else {
+                    score = 8.0f;
+                }
+                if (!hasLOS && dist > 3.5f) score -= 18.0f;
                 break;
 
             default:
@@ -1988,8 +2245,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
     const Fighter& bot = gs.bots[static_cast<size_t>(botIndex)];
 
-    // CRITICAL V3: Never pilot connected remote human players! Only control AI bots.
-    if (bot.isRemoteHuman || !bot.isBot) {
+    // CRITICAL V6: Never pilot spectators or remote human players! Only control active AI bots.
+    if (bot.isSpectator || bot.isRemoteHuman || !bot.isBot) {
         return input;
     }
 
@@ -2013,7 +2270,15 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
     const DifficultyProfile cfg = getProfile(gs.difficulty);
     const ArchetypeProfile arch = getArchetypeProfile(bot.archetype);
-    const bool isInstagib = (gs.mutatorMode == MutatorMode::InstagibRail);
+    const bool isInstagib = isInstagibActive(gs);
+    const bool isInstagibCtf = (gs.battleMode == BattleMode::InstagibCTF);
+    const bool isGunGame = (gs.battleMode == BattleMode::GunGame);
+    const bool isLMS = (gs.battleMode == BattleMode::LastManStanding);
+    const bool lmsFinalLife = isLMS && (bot.livesLeft <= 1);
+    const bool isCrucible = (map.id == MapId::CrucibleDuel);
+    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool gunGameKatanaRush = isGunGame && (bot.gunGameTier >= WEAPON_COUNT - 1 || bot.weapon == WeaponType::Sword);
+    const bool katanaRush = (bot.weapon == WeaponType::Sword) || gunGameKatanaRush;
 
     // Tick cooldown timers
     brain.repathTimer = std::max(0.0f, brain.repathTimer - dt);
@@ -2022,7 +2287,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     brain.bhopTimer = std::max(0.0f, brain.bhopTimer - dt);
 
     // ========================================================================
-    // 1. Multi-Bot Perception & Target Selection (FFA, VsTeamBots & CTF)
+    // 1. Multi-Bot Perception & Target Selection (All 8 Battle Modes!)
     // ========================================================================
     const CtfContext ctf = buildCtfContext(gs, bot);
     const int prevTargetId = brain.targetFighterId;
@@ -2038,7 +2303,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             brain.lastSeenTargetPos = target->pos;
             brain.timeSinceSawTarget = hasLOS ? 0.0f : 3.2f;
             if (hasLOS) {
-                float reactScale = isInstagib ? 0.42f : 0.55f;
+                float reactScale = isInstagibCtf ? 0.36f : (isInstagib ? 0.42f : 0.55f);
                 brain.reactionTimer = std::max(brain.reactionTimer, cfg.reactionTime * reactScale);
             }
         }
@@ -2049,7 +2314,12 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             brain.reactionTimer = std::max(0.0f, brain.reactionTimer - dt);
 
             // Contextual personality quips + distinct voice barks (globally rate-limited)
-            if (ctf.active && ctf.carryingEnemyFlag && gs.rand01() < dt * 0.42f) {
+            if (gunGameKatanaRush && distToTarget < 14.0f && gs.rand01() < dt * 0.48f) {
+                tryPushQuip(gs, bot, brain,
+                            (bot.archetype == BotArchetype::SpeedDemon) ? "BLADE FINISH!" :
+                            (bot.archetype == BotArchetype::Berserker) ? "FEEL THE KATANA!" :
+                            "FINAL TIER — EN GARDE!");
+            } else if (ctf.active && ctf.carryingEnemyFlag && gs.rand01() < dt * 0.42f) {
                 tryPushQuip(gs, bot, brain,
                             (bot.archetype == BotArchetype::SpeedDemon) ? "CATCH ME!" :
                             (bot.archetype == BotArchetype::Berserker) ? "GET OUT OF MY WAY!" :
@@ -2077,7 +2347,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                             (bot.archetype == BotArchetype::Juggernaut) ? "OBLITERATED." :
                             "SINGULARITY INBOUND.");
             } else if (bot.archetype == BotArchetype::Sniper &&
-                       (bot.weapon == WeaponType::Railgun || bot.weapon == WeaponType::IonLance) &&
+                       (bot.weapon == WeaponType::Railgun || bot.weapon == WeaponType::IonLance ||
+                        bot.weapon == WeaponType::DesertEagle) &&
                        distToTarget > 18.0f && gs.rand01() < dt * 0.24f) {
                 tryPushQuip(gs, bot, brain, pickPersonalityDuelQuip(gs, bot.archetype));
             } else if (bot.hurtFlashTimer > 0.1f && distToTarget < 20.0f && gs.rand01() < dt * 0.42f) {
@@ -2086,7 +2357,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         } else {
             brain.timeSinceSawTarget += dt;
             if (brain.timeSinceSawTarget > 0.65f) {
-                brain.reactionTimer = isInstagib ? (cfg.reactionTime * 0.78f) : cfg.reactionTime;
+                brain.reactionTimer = isInstagib ? (cfg.reactionTime * (isInstagibCtf ? 0.68f : 0.78f)) : cfg.reactionTime;
             }
         }
     } else {
@@ -2163,7 +2434,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 brain.pathIndex = 1;
             }
         }
-        brain.repathTimer = recoveringStuck ? 0.55f : 0.72f;
+        brain.repathTimer = recoveringStuck ? 0.50f : (isCrucible ? 0.52f : 0.72f);
     }
 
     // ========================================================================
@@ -2213,7 +2484,9 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 const Vec3& prevPos = map.navNodes[static_cast<size_t>(prevIdx)].pos;
                 const JumpPad* jp = findBestJumpPadForLink(map, prevPos, currPos);
                 if (jp && bot.onGround && bot.jumpPadCooldown <= 0.0f &&
-                    (bot.pos.y < currPos.y - 0.9f || lengthXZ(currPos - bot.pos) > 7.5f || isOpenVoidMap(map))) {
+                    (bot.pos.y < currPos.y - 0.9f ||
+                     lengthXZ(currPos - bot.pos) > (isSolarCanyon ? 6.2f : 7.5f) ||
+                     isOpenVoidMap(map) || isSolarCanyon)) {
                     steerTarget = jp->pos;
                 } else {
                     steerTarget = currPos;
@@ -2247,10 +2520,15 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     }
 
     // ========================================================================
-    // 5. Full 10-Weapon Smart Selection (Owned + Ammo > 0 + InstagibRail)
+    // 5. Full 12-Weapon Smart Selection (Owned + Ammo > 0 + GunGame + Instagib)
     // ========================================================================
     WeaponType desiredWeapon = bot.weapon;
-    if (isInstagib && canUseWeapon(bot, WeaponType::Railgun)) {
+    if (isGunGame) {
+        WeaponType ggWep = gunGameWeaponFor(bot);
+        if (canUseWeapon(bot, ggWep)) {
+            desiredWeapon = ggWep;
+        }
+    } else if (isInstagib && canUseWeapon(bot, WeaponType::Railgun)) {
         desiredWeapon = WeaponType::Railgun;
     } else if (target && (hasLOS || brain.timeSinceSawTarget < 3.0f)) {
         float effectiveDist = hasLOS ? distToTarget : length(brain.lastSeenTargetPos - bot.pos);
@@ -2264,7 +2542,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     }
 
     // ========================================================================
-    // 6. Combat Movement (Archetype-Tuned Circle-Strafe & Range Control)
+    // 6. Combat Movement (Archetype-Tuned Circle-Strafe, Katana Rush & Range Control)
     // ========================================================================
     if (brain.strafeSwitchTimer <= 0.0f) {
         brain.strafeDir = -brain.strafeDir;
@@ -2307,39 +2585,49 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             }
         }
 
-        if (goal.isUrgentItem || goal.isWeaponHunt) {
+        if ((goal.isUrgentItem || goal.isWeaponHunt) && !gunGameKatanaRush) {
             // Keep moving swiftly toward Quad / Mega / Weapon / Active while weaving safely
             wishWorldDir = normalizeXZ(navMoveDir * 0.84f + strafeProbeDir * 0.36f);
         } else {
-            // Ideal engagement distance across all 10 weapons, tuned by personality archetype!
+            // Ideal engagement distance across all 12 weapons, tuned by archetype & map!
             float idealDist = 12.5f;
             switch (bot.weapon) {
-                case WeaponType::Shotgun:    idealDist = 5.0f;  break;
-                case WeaponType::Flak:       idealDist = 8.0f;  break;
-                case WeaponType::PulseRifle: idealDist = 10.5f; break;
-                case WeaponType::Plasma:     idealDist = 11.0f; break;
-                case WeaponType::Lightning:  idealDist = 11.5f; break;
-                case WeaponType::Grenade:    idealDist = 12.5f; break;
-                case WeaponType::Rocket:     idealDist = 13.5f; break;
-                case WeaponType::Nova:       idealDist = 15.0f; break;
-                case WeaponType::IonLance:   idealDist = 19.5f; break;
-                case WeaponType::Railgun:    idealDist = 22.0f; break;
-                case WeaponType::DesertEagle: idealDist = 15.0f; break;
-                case WeaponType::Sword:      idealDist = 1.4f;  break;
+                case WeaponType::Sword:       idealDist = 1.4f;  break;
+                case WeaponType::Shotgun:     idealDist = 5.0f;  break;
+                case WeaponType::Flak:        idealDist = 8.0f;  break;
+                case WeaponType::PulseRifle:  idealDist = 10.5f; break;
+                case WeaponType::Plasma:      idealDist = 11.0f; break;
+                case WeaponType::Lightning:   idealDist = 11.5f; break;
+                case WeaponType::Grenade:     idealDist = 12.5f; break;
+                case WeaponType::Rocket:      idealDist = 13.5f; break;
+                case WeaponType::Nova:        idealDist = 15.0f; break;
+                case WeaponType::DesertEagle: idealDist = isSolarCanyon ? 23.0f : 18.0f; break;
+                case WeaponType::IonLance:    idealDist = isSolarCanyon ? 25.0f : 19.5f; break;
+                case WeaponType::Railgun:     idealDist = isSolarCanyon ? 28.0f : 22.0f; break;
                 default: break;
             }
 
-            idealDist = clampf(idealDist * arch.idealDistScale, arch.minCombatDist, arch.maxCombatDist);
+            if (katanaRush) {
+                // Never clamp Rift Katana range up to Sniper/Tactician minimum combat distance!
+                idealDist = 1.4f;
+            } else {
+                float maxCap = isCrucible ? std::min(arch.maxCombatDist, 18.0f)
+                                          : (isSolarCanyon ? (arch.maxCombatDist * 1.25f) : arch.maxCombatDist);
+                idealDist = clampf(idealDist * arch.idealDistScale, arch.minCombatDist, maxCap);
+            }
 
-            if (bot.quadTimer > 0.0f && bot.archetype != BotArchetype::Sniper) {
+            if (bot.quadTimer > 0.0f && bot.archetype != BotArchetype::Sniper && !katanaRush) {
                 idealDist = std::min(idealDist, 9.0f);
             }
-            if (isInstagib) {
-                idealDist = std::max(idealDist, 16.0f);
+            if (isInstagib && !katanaRush) {
+                idealDist = std::max(idealDist, isSolarCanyon ? 22.0f : 16.0f);
             }
 
             float radial = 0.0f;
-            if (arch.backOffWhenRushed && horizDistToTarget < 16.5f) {
+            if (katanaRush) {
+                // Rift Katana / GunGame Tier 11: relentlessly charge into slash/lunge range!
+                radial = (horizDistToTarget > 1.8f) ? 0.96f : 0.35f;
+            } else if (arch.backOffWhenRushed && horizDistToTarget < 16.5f) {
                 // NYX-77 Sniper actively backs off when rushed!
                 radial = -0.82f;
             } else if (bot.archetype == BotArchetype::Berserker && horizDistToTarget > 6.5f) {
@@ -2351,7 +2639,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 radial = -0.60f;
             }
 
-            // Never backpedal off Skyline void or into Foundry/NeonDockyard hazard!
+            // Never backpedal off Skyline/TwinBastions void or into Foundry/NeonDockyard hazard!
             if (radial < 0.0f) {
                 Vec3 backDir = -toTargetXZ;
                 bool backUnsafe = isHazardProbeUnsafe(map, bot.pos + backDir * 2.0f) ||
@@ -2362,7 +2650,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 }
             }
 
-            // Never step forward off Skyline void or into hazard while dueling
+            // Never step forward off Skyline/TwinBastions void or into hazard while dueling
             if (radial > 0.0f) {
                 bool fwdUnsafe = isHazardProbeUnsafe(map, bot.pos + toTargetXZ * 2.0f) ||
                                  (isOpenVoidMap(map) && (!hasFloorUnder(map, bot.pos + toTargetXZ * 1.6f) ||
@@ -2372,15 +2660,16 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 }
             }
 
-            float strafeWeight = (bot.archetype == BotArchetype::SpeedDemon) ? 1.15f :
-                                 (arch.holdChokePoints ? 0.65f : 0.92f);
+            float strafeWeight = katanaRush ? 0.36f :
+                                 ((bot.archetype == BotArchetype::SpeedDemon) ? 1.15f :
+                                  (arch.holdChokePoints ? 0.65f : 0.92f));
             Vec3 duelDir = normalizeXZ(toTargetXZ * radial + strafeProbeDir * strafeWeight);
             if (lengthXZ(duelDir) < 1e-3f) {
                 duelDir = navMoveDir;
             }
 
             // Sniper climbs aggressively to high-ground vantage even while exchanging fire
-            if (!goal.isPickup &&
+            if (!katanaRush && !goal.isPickup &&
                 (goal.worldPos.y > bot.pos.y + 1.5f ||
                  (bot.archetype == BotArchetype::Sniper && goal.label == "VANTAGE"))) {
                 wishWorldDir = normalizeXZ(duelDir * 0.45f + navMoveDir * 0.68f);
@@ -2390,40 +2679,61 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         }
     }
 
-    // Apply 7-map hazard & Skyline / Twin Bastions void safety
+    // Apply 9-map hazard & Skyline / Twin Bastions void safety
     wishWorldDir = avoidHazardsAndVoid(map, bot, wishWorldDir, brain.strafeDir, onSpecialLink);
 
     // ========================================================================
-    // 7. Rebalanced Abilities: [SHIFT] Phase Dash, [E] Active Pickups, [CTRL] Power-Slides, Wall-Kicks
+    // 7. Abilities: [SHIFT] Phase Dash, [E] All 6 Active Pickups, [CTRL] Power-Slides, Wall-Kicks
     // ========================================================================
     IncomingThreat threat = detectIncomingThreat(gs, bot);
     const float effDashRate = cfg.dashRate * arch.dashMult;
     const float effSlideRate = cfg.slideRate * arch.slideMult;
+    const bool canTriggerActive = (bot.heldActive != ActiveAbilityType::None &&
+                                   bot.activeCharges > 0 &&
+                                   bot.activeUseCooldown <= 0.0f);
 
-    // 7A. Emergency Lava / Skyline & Twin Bastions Void Escape via permanent [SHIFT] Phase Dash
+    // Grapple Hook aim-alignment state (resolved cleanly after Section 8 updates aimYaw/aimPitch!)
+    bool wantGrapple = false;
+    bool grappleIsEmergency = false;
+    Vec3 grappleAnchor = {0.0f, 0.0f, 0.0f};
+    const char* grappleQuip = nullptr;
+
+    // 7A. Emergency Lava / Skyline & Twin Bastions Void Escape (Phase Dash, DoubleJump, or Grapple!)
     if (isDangerMagma(map, bot.pos)) {
         input.jumpPressed = true;
         input.jumpHeld = true;
         if (bot.blinkCooldown <= 0.0f) {
             input.blinkPressed = true;
+        } else if (canTriggerActive && !bot.onGround && bot.heldActive == ActiveAbilityType::DoubleJump) {
+            input.activePressed = true;
         }
-    } else if (isOpenVoidMap(map) && !bot.onGround && bot.vel.y < -3.2f &&
-               !hasFloorUnder(map, bot.pos) && bot.blinkCooldown <= 0.0f) {
+    } else if (isOpenVoidMap(map) && !bot.onGround && bot.vel.y < -3.2f && !hasFloorUnder(map, bot.pos)) {
         int rescueNode = findNearestNavNode(map, bot.pos);
         if (rescueNode >= 0 && rescueNode < static_cast<int>(map.navNodes.size())) {
-            Vec3 toDeck = normalizeXZ(map.navNodes[static_cast<size_t>(rescueNode)].pos - bot.pos);
+            const Vec3& deckPos = map.navNodes[static_cast<size_t>(rescueNode)].pos;
+            Vec3 toDeck = normalizeXZ(deckPos - bot.pos);
             if (lengthXZ(toDeck) > 0.1f) {
                 wishWorldDir = toDeck;
+            }
+            if (bot.blinkCooldown <= 0.0f && lengthXZ(toDeck) > 0.1f) {
                 input.blinkPressed = true;
+            } else if (canTriggerActive && bot.heldActive == ActiveAbilityType::DoubleJump) {
+                input.activePressed = true;
+            } else if (canTriggerActive && !bot.grappleActive && bot.heldActive == ActiveAbilityType::Grapple) {
+                Vec3 probeDir = normalize(deckPos - bot.eyePos());
+                RayHit rh = raycastMap(map, bot.eyePos(), probeDir, GRAPPLE_MAX_RANGE - 1.0f);
+                if (rh.hit && rh.dist >= 3.0f && rh.dist <= GRAPPLE_MAX_RANGE - 1.0f) {
+                    wantGrapple = true;
+                    grappleIsEmergency = true;
+                    grappleAnchor = rh.point;
+                    grappleQuip = "NICE TRY!";
+                }
             }
         }
     }
 
-    // 7B. Limited-Use [E] Active Pickup Usage (Repulsor, GravSlam, ChronoField, AegisShield)
-    const bool canTriggerActive = (bot.heldActive != ActiveAbilityType::None &&
-                                   bot.activeCharges > 0 &&
-                                   bot.activeUseCooldown <= 0.0f);
-    if (canTriggerActive) {
+    // 7B. Limited-Use [E] Active Pickup Usage (Repulsor, GravSlam, ChronoField, AegisShield, Grapple, DoubleJump)
+    if (canTriggerActive && !input.activePressed) {
         switch (bot.heldActive) {
             case ActiveAbilityType::Repulsor:
                 if (threat.detected && threat.reflectable && threat.dist <= 7.0f) {
@@ -2452,7 +2762,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
             case ActiveAbilityType::ChronoField:
                 if (hasLOS && target && distToTarget < 13.0f &&
-                    ((bot.health < 85 && bot.health > 12) || (ctf.active && ctf.carryingEnemyFlag))) {
+                    ((bot.health < (lmsFinalLife ? 100 : 85) && bot.health > 12) ||
+                     (ctf.active && ctf.carryingEnemyFlag))) {
                     bool ownDomeActive = false;
                     for (const ChronoDome& d : gs.chronoDomes) {
                         if (d.ownerId == bot.id && length(d.pos - bot.pos) < d.radius * 0.85f) {
@@ -2462,7 +2773,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                     }
                     float chronoBias = (bot.archetype == BotArchetype::Tactician ||
                                         bot.archetype == BotArchetype::Juggernaut ||
-                                        (ctf.active && ctf.carryingEnemyFlag)) ? 0.58f : 0.38f;
+                                        lmsFinalLife ||
+                                        (ctf.active && ctf.carryingEnemyFlag)) ? 0.65f : 0.38f;
                     if (!ownDomeActive && gs.rand01() < cfg.activeRate * chronoBias * dt) {
                         input.activePressed = true;
                         tryPushQuip(gs, bot, brain,
@@ -2474,13 +2786,14 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
             case ActiveAbilityType::AegisShield:
                 if (bot.shieldTimer <= 0.0f &&
-                    ((hasLOS && target && distToTarget < 24.0f && bot.health < 90) ||
-                     (bot.hurtFlashTimer > 0.08f && bot.health < 95) ||
+                    ((hasLOS && target && distToTarget < 24.0f && bot.health < (lmsFinalLife ? 105 : 90)) ||
+                     (bot.hurtFlashTimer > 0.08f && bot.health < (lmsFinalLife ? 115 : 95)) ||
                      (ctf.active && ctf.carryingEnemyFlag && (bot.hurtFlashTimer > 0.05f || (hasLOS && target && distToTarget < 24.0f))) ||
                      (hasLOS && target && distToTarget < 15.0f && bot.archetype == BotArchetype::Juggernaut))) {
-                    float shieldBias = (bot.archetype == BotArchetype::Juggernaut ||
-                                        bot.archetype == BotArchetype::Berserker ||
-                                        (ctf.active && ctf.carryingEnemyFlag)) ? 0.78f : 0.50f;
+                    float shieldBias = lmsFinalLife ? 0.95f :
+                                       ((bot.archetype == BotArchetype::Juggernaut ||
+                                         bot.archetype == BotArchetype::Berserker ||
+                                         (ctf.active && ctf.carryingEnemyFlag)) ? 0.78f : 0.50f);
                     if (gs.rand01() < cfg.activeRate * shieldBias * dt) {
                         input.activePressed = true;
                         tryPushQuip(gs, bot, brain,
@@ -2491,13 +2804,90 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 }
                 break;
 
+            case ActiveAbilityType::DoubleJump:
+                if (!bot.onGround && !bot.isSlamming && !bot.grappleActive && bot.timeOffGround > 0.10f) {
+                    bool climbingLedge = (goal.worldPos.y > bot.pos.y + 1.15f) &&
+                                         bot.vel.y < 3.6f && bot.vel.y > -6.5f;
+                    bool escapingDanger = (threat.detected && threat.dist < 7.8f) ||
+                                          (bot.hurtFlashTimer > 0.08f && bot.health < (lmsFinalLife ? 82 : 62)) ||
+                                          (ctf.active && ctf.carryingEnemyFlag && (threat.detected || bot.hurtFlashTimer > 0.05f));
+                    bool canyonBoost = isSolarCanyon && bot.vel.y < 1.8f && bot.vel.y > -5.5f &&
+                                       (goal.worldPos.y > bot.pos.y + 0.8f ||
+                                        bot.archetype == BotArchetype::SpeedDemon ||
+                                        bot.archetype == BotArchetype::Sniper);
+                    float djBias = 0.0f;
+                    if (escapingDanger) {
+                        djBias = 1.55f;
+                    } else if (climbingLedge) {
+                        djBias = isSolarCanyon ? 1.35f : 1.10f;
+                    } else if (canyonBoost) {
+                        djBias = 0.70f;
+                    }
+                    if (djBias > 0.0f && gs.rand01() < std::max(cfg.activeRate, 1.8f) * djBias * dt) {
+                        input.activePressed = true;
+                        if (escapingDanger && gs.rand01() < 0.35f) {
+                            tryPushQuip(gs, bot, brain, "SKY HIGH!");
+                        }
+                    }
+                }
+                break;
+
+            case ActiveAbilityType::Grapple:
+                if (!bot.grappleActive && !wantGrapple) {
+                    // 1) Chase a distant target (10m..30m with clear sightline) when rushing/closing!
+                    bool wantChaseTarget = target && hasLOS &&
+                                           distToTarget >= 10.0f && distToTarget <= 30.0f &&
+                                           (katanaRush ||
+                                            bot.archetype == BotArchetype::Berserker ||
+                                            bot.archetype == BotArchetype::SpeedDemon ||
+                                            bot.weapon == WeaponType::Shotgun ||
+                                            bot.weapon == WeaponType::Flak ||
+                                            bot.quadTimer > 0.0f ||
+                                            (ctf.active && ctf.ownFlagStolen && target->id == ctf.ownFlag->carrierId)) &&
+                                           isGroundSafeAt(map, target->pos);
+                    if (wantChaseTarget) {
+                        Vec3 chaseDir = normalize(target->centerPos() - bot.eyePos());
+                        RayHit wallBehind = raycastMap(map, bot.eyePos(), chaseDir, GRAPPLE_MAX_RANGE - 1.5f);
+                        if (wallBehind.hit && wallBehind.dist >= 9.0f && wallBehind.dist <= 34.0f) {
+                            wantGrapple = true;
+                            grappleAnchor = target->centerPos();
+                            grappleQuip = katanaRush ? "GET OVER HERE!" : "LOCKING ON!";
+                        }
+                    }
+
+                    // 2) Rush high ground / canyon cliffs / elevated vantage or objective!
+                    if (!wantGrapple && !(hasLOS && target && distToTarget < 9.5f)) {
+                        Vec3 goalDelta = goal.worldPos - bot.pos;
+                        float goalDist = length(goalDelta);
+                        float minClimbY = isSolarCanyon ? 1.8f : 2.3f;
+                        bool highGroundRush = (goalDelta.y > minClimbY && goalDist >= 8.5f && goalDist <= 31.0f);
+                        bool flagGrappleZip = ctf.active &&
+                                              (ctf.carryingEnemyFlag || goal.label == "RETURN FLAG" || goal.label == "TAKE FLAG") &&
+                                              goalDist >= 12.0f && goalDist <= 30.0f &&
+                                              goalDelta.y >= -1.5f;
+                        if (highGroundRush || flagGrappleZip) {
+                            // Probe slightly below goal ledge lip first (hits cliff face/balcony rim cleanly!)
+                            Vec3 probePt = goal.worldPos + Vec3{0.0f, highGroundRush ? -0.25f : 1.0f, 0.0f};
+                            Vec3 probeDir = normalize(probePt - bot.eyePos());
+                            RayHit cliffHit = raycastMap(map, bot.eyePos(), probeDir, 32.0f);
+                            if (cliffHit.hit && cliffHit.dist >= 7.5f && cliffHit.dist <= 31.0f &&
+                                cliffHit.point.y >= bot.pos.y + (highGroundRush ? 1.2f : -0.5f)) {
+                                wantGrapple = true;
+                                grappleAnchor = cliffHit.point;
+                                grappleQuip = isSolarCanyon ? "TAKING HIGH GROUND!" : "ZIPPING UP!";
+                            }
+                        }
+                    }
+                }
+                break;
+
             default:
                 break;
         }
     }
 
-    // 7C. Permanent [SHIFT] Phase Dash — Dodge Rockets/Grenades/Nova OR Close/Flank/Disengage/CTF Sprint
-    if (!input.blinkPressed && !input.activePressed && bot.blinkCooldown <= 0.0f) {
+    // 7C. Permanent [SHIFT] Phase Dash — Dodge Rockets/Grenades/Nova OR Close/Flank/Disengage/CTF/Katana Sprint
+    if (!input.blinkPressed && !input.activePressed && !bot.grappleActive && bot.blinkCooldown <= 0.0f) {
         if (threat.detected && threat.highPriority && threat.dist < 8.5f &&
             gs.rand01() < effDashRate * dt) {
             Vec3 dodgeSide = normalizeXZ({-threat.projDir.z, 0.0f, threat.projDir.x}) * brain.strafeDir;
@@ -2522,7 +2912,9 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                                   (goal.label == "TAKE FLAG" && bot.archetype == BotArchetype::SpeedDemon)) &&
                                  goalDistXZ > 7.0f;
 
-            // Berserker / SpeedDemon aggressive gap-close straight toward enemies!
+            // Rift Katana / GunGame Tier-11 / Berserker / SpeedDemon aggressive gap-close straight toward enemies!
+            bool katanaGapClose = katanaRush && hasLOS && target &&
+                                  horizDistToTarget > 4.0f && horizDistToTarget < 15.5f;
             bool aggressiveClose = hasLOS && target &&
                                    (arch.aggressiveDashPush ||
                                     bot.weapon == WeaponType::Shotgun ||
@@ -2531,16 +2923,23 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                                    horizDistToTarget > 6.8f && horizDistToTarget < 16.5f;
 
             // SpeedDemon high-speed lateral flank dash!
-            bool flankBurst = arch.flankDash && hasLOS && target &&
+            bool flankBurst = arch.flankDash && hasLOS && target && !katanaRush &&
                               horizDistToTarget > 5.0f && horizDistToTarget < 15.0f;
 
-            // Sniper emergency disengage dash when rushed inside 9m!
-            bool sniperDisengage = arch.backOffWhenRushed && hasLOS && target &&
-                                   horizDistToTarget < 9.0f;
+            // Sniper (or LMS final-life injured) emergency disengage dash when rushed inside 9m!
+            bool sniperDisengage = !katanaRush && hasLOS && target && horizDistToTarget < 9.0f &&
+                                   (arch.backOffWhenRushed || (lmsFinalLife && bot.health < 58));
 
             if (ctfDashSprint &&
                 gs.rand01() < effDashRate * dt * (ctf.carryingEnemyFlag ? 0.56f : 0.36f)) {
                 input.blinkPressed = true;
+            } else if (katanaGapClose &&
+                       gs.rand01() < std::max(effDashRate, 2.5f) * dt * (gunGameKatanaRush ? 0.55f : 0.38f)) {
+                Vec3 rushDir = normalizeXZ(target->pos - bot.pos);
+                if (isDashPathSafe(map, bot, rushDir, 6.0f)) {
+                    wishWorldDir = rushDir;
+                    input.blinkPressed = true;
+                }
             } else if (raceMajor && gs.rand01() < effDashRate * dt * 0.35f) {
                 input.blinkPressed = true;
             } else if (aggressiveClose &&
@@ -2566,7 +2965,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         }
     }
 
-    // 7D. Power-Slides ([CTRL] crouchPressed / crouchHeld) — signature for Berserker, SpeedDemon & CTF Runners!
+    // 7D. Power-Slides ([CTRL] crouchPressed / crouchHeld) — signature for Katana, Berserker, SpeedDemon & CTF!
     if (bot.isSliding) {
         Vec3 slideFwd = normalizeXZ(bot.slideDir);
         bool slidePathSafe = isGroundSafeAt(map, bot.pos + slideFwd * 1.4f) &&
@@ -2575,7 +2974,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         if (slidePathSafe && bot.slideTimer > 0.12f) {
             input.crouchHeld = true;
         }
-    } else if (!input.jumpPressed && !input.blinkPressed && bot.onGround && !onSpecialLink &&
+    } else if (!input.jumpPressed && !input.blinkPressed && !bot.grappleActive && bot.onGround && !onSpecialLink &&
                bot.slideCooldown <= 0.0f && lengthXZ(bot.vel) > 7.2f && lengthXZ(wishWorldDir) > 0.6f) {
         bool deckClear = !raycastMap(map, bot.centerPos(), wishWorldDir, 4.8f).hit &&
                          isGroundSafeAt(map, bot.pos + wishWorldDir * 1.5f) &&
@@ -2591,6 +2990,9 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                                    goal.label == "INTERCEPT") &&
                                   goalDistXZ > 5.5f &&
                                   std::fabs(goal.worldPos.y - bot.pos.y) < 1.6f;
+            bool katanaSlidePush = katanaRush && hasLOS && target &&
+                                   horizDistToTarget > 3.2f && horizDistToTarget < 13.5f &&
+                                   dot(wishWorldDir, normalizeXZ(target->pos - bot.pos)) > 0.55f;
             bool rushingPickup = goal.isPickup &&
                                  (goal.isWeaponHunt || goal.isUrgentItem || goal.label == "MEGA-HP" ||
                                   goal.label == "MEGA-AP" || goal.label == "QUAD!") &&
@@ -2606,12 +3008,14 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                                        dot(wishWorldDir, normalizeXZ(target->pos - bot.pos)) > 0.45f;
             bool speedStrafeSlide = (bot.archetype == BotArchetype::SpeedDemon) && hasLOS && target &&
                                     horizDistToTarget > 5.5f && horizDistToTarget < 16.0f;
-            bool deckLaneRush = (map.id == MapId::CryoLab || map.id == MapId::ReactorRiftCTF) &&
+            bool deckLaneRush = (map.id == MapId::CryoLab || map.id == MapId::ReactorRiftCTF || isSolarCanyon) &&
                                 !hasLOS && goalDistXZ > 8.0f;
 
             float slideMult = 0.0f;
             if (ctfSlideSprint) {
                 slideMult = ctf.carryingEnemyFlag ? 1.50f : 1.15f;
+            } else if (katanaSlidePush) {
+                slideMult = gunGameKatanaRush ? 1.75f : 1.50f;
             } else if (aggressiveSlidePush && bot.archetype == BotArchetype::Berserker) {
                 slideMult = 1.35f;
             } else if (rushingPickup) {
@@ -2624,7 +3028,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                 slideMult = 0.55f;
             }
 
-            if (slideMult > 0.0f && gs.rand01() < effSlideRate * slideMult * dt) {
+            if (slideMult > 0.0f && gs.rand01() < std::max(effSlideRate, katanaSlidePush ? 0.9f : 0.0f) * slideMult * dt) {
                 input.crouchPressed = true;
                 input.crouchHeld = true;
             }
@@ -2713,7 +3117,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     }
 
     // ========================================================================
-    // 8. Predictive Aiming Across All 10 Weapons & Smooth View Slew
+    // 8. Predictive Aiming Across All 12 Weapons & Smooth View Slew (+ Grapple Aim)
     // ========================================================================
     Vec3 aimPoint = navLookPoint;
     bool aimingAtEnemy = false;
@@ -2724,16 +3128,31 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                          (gs.activeMutator == MutatorType::LowGravity);
     const float grav = lowGrav ? (BASE_GRAVITY * 0.45f) : BASE_GRAVITY;
 
-    if (hasLOS && target) {
+    if (wantGrapple && (grappleIsEmergency || !hasLOS || katanaRush)) {
+        // Slew cleanly onto our chosen Grapple cliff/ledge/chase anchor!
+        aimPoint = grappleAnchor;
+    } else if (hasLOS && target) {
         aimingAtEnemy = true;
         const WeaponStats& ws = WEAPON_TABLE[static_cast<int>(bot.weapon)];
 
-        if (bot.weapon == WeaponType::Lightning ||
-            bot.weapon == WeaponType::PulseRifle ||
-            bot.weapon == WeaponType::IonLance ||
-            bot.weapon == WeaponType::Railgun ||
-            bot.weapon == WeaponType::Shotgun) {
-            // Hitscan & continuous beam weapons track target center directly
+        if (bot.weapon == WeaponType::DesertEagle) {
+            // Desert Eagle .50 AE: aim cleanly toward upper torso / head for 2.2x headshot lethality!
+            float targetH = target->isSliding ? FIGHTER_SLIDE_HEIGHT : FIGHTER_HEIGHT;
+            float headFrac = 0.68f;
+            if (static_cast<int>(gs.difficulty) >= static_cast<int>(BotDifficulty::Veteran)) {
+                headFrac = 0.85f;
+            } else if (static_cast<int>(gs.difficulty) >= static_cast<int>(BotDifficulty::Regular)) {
+                headFrac = 0.78f;
+            }
+            Vec3 upperAim = {target->pos.x, target->pos.y + targetH * headFrac, target->pos.z};
+            aimPoint = hasLineOfSight(map, bot.eyePos(), upperAim) ? upperAim : target->centerPos();
+        } else if (bot.weapon == WeaponType::Lightning ||
+                   bot.weapon == WeaponType::PulseRifle ||
+                   bot.weapon == WeaponType::IonLance ||
+                   bot.weapon == WeaponType::Railgun ||
+                   bot.weapon == WeaponType::Shotgun ||
+                   bot.weapon == WeaponType::Sword) {
+            // Hitscan, continuous beam & blade weapons track target center directly
             aimPoint = target->centerPos();
         } else if (ws.projectileSpeed > 0.0f) {
             float maxLeadT = (bot.weapon == WeaponType::Nova || bot.weapon == WeaponType::Grenade) ? 1.15f : 1.05f;
@@ -2779,7 +3198,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         // Pre-aim corner where target vanished (bounce grenades / rockets / plasma!)
         aimPoint = brain.lastSeenTargetPos + Vec3{0.0f, FIGHTER_HEIGHT * 0.48f, 0.0f};
         float cornerDist = length(aimPoint - bot.eyePos());
-        if (cfg.suppressCorners && brain.timeSinceSawTarget < 0.78f &&
+        float suppressWindow = isCrucible ? 0.95f : 0.78f;
+        if (cfg.suppressCorners && brain.timeSinceSawTarget < suppressWindow &&
             (bot.weapon == WeaponType::Grenade || bot.weapon == WeaponType::Rocket ||
              bot.weapon == WeaponType::Plasma || bot.weapon == WeaponType::Flak ||
              bot.weapon == WeaponType::Nova) &&
@@ -2810,10 +3230,14 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             perpFactor += clampf(length(perpVel) * 0.045f, 0.0f, 0.55f);
         }
         float weaponSpreadScale = 1.0f;
-        if (bot.weapon == WeaponType::Lightning) {
+        if (bot.weapon == WeaponType::DesertEagle) {
+            weaponSpreadScale = 0.78f;
+        } else if (bot.weapon == WeaponType::Lightning) {
             weaponSpreadScale = 0.82f;
         } else if (bot.weapon == WeaponType::IonLance) {
             weaponSpreadScale = 0.85f;
+        } else if (bot.weapon == WeaponType::Railgun && isInstagib) {
+            weaponSpreadScale = 0.84f;
         } else if (bot.weapon == WeaponType::PulseRifle) {
             weaponSpreadScale = 0.90f;
         }
@@ -2829,7 +3253,9 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
     // Smoothly slew brain.aimYaw / brain.aimPitch from current bot orientation
     float turnBoost = (bot.weapon == WeaponType::Lightning && aimingAtEnemy) ? 1.18f :
-                      (isInstagib && aimingAtEnemy ? 1.15f : 1.0f);
+                      (isInstagibCtf && aimingAtEnemy ? 1.24f :
+                       (isInstagib && aimingAtEnemy ? 1.15f :
+                        (wantGrapple ? 1.25f : 1.0f)));
     float maxYawStep = cfg.turnSpeed * turnBoost * dt;
     float maxPitchStep = cfg.turnSpeed * 0.85f * turnBoost * dt;
     float yawDiff = wrapAngle(targetYaw - bot.yaw);
@@ -2844,8 +3270,28 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     input.yawDelta = wrapAngle(brain.aimYaw - bot.yaw);
     input.pitchDelta = brain.aimPitch - bot.pitch;
 
+    // 8B. Fire aligned Grapple Hook once aim matches the cliff / target anchor!
+    if (wantGrapple && canTriggerActive && !input.activePressed && !bot.grappleActive) {
+        Vec3 newAimDir = forwardDir(brain.aimYaw, brain.aimPitch);
+        Vec3 toAnchor = normalize(grappleAnchor - bot.eyePos());
+        if (dot(newAimDir, toAnchor) > 0.90f) {
+            RayHit latchHit = raycastMap(map, bot.eyePos(), newAimDir, GRAPPLE_MAX_RANGE - 0.5f);
+            float minLatch = grappleIsEmergency ? 3.0f : 7.5f;
+            if (latchHit.hit && latchHit.dist >= minLatch && latchHit.dist <= GRAPPLE_MAX_RANGE - 0.5f) {
+                float grapRate = grappleIsEmergency ? 100.0f :
+                                 (std::max(cfg.activeRate, 1.8f) * (isSolarCanyon ? 1.45f : (katanaRush ? 1.40f : 1.10f)));
+                if (grappleIsEmergency || gs.rand01() < grapRate * dt) {
+                    input.activePressed = true;
+                    if (grappleQuip) {
+                        tryPushQuip(gs, bot, brain, grappleQuip);
+                    }
+                }
+            }
+        }
+    }
+
     // ========================================================================
-    // 9. Firing Decision (10-Weapon Accuracy Gate, Range Gate, Self-Splash Safety)
+    // 9. Firing Decision (12-Weapon Accuracy Gate, Range Gate, Parry & Self-Splash Safety)
     // ========================================================================
     bool wantFire = false;
     if ((aimingAtEnemy && brain.reactionTimer <= 0.0f) || firingSuppression) {
@@ -2855,7 +3301,9 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
 
         float tol = cfg.fireAngleTol;
         if (bot.weapon == WeaponType::Railgun) {
-            tol *= isInstagib ? 0.78f : 0.68f;
+            tol *= isInstagibCtf ? 0.84f : (isInstagib ? 0.78f : 0.68f);
+        } else if (bot.weapon == WeaponType::DesertEagle) {
+            tol *= 0.72f;
         } else if (bot.weapon == WeaponType::IonLance) {
             tol *= 0.78f;
         } else if (bot.weapon == WeaponType::Lightning) {
@@ -2867,13 +3315,15 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             tol *= 1.25f;
         } else if (bot.weapon == WeaponType::Nova) {
             tol *= 1.35f;
+        } else if (bot.weapon == WeaponType::Sword) {
+            tol = std::max(tol * 1.65f, 0.52f);
         }
 
         bool inEffectiveRange = true;
         if (bot.weapon == WeaponType::Lightning && distToTarget > 20.5f) {
             inEffectiveRange = false;
         }
-        if (bot.weapon == WeaponType::Sword && distToTarget > SWORD_RANGE + 0.4f) {
+        if (bot.weapon == WeaponType::Sword && distToTarget > SWORD_RANGE + 1.35f) {
             inEffectiveRange = false;
         }
         // Quick melee when an enemy is right in the bot's face
@@ -2886,7 +3336,8 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
             wantFire = true;
 
             // Recruit fires in readable bursts (per-bot phase offset)
-            if (cfg.burstCadence && bot.weapon != WeaponType::Lightning && !isInstagib) {
+            if (cfg.burstCadence && bot.weapon != WeaponType::Lightning &&
+                bot.weapon != WeaponType::Sword && !isInstagib) {
                 float phase = static_cast<float>(bot.id) * 1.37f;
                 if (std::sin(gs.matchTime * 2.3f + phase) < -0.35f) {
                     wantFire = false;
@@ -2917,6 +3368,16 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
                     wantFire = false;
                 }
             }
+        }
+    }
+
+    // Rift Katana projectile parry swing when an incoming reflectable shot is right in front!
+    if (!wantFire && bot.weapon == WeaponType::Sword && canUseWeapon(bot, WeaponType::Sword) &&
+        threat.detected && threat.reflectable && threat.dist < 4.4f && !isEasyDifficulty(gs.difficulty)) {
+        Vec3 botFwd = forwardDir(brain.aimYaw, brain.aimPitch);
+        Vec3 toProj = normalize(threat.projPos - bot.centerPos());
+        if (dot(botFwd, toProj) > 0.45f) {
+            wantFire = true;
         }
     }
 

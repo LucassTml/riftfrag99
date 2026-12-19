@@ -1043,6 +1043,401 @@ std::vector<float> synthSound(SoundId id) {
             return buf;
         }
 
+        case SoundId::DeagleFire: {
+            // Iconic thunderous .50 AE hand-cannon (~0.42s):
+            // supersonic crack + 90Hz->42Hz chest-thumping cannon boom + steel slide CLACK-SHINK at 0.08s + indoor reverb tail
+            auto buf = makeBuf(0.42f);
+            std::vector<float> dryBlast(buf.size(), 0.0f);
+            std::vector<float> dryMech(buf.size(), 0.0f);
+
+            float boomPh = 0.0f;
+            float boomHarmPh = 0.0f;
+            float crackPh = 0.0f;
+            float breechPh = 0.0f;
+            float lpBlast = 0.0f;
+            float hpPrev = 0.0f, hpOut = 0.0f;
+
+            BiquadBandpass bpBark;
+            bpBark.setFreqQ(1150.0f, 1.6f);
+            BiquadBandpass bpRail;
+            bpRail.setFreqQ(3600.0f, 3.2f);
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float n = rng.nextSigned();
+                hpOut = 0.84f * (hpOut + n - hpPrev);
+                hpPrev = n;
+
+                if ((i & 7u) == 0u) {
+                    float barkHz = 320.0f + 980.0f * std::exp(-t * 22.0f);
+                    bpBark.setFreqQ(barkHz, 1.55f);
+                }
+
+                // 1. Massive tight .50 AE supersonic crack transient (0..22ms)
+                float fCrack = 320.0f + 1950.0f * std::exp(-t * 210.0f);
+                crackPh += fCrack * INV_SR;
+                float crackNoise = (n * 0.65f + hpOut * 0.95f) * std::exp(-t * 140.0f);
+                float crackSnap = std::sin(crackPh * TWO_PI) * std::exp(-t * 165.0f) * 0.85f;
+                float supersonic = std::tanh((crackNoise + crackSnap) * 2.4f) * 1.45f;
+
+                // 2. Deep punchy chest-thumping 90Hz -> 42Hz hand-cannon boom + warm 2nd harmonic
+                float fBoom = 42.0f + 48.0f * std::exp(-t * 15.0f) + 52.0f * std::exp(-t * 160.0f);
+                boomPh += fBoom * INV_SR;
+                boomHarmPh += (fBoom * 2.0f) * INV_SR;
+                float boomEnv = envAR(t, 0.0012f, 0.24f, 1.75f);
+                float boom = (std::sin(boomPh * TWO_PI) * 1.35f +
+                              std::sin(boomHarmPh * TWO_PI) * 0.42f * std::exp(-t * 22.0f) +
+                              fastTri(boomPh) * 0.24f) * boomEnv;
+
+                // 3. Explosive .50 AE muzzle pressure bark & gunpowder roar
+                float cutBlast = 0.06f + 0.56f * std::exp(-t * 17.0f);
+                lpBlast += (n - lpBlast) * cutBlast;
+                float roar = lpBlast * envAR(t, 0.0015f, 0.21f, 1.65f) * 1.85f;
+                float bark = bpBark.process(n) * envAR(t, 0.0008f, 0.14f, 1.85f) * 2.35f;
+
+                dryBlast[i] = supersonic + boom + roar + bark;
+
+                // 4. Crisp mechanical heavy steel slide-blowback CLACK-SHINK at 0.08s
+                float mech = 0.0f;
+                if (t >= 0.078f && t < 0.145f) {
+                    float ct = t - 0.078f;
+                    float clackEnv = envAR(ct, 0.0008f, 0.055f, 2.5f);
+                    float steelClack = (std::sin(TWO_PI * 1360.0f * ct) * 0.48f +
+                                        std::sin(TWO_PI * 2290.0f * ct) * 0.42f +
+                                        std::sin(TWO_PI * 3580.0f * ct) * 0.34f +
+                                        std::sin(TWO_PI * 4920.0f * ct) * 0.22f) * clackEnv;
+                    float snap = hpOut * std::exp(-ct * 180.0f) * 0.78f;
+                    mech += (steelClack + snap) * 0.92f;
+                }
+                if (t >= 0.118f && t < 0.225f) {
+                    float st = t - 0.118f;
+                    float shinkEnv = envAR(st, 0.0010f, 0.085f, 2.3f);
+                    float fBreech = 160.0f + 170.0f * std::exp(-st * 65.0f);
+                    breechPh += fBreech * INV_SR;
+                    float breechThud = std::sin(breechPh * TWO_PI) * envAR(st, 0.001f, 0.040f, 2.2f) * 0.45f;
+                    float steelShink = (std::sin(TWO_PI * 1780.0f * st) * 0.46f +
+                                        std::sin(TWO_PI * 2840.0f * st) * 0.40f +
+                                        std::sin(TWO_PI * 4210.0f * st) * 0.32f +
+                                        std::sin(TWO_PI * 5680.0f * st) * 0.20f) * shinkEnv;
+                    float railZing = bpRail.process(n) * envAR(st, 0.0015f, 0.048f, 2.0f) * 1.15f;
+                    mech += (breechThud + steelShink + railZing) * 0.88f;
+                }
+                dryMech[i] = mech;
+            }
+
+            // 5. Gritty indoor concrete/steel arena reverberant tail (multi-tap early + damped feedback tank)
+            constexpr size_t MAX_DEL = 8192;
+            std::vector<float> revA(MAX_DEL, 0.0f);
+            std::vector<float> revB(MAX_DEL, 0.0f);
+            size_t wIdx = 0;
+            float lpA = 0.0f, lpB = 0.0f;
+
+            constexpr size_t tap1 = 838;   // ~19ms early wall slap
+            constexpr size_t tap2 = 1499;  // ~34ms ceiling bounce
+            constexpr size_t tap3 = 2337;  // ~53ms opposite wall
+            constexpr size_t tap4 = 3484;  // ~79ms hall reflection
+            constexpr size_t tap5 = 4939;  // ~112ms diffuse tail
+            constexpr size_t tap6 = 6659;  // ~151ms gritty arena decay
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float x = dryBlast[i] + dryMech[i] * 0.22f;
+
+                float r1 = revA[(wIdx + MAX_DEL - tap1) % MAX_DEL];
+                float r2 = revA[(wIdx + MAX_DEL - tap2) % MAX_DEL];
+                float r3 = revA[(wIdx + MAX_DEL - tap3) % MAX_DEL];
+                float early = r1 * 0.44f + r2 * 0.34f + r3 * 0.26f;
+
+                float r4 = revB[(wIdx + MAX_DEL - tap4) % MAX_DEL];
+                float r5 = revB[(wIdx + MAX_DEL - tap5) % MAX_DEL];
+                float r6 = revB[(wIdx + MAX_DEL - tap6) % MAX_DEL];
+                float late = r4 * 0.42f + r5 * 0.30f + r6 * 0.22f;
+
+                lpA += (early - lpA) * 0.34f;
+                lpB += (late - lpB) * 0.22f;
+
+                revA[wIdx] = x + lpB * 0.34f;
+                revB[wIdx] = lpA * 0.85f + lpB * 0.44f;
+                wIdx = (wIdx + 1) % MAX_DEL;
+
+                float tailEnv = clampf(1.0f - (t - 0.34f) / 0.08f, 0.0f, 1.0f);
+                float wetTail = (lpA * 0.46f + lpB * 0.52f) * tailEnv;
+
+                float mix = dryBlast[i] * 0.95f + dryMech[i] * 0.92f + wetTail * 0.62f;
+                buf[i] = retroCrunch(mix, 1.72f, 1024.0f);
+            }
+            normalizePeak(buf, 0.98f);
+            return buf;
+        }
+
+        case SoundId::SwordSlash: {
+            // Sharp, sleek cyber-katana blade slice (~0.24s):
+            // high-velocity sweeping resonant air whoosh + shimmering metallic plasma blade ZING-SHHHK
+            auto buf = makeBuf(0.24f);
+            float zingPh1 = 0.0f, zingPh2 = 0.0f, zingPh3 = 0.0f;
+            float plasmaPh = 0.0f, modPh = 0.0f;
+            float hpPrev = 0.0f, hpOut = 0.0f;
+
+            BiquadBandpass bpAir, bpEdge;
+            bpAir.setFreqQ(900.0f, 2.4f);
+            bpEdge.setFreqQ(2600.0f, 4.4f);
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float n = rng.nextSigned();
+                hpOut = 0.88f * (hpOut + n - hpPrev);
+                hpPrev = n;
+
+                // Slash velocity curve: sharp acceleration peaking near t = 0.072s, sleek follow-through
+                float u = clampf(t / 0.24f, 0.0f, 1.0f);
+                float velArc = std::sin(std::pow(u, 0.68f) * PI);
+
+                if ((i & 7u) == 0u) {
+                    float fAir = 520.0f + 2750.0f * velArc;
+                    float fEdge = 1750.0f + 4100.0f * velArc;
+                    bpAir.setFreqQ(fAir, 2.35f);
+                    bpEdge.setFreqQ(fEdge, 4.5f);
+                }
+
+                // 1. High-velocity sweeping resonant air whoosh + razor wind edge
+                float airWhoosh = bpAir.process(n) * envAR(t, 0.012f, 0.235f, 1.45f) * (1.2f + 1.8f * velArc);
+                float edgeCut = bpEdge.process(n) * envAR(t, 0.018f, 0.195f, 1.75f) * (1.5f * velArc);
+
+                // 2. Crisp hilt unsheathe / blade-whip transient at onset
+                float flick = (hpOut * 0.70f + std::sin(TWO_PI * 3180.0f * t) * 0.45f) *
+                              std::exp(-t * 145.0f) * 0.78f;
+
+                // 3. Shimmering metallic plasma blade ZING (Doppler-bent steel overtones)
+                float doppler = 0.90f + 0.26f * velArc;
+                zingPh1 += (1520.0f * doppler) * INV_SR;
+                zingPh2 += (2460.0f * doppler) * INV_SR;
+                zingPh3 += (3980.0f * doppler) * INV_SR;
+                float zingEnv = envAR(t, 0.006f, 0.215f, 1.85f);
+                float zing = (std::sin(zingPh1 * TWO_PI + 0.85f * std::sin(zingPh2 * TWO_PI)) * 0.50f +
+                              std::sin(zingPh2 * TWO_PI) * 0.36f +
+                              std::sin(zingPh3 * TWO_PI) * 0.24f * std::exp(-t * 10.0f)) * zingEnv * 0.95f;
+
+                // 4. Cyber-plasma blade edge SHHHK + hum whip
+                float fPlasma = 340.0f + 680.0f * velArc;
+                plasmaPh += fPlasma * INV_SR;
+                modPh += (fPlasma * 2.01f) * INV_SR;
+                float plasmaEdge = std::sin(plasmaPh * TWO_PI + 1.4f * std::sin(modPh * TWO_PI)) *
+                                   envAR(t, 0.010f, 0.22f, 1.6f) * 0.42f;
+                float shhhk = hpOut * (0.65f + 0.35f * std::sin(TWO_PI * 58.0f * t)) *
+                              envAR(t, 0.025f, 0.18f, 1.75f) * velArc * 0.95f;
+
+                buf[i] = retroCrunch(airWhoosh + edgeCut + flick + zing + plasmaEdge + shhhk, 1.32f, 2048.0f);
+            }
+            normalizePeak(buf, 0.90f);
+            return buf;
+        }
+
+        case SoundId::SwordHit: {
+            // Visceral steel-meets-cyber-armor cleave (~0.28s):
+            // crisp metallic clang + energetic plasma discharge crunch + sub-bass impact thump
+            auto buf = makeBuf(0.28f);
+            float subPh = 0.0f;
+            float zapPh = 0.0f, modPh = 0.0f;
+            float mPh1 = 0.0f, mPh2 = 0.0f, mPh3 = 0.0f, mPh4 = 0.0f;
+            float hpPrev = 0.0f, hpOut = 0.0f;
+
+            BiquadBandpass bpCrunch;
+            bpCrunch.setFreqQ(1500.0f, 1.8f);
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float n = rng.nextSigned();
+                hpOut = 0.87f * (hpOut + n - hpPrev);
+                hpPrev = n;
+
+                if ((i & 7u) == 0u) {
+                    bpCrunch.setFreqQ(520.0f + 1180.0f * std::exp(-t * 16.0f), 1.85f);
+                }
+
+                // 1. Sub-bass impact thump (155Hz -> 44Hz) for visceral cleave weight
+                float fSub = 44.0f + 111.0f * std::exp(-t * 36.0f);
+                subPh += fSub * INV_SR;
+                float thump = (std::sin(subPh * TWO_PI) * 1.15f + fastTri(subPh) * 0.32f) *
+                              envAR(t, 0.0012f, 0.145f, 1.85f);
+
+                // 2. Crisp steel-meets-cyber-armor metallic CLANG (inharmonic forged steel + titanium plate)
+                float bend = 1.0f + 0.11f * std::exp(-t * 72.0f);
+                mPh1 += (790.0f * bend) * INV_SR;
+                mPh2 += (1340.0f * bend) * INV_SR;
+                mPh3 += (2165.0f * bend) * INV_SR;
+                mPh4 += (3420.0f * bend) * INV_SR;
+                float clang = (std::sin(mPh1 * TWO_PI) * 0.50f * envAR(t, 0.0006f, 0.25f, 2.0f) +
+                               std::sin(mPh2 * TWO_PI) * 0.46f * envAR(t, 0.0006f, 0.26f, 2.1f) +
+                               std::sin(mPh3 * TWO_PI) * 0.38f * envAR(t, 0.0006f, 0.22f, 2.3f) +
+                               std::sin(mPh4 * TWO_PI) * 0.28f * envAR(t, 0.0006f, 0.17f, 2.5f) +
+                               std::sin(TWO_PI * 5180.0f * t) * 0.18f * std::exp(-t * 34.0f)) * 1.25f;
+
+                // Secondary armor-plate shear shimmer at 18ms
+                float shear = 0.0f;
+                if (t >= 0.018f) {
+                    float st = t - 0.018f;
+                    shear = (std::sin(TWO_PI * 1690.0f * st) * 0.35f +
+                             std::sin(TWO_PI * 2910.0f * st) * 0.30f) *
+                            envAR(st, 0.001f, 0.16f, 2.4f) * 0.65f;
+                }
+
+                // 3. Energetic plasma discharge crunch & electric armor-spark sizzle
+                float fZap = 440.0f + 2150.0f * std::exp(-t * 24.0f);
+                zapPh += fZap * INV_SR;
+                modPh += (fZap * 1.414f) * INV_SR;
+                float plasmaZap = std::sin(zapPh * TWO_PI + 2.2f * std::sin(modPh * TWO_PI) * std::exp(-t * 10.0f)) *
+                                  envAR(t, 0.0012f, 0.19f, 1.85f) * 0.78f;
+
+                float sparkGate = (std::abs(n) > 0.66f) ? 2.1f : 0.35f;
+                float crunch = (bpCrunch.process(n) * 1.65f + hpOut * sparkGate * 0.72f) *
+                               envAR(t, 0.0008f, 0.21f, 2.0f);
+                float strikeClick = hpOut * std::exp(-t * 190.0f) * 1.05f;
+
+                buf[i] = retroCrunch(thump + clang + shear + plasmaZap + crunch + strikeClick, 1.65f, 1024.0f);
+            }
+            normalizePeak(buf, 0.96f);
+            return buf;
+        }
+
+        case SoundId::GrappleFire: {
+            // Snappy pneumatic grapple launcher & high-tension cable zip (~0.32s):
+            // metallic bolt launch THWACK + rapid rising mechanical winch whine + solid anchor lock CLINK
+            auto buf = makeBuf(0.32f);
+            float thwackPh = 0.0f;
+            float winchPh = 0.0f;
+            float modPh = 0.0f;
+            float lockPh = 0.0f;
+            float hpPrev = 0.0f, hpOut = 0.0f;
+
+            BiquadBandpass bpAir, bpCable;
+            bpAir.setFreqQ(1550.0f, 2.0f);
+            bpCable.setFreqQ(2200.0f, 3.8f);
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float n = rng.nextSigned();
+                hpOut = 0.85f * (hpOut + n - hpPrev);
+                hpPrev = n;
+
+                // 1. Pneumatic metallic bolt launch THWACK (0.00..0.072s)
+                float thwack = 0.0f;
+                if (t < 0.075f) {
+                    float fTh = 68.0f + 165.0f * std::exp(-t * 58.0f);
+                    thwackPh += fTh * INV_SR;
+                    float body = (std::sin(thwackPh * TWO_PI) * 0.95f + fastTri(thwackPh) * 0.28f) *
+                                 envAR(t, 0.001f, 0.068f, 2.1f);
+                    float pneuAir = bpAir.process(n) * envAR(t, 0.001f, 0.055f, 2.2f) * 1.45f;
+                    float boltSnap = (std::sin(TWO_PI * 1540.0f * t) * 0.45f +
+                                      std::sin(TWO_PI * 2680.0f * t) * 0.35f +
+                                      hpOut * 0.85f) * std::exp(-t * 115.0f);
+                    thwack = (body + pneuAir + boltSnap) * 1.05f;
+                }
+
+                // 2. Rapid rising mechanical winch whine + high-tension steel cable zip (0.022..0.228s)
+                float zip = 0.0f;
+                if (t >= 0.022f && t < 0.232f) {
+                    float zt = t - 0.022f;
+                    float u = clampf(zt / 0.205f, 0.0f, 1.0f);
+                    if ((i & 7u) == 0u) {
+                        bpCable.setFreqQ(1350.0f + 3550.0f * (u * u), 3.6f);
+                    }
+
+                    // Rising servo/winch whine with accelerating ratchet teeth
+                    float fWinch = 360.0f + 1840.0f * std::pow(u, 1.25f);
+                    winchPh += fWinch * INV_SR;
+                    modPh += (fWinch * 1.50f) * INV_SR;
+                    float ratchetRate = 65.0f + 95.0f * u;
+                    float ratchet = 0.68f + 0.32f * fastSquare(ratchetRate * zt);
+                    float winchTone = (std::sin(winchPh * TWO_PI + 1.1f * std::sin(modPh * TWO_PI)) * 0.58f +
+                                       fastSaw(winchPh * 0.5f) * 0.28f) * ratchet;
+                    float cableAir = bpCable.process(n) * 1.55f;
+                    float zEnv = envAR(zt, 0.008f, 0.205f, 1.15f);
+                    zip = (winchTone * 0.72f + cableAir * 0.65f) * zEnv;
+                }
+
+                // 3. Solid metallic anchor lock CLINK + taut cable twang (0.202..0.32s)
+                float anchor = 0.0f;
+                if (t >= 0.202f) {
+                    float at = t - 0.202f;
+                    float fLock = 112.0f + 155.0f * std::exp(-at * 64.0f);
+                    lockPh += fLock * INV_SR;
+                    float clawThud = std::sin(lockPh * TWO_PI) * envAR(at, 0.001f, 0.055f, 2.2f) * 0.68f;
+                    float clink = (std::sin(TWO_PI * 1940.0f * at) * 0.52f +
+                                   std::sin(TWO_PI * 3160.0f * at) * 0.44f +
+                                   std::sin(TWO_PI * 4680.0f * at) * 0.32f +
+                                   std::sin(TWO_PI * 6120.0f * at) * 0.18f) *
+                                  envAR(at, 0.0007f, 0.112f, 2.4f);
+                    float twang = std::sin(TWO_PI * 485.0f * at) * envAR(at, 0.002f, 0.105f, 2.2f) * 0.34f;
+                    float biteClick = hpOut * std::exp(-at * 180.0f) * 0.85f;
+                    anchor = (clawThud + clink + twang + biteClick) * 1.15f;
+                }
+
+                buf[i] = retroCrunch(thwack + zip + anchor, 1.42f, 1536.0f);
+            }
+            normalizePeak(buf, 0.92f);
+            return buf;
+        }
+
+        case SoundId::DoubleJumpBoost: {
+            // Punchy twin cyber-thruster mid-air burst (~0.26s):
+            // explosive filtered jet whoosh + ascending sci-fi turbine chirp
+            auto buf = makeBuf(0.26f);
+            float kickPh = 0.0f;
+            float turbPh1 = 0.0f, turbPh2 = 0.0f, modPh = 0.0f;
+            float lpJet = 0.0f;
+            float hpPrev = 0.0f, hpOut = 0.0f;
+
+            BiquadBandpass bpJet;
+            bpJet.setFreqQ(650.0f, 1.85f);
+
+            for (size_t i = 0; i < buf.size(); ++i) {
+                float t = static_cast<float>(i) * INV_SR;
+                float n = rng.nextSigned();
+                hpOut = 0.84f * (hpOut + n - hpPrev);
+                hpPrev = n;
+
+                float u = clampf(t / 0.255f, 0.0f, 1.0f);
+                if ((i & 7u) == 0u) {
+                    float fJet = 380.0f + 2250.0f * std::sin(std::pow(u, 0.62f) * PI);
+                    bpJet.setFreqQ(fJet, 1.85f);
+                }
+
+                // 1. Explosive twin-nozzle ignition sub-kick + micro-staggered second boot jet at 11ms
+                float fKick = 52.0f + 128.0f * std::exp(-t * 42.0f);
+                kickPh += fKick * INV_SR;
+                float kick = (std::sin(kickPh * TWO_PI) * 1.10f + fastTri(kickPh) * 0.28f) *
+                             envAR(t, 0.0015f, 0.115f, 1.9f);
+                float ignPop = (n * 0.55f + hpOut * 0.85f) * std::exp(-t * 95.0f) * 0.95f;
+                float twinPop = 0.0f;
+                if (t >= 0.011f) {
+                    float tt = t - 0.011f;
+                    twinPop = (hpOut * 0.72f + std::sin(TWO_PI * 195.0f * tt) * 0.50f) *
+                              std::exp(-tt * 110.0f) * 0.65f;
+                }
+
+                // 2. Explosive filtered jet whoosh with afterburner flutter
+                float flutter = 0.82f + 0.18f * std::sin(TWO_PI * 44.0f * t);
+                float cutJet = 0.08f + 0.44f * std::exp(-t * 7.5f);
+                lpJet += (n - lpJet) * cutJet;
+                float jetRoar = (lpJet * 1.45f + bpJet.process(n) * 1.85f + hpOut * 0.35f) *
+                                flutter * envAR(t, 0.004f, 0.252f, 1.45f);
+
+                // 3. Ascending sci-fi twin-turbine chirp (340Hz -> 1720Hz + harmonic fifth)
+                float fTurb = 340.0f + 1380.0f * std::pow(u, 1.15f);
+                turbPh1 += fTurb * INV_SR;
+                turbPh2 += (fTurb * 1.503f) * INV_SR;
+                modPh += (fTurb * 2.0f) * INV_SR;
+                float chirpEnv = envAR(t, 0.008f, 0.240f, 1.50f);
+                float turbine = (std::sin(turbPh1 * TWO_PI + 0.95f * std::sin(modPh * TWO_PI) * (1.0f - 0.5f * u)) * 0.62f +
+                                 std::sin(turbPh2 * TWO_PI) * 0.36f +
+                                 fastTri(turbPh1 * 2.0f) * 0.20f) * chirpEnv * 0.82f;
+
+                buf[i] = retroCrunch(kick + ignPop + twinPop + jetRoar + turbine, 1.40f, 1536.0f);
+            }
+            normalizePeak(buf, 0.92f);
+            return buf;
+        }
+
         case SoundId::CoreNukeExplode: {
             // Seismic nuclear bass detonation + blinding white-hot ring crackle + deep shockwave tail (~1.65s)
             auto buf = makeBuf(1.65f);

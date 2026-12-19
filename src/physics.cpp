@@ -29,14 +29,16 @@ struct BotPreset {
     int visorStyle;
     int armorColorIdx;
     int visorColorIdx;
+    int killEffect;
+    int victoryPose;
 };
 
 constexpr BotPreset BOT_ROSTER[5] = {
-    {"VEX-99",    BotArchetype::Tactician,  0, 0, 0, 3}, // Gladiator, Cyclops, Crimson, Gold visor
-    {"KRAKEN-02", BotArchetype::Berserker,  2, 2, 1, 0}, // Titan, Skull Grid, Cyber Cyan, Crimson visor
-    {"NYX-77",    BotArchetype::Sniper,     1, 1, 2, 7}, // Recon, Twin Optics, Toxic Lime, Chrome visor
-    {"VOLT-04",   BotArchetype::SpeedDemon, 3, 3, 3, 1}, // Samurai, Crown, Solar Gold, Cyan visor
-    {"TITAN-X",   BotArchetype::Juggernaut, 2, 0, 4, 5}  // Titan, Cyclops, Neon Magenta, Orange visor
+    {"VEX-99",    BotArchetype::Tactician,  0, 0, 0, 3, 0, 0}, // Gladiator, Cyclops, Crimson, Gold visor
+    {"KRAKEN-02", BotArchetype::Berserker,  2, 2, 1, 0, 3, 2}, // Titan, Skull Grid, Cyber Cyan, Crimson visor
+    {"NYX-77",    BotArchetype::Sniper,     1, 1, 2, 7, 1, 3}, // Recon, Twin Optics, Toxic Lime, Chrome visor
+    {"VOLT-04",   BotArchetype::SpeedDemon, 3, 3, 3, 1, 4, 1}, // Samurai, Crown, Solar Gold, Cyan visor
+    {"TITAN-X",   BotArchetype::Juggernaut, 2, 0, 4, 5, 2, 4}  // Titan, Cyclops, Neon Magenta, Orange visor
 };
 
 struct DamageMeta {
@@ -87,6 +89,11 @@ inline bool isLowGravityActive(const GameState& gs) {
 inline bool isHyperSpeedActive(const GameState& gs) {
     return (gs.mutatorMode == MutatorMode::HyperSpeed) ||
            (gs.mutatorMode == MutatorMode::RiftSurge && gs.activeMutator == MutatorType::OverclockHaste);
+}
+
+inline bool isInstagibActive(const GameState& gs) {
+    return gs.mutatorMode == MutatorMode::InstagibRail ||
+           gs.battleMode == BattleMode::InstagibCTF;
 }
 
 inline bool hasProjectileBounced(const Projectile& p) {
@@ -206,6 +213,118 @@ void spawnGibs(GameState& gs, const Vec3& center, const Vec3& baseVel,
         g.scale = {sc, sc * gs.randRange(0.65f, 1.35f), sc * gs.randRange(0.65f, 1.35f)};
         g.life = gs.randRange(4.0f, 6.2f);
         gs.gibs.push_back(g);
+    }
+}
+
+void spawnKillEffect(GameState& gs, const Fighter& victim, int killFx) {
+    Vec3 center = victim.centerPos();
+    switch (std::clamp(killFx, 0, KILL_FX_COUNT - 1)) {
+        case 1: {
+            // 1: VAPORIZE CYAN — rising glowing cyan ash & ionized rings
+            Vec3 cyan = {0.14f, 0.96f, 1.00f};
+            Vec3 ice  = {0.82f, 0.98f, 1.00f};
+            spawnShockwave(gs, center, {0.0f, 1.0f, 0.0f}, cyan, 4.4f, 0.44f);
+            spawnShockwave(gs, center, {0.707f, 0.707f, 0.0f}, ice, 3.6f, 0.36f);
+            for (int i = 0; i < 38; ++i) {
+                Vec3 offset = {gs.randRange(-0.45f, 0.45f), gs.randRange(-0.75f, 0.85f), gs.randRange(-0.45f, 0.45f)};
+                Vec3 vel = {gs.randRange(-1.8f, 1.8f), gs.randRange(2.4f, 7.2f), gs.randRange(-1.8f, 1.8f)};
+                Vec3 col = (i % 3 == 0) ? ice : cyan;
+                spawnParticle(gs, center + offset, vel, col,
+                              gs.randRange(0.08f, 0.19f), gs.randRange(0.45f, 1.05f), -0.25f);
+            }
+            break;
+        }
+        case 2: {
+            // 2: PLASMA CONFETTI — rainbow bursting particles & colorful tumbling shards!
+            static constexpr Vec3 RAINBOW[6] = {
+                {1.00f, 0.22f, 0.30f}, {1.00f, 0.78f, 0.14f}, {0.26f, 1.00f, 0.36f},
+                {0.16f, 0.92f, 1.00f}, {0.98f, 0.26f, 0.92f}, {0.62f, 0.38f, 1.00f}
+            };
+            spawnShockwave(gs, center, {0.0f, 1.0f, 0.0f}, {1.00f, 0.32f, 0.88f}, 4.5f, 0.42f);
+            for (int i = 0; i < 46; ++i) {
+                float theta = gs.randRange(0.0f, TWO_PI);
+                float out = gs.randRange(3.2f, 13.5f);
+                float up  = gs.randRange(2.0f, 10.5f);
+                Vec3 col = RAINBOW[i % 6];
+                spawnParticle(gs, center + Vec3{gs.randRange(-0.3f, 0.3f), gs.randRange(-0.5f, 0.5f), gs.randRange(-0.3f, 0.3f)},
+                              {std::cos(theta) * out, up, std::sin(theta) * out},
+                              col, gs.randRange(0.09f, 0.18f), gs.randRange(0.55f, 1.15f), 0.26f);
+            }
+            for (int i = 0; i < 10; ++i) {
+                if (static_cast<int>(gs.gibs.size()) >= MAX_GIBS) {
+                    gs.gibs.erase(gs.gibs.begin());
+                }
+                float theta = gs.randRange(0.0f, TWO_PI);
+                float out = gs.randRange(3.0f, 10.0f);
+                Gib g;
+                g.pos = center + Vec3{gs.randRange(-0.25f, 0.25f), gs.randRange(-0.4f, 0.4f), gs.randRange(-0.25f, 0.25f)};
+                g.vel = {std::cos(theta) * out, gs.randRange(5.0f, 11.5f), std::sin(theta) * out};
+                g.rot = {gs.randRange(0.0f, TWO_PI), gs.randRange(0.0f, TWO_PI), gs.randRange(0.0f, TWO_PI)};
+                g.angVel = {gs.randRange(-15.0f, 15.0f), gs.randRange(-15.0f, 15.0f), gs.randRange(-15.0f, 15.0f)};
+                g.color = RAINBOW[i % 6];
+                g.scale = {0.20f, 0.04f, 0.14f};
+                g.life = gs.randRange(3.5f, 5.2f);
+                gs.gibs.push_back(g);
+            }
+            break;
+        }
+        case 3: {
+            // 3: VOID IMPLOSION — purple-black collapsing ring + dark burst!
+            Vec3 violet = {0.58f, 0.16f, 1.00f};
+            Vec3 dark   = {0.10f, 0.04f, 0.18f};
+            spawnShockwave(gs, center, {0.0f, 1.0f, 0.0f}, violet, 4.8f, 0.46f);
+            spawnShockwave(gs, center, {0.0f, 0.707f, 0.707f}, {0.35f, 0.08f, 0.70f}, 3.6f, 0.36f);
+            for (int i = 0; i < 24; ++i) {
+                float theta = gs.randRange(0.0f, TWO_PI);
+                float z = gs.randRange(-1.0f, 1.0f);
+                float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
+                Vec3 dir = {r * std::cos(theta), z, r * std::sin(theta)};
+                Vec3 startPos = center + dir * gs.randRange(1.8f, 3.2f);
+                spawnParticle(gs, startPos, -dir * gs.randRange(6.5f, 10.5f),
+                              (i % 2 == 0) ? violet : dark,
+                              gs.randRange(0.11f, 0.22f), gs.randRange(0.24f, 0.40f), 0.0f);
+            }
+            spawnBurst(gs, center, 22, dark, 2.5f, 10.5f, 0.12f, 0.26f, 0.32f, 0.78f, 0.12f);
+            spawnBurst(gs, center, 16, violet, 4.0f, 13.0f, 0.09f, 0.20f, 0.25f, 0.65f, 0.08f);
+            break;
+        }
+        case 4: {
+            // 4: GOLDEN SHATTER — golden tumbling shards + bright shockwave!
+            Vec3 gold   = {1.00f, 0.84f, 0.18f};
+            Vec3 bright = {1.00f, 0.97f, 0.68f};
+            spawnShockwave(gs, center, {0.0f, 1.0f, 0.0f}, gold, 5.2f, 0.48f);
+            spawnShockwave(gs, center, {0.707f, 0.707f, 0.0f}, bright, 4.0f, 0.36f);
+            spawnBurst(gs, center, 24, gold, 4.0f, 14.5f, 0.09f, 0.21f, 0.30f, 0.80f, 0.35f);
+            spawnBurst(gs, center, 14, bright, 2.5f, 9.5f, 0.08f, 0.16f, 0.18f, 0.48f, 0.10f);
+            for (int i = 0; i < 14; ++i) {
+                if (static_cast<int>(gs.gibs.size()) >= MAX_GIBS) {
+                    gs.gibs.erase(gs.gibs.begin());
+                }
+                float theta = gs.randRange(0.0f, TWO_PI);
+                float up  = gs.randRange(4.5f, 12.0f);
+                float out = gs.randRange(3.5f, 11.0f);
+                Gib g;
+                g.pos = center + Vec3{gs.randRange(-0.28f, 0.28f), gs.randRange(-0.45f, 0.45f), gs.randRange(-0.28f, 0.28f)};
+                g.vel = victim.vel * 0.30f + Vec3{std::cos(theta) * out, up, std::sin(theta) * out};
+                g.rot = {gs.randRange(0.0f, TWO_PI), gs.randRange(0.0f, TWO_PI), gs.randRange(0.0f, TWO_PI)};
+                g.angVel = {gs.randRange(-14.0f, 14.0f), gs.randRange(-14.0f, 14.0f), gs.randRange(-14.0f, 14.0f)};
+                g.color = (i % 3 == 0) ? bright : gold;
+                float sc = gs.randRange(0.14f, 0.26f);
+                g.scale = {sc * 0.55f, sc * 1.45f, sc * 0.55f};
+                g.life = gs.randRange(4.0f, 6.0f);
+                gs.gibs.push_back(g);
+            }
+            break;
+        }
+        case 0:
+        default: {
+            // 0: CLASSIC GIBS
+            spawnGibs(gs, center, victim.vel, victim.accentColor);
+            spawnBurst(gs, center, 26, {0.95f, 0.15f, 0.12f},
+                       3.5f, 12.0f, 0.10f, 0.24f, 0.30f, 0.75f, 0.65f);
+            spawnShockwave(gs, center, {0.0f, 1.0f, 0.0f}, victim.accentColor, 3.5f, 0.35f);
+            break;
+        }
     }
 }
 
@@ -387,7 +506,7 @@ float raycastAABB(const Vec3& origin, const Vec3& dir, const Vec3& bmin, const V
 
 float raycastFighter(const Vec3& origin, const Vec3& dir, const Fighter& target,
                      float maxDist, float inflate = 0.08f) {
-    if (!target.alive) return -1.0f;
+    if (!target.alive || target.isSpectator) return -1.0f;
     float hw = FIGHTER_HALF_W + inflate;
     float h = fighterHeight(target);
     Vec3 bmin = {target.pos.x - hw, target.pos.y - inflate * 0.25f, target.pos.z - hw};
@@ -403,7 +522,7 @@ inline bool isHeadHit(const Fighter& t, const Vec3& hitPt) {
 // Generous finite vertical cylinder intersection for Arc-Lightning tracking beam
 float raycastFighterCylinder(const Vec3& origin, const Vec3& dir, const Fighter& target,
                              float maxDist, float radius) {
-    if (!target.alive) return -1.0f;
+    if (!target.alive || target.isSpectator) return -1.0f;
     float yMin = target.pos.y - 0.08f;
     float yMax = target.pos.y + fighterHeight(target) + 0.14f;
 
@@ -457,10 +576,29 @@ float distancePointToFighterAABB(const Vec3& pt, const Fighter& f) {
 }
 
 // ----------------------------------------------------------------------------
+// Gun Game Loadout Helper
+// ----------------------------------------------------------------------------
+
+void applyGunGameLoadout(Fighter& f) {
+    f.gunGameTier = std::clamp(f.gunGameTier, 0, WCOUNT - 1);
+    WeaponType wt = GUN_GAME_ORDER[f.gunGameTier];
+    int idx = static_cast<int>(wt);
+    f.hasWeapon.fill(false);
+    f.ammo.fill(0);
+    f.hasWeapon[idx] = true;
+    f.ammo[idx] = (wt == WeaponType::Sword) ? 1 : WEAPON_TABLE[idx].maxAmmo;
+    f.prevWeapon = wt;
+    f.weapon = wt;
+    f.weaponSwitchAnim = 1.0f;
+    f.lightningActive = false;
+}
+
+// ----------------------------------------------------------------------------
 // Match Completion & Persistent Profile Stats / XP Commit
 // ----------------------------------------------------------------------------
 
-void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName, const Vec3& loseBannerCol) {
+void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName,
+                 const Vec3& loseBannerCol, const Fighter* explicitWinner = nullptr) {
     if (gs.screen != GameScreen::Playing) return;
 
     gs.playerWon = playerWon;
@@ -505,6 +643,40 @@ void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName, c
         }
         playerWon = gs.playerWon;
         tourHandled = true;
+    }
+
+    // Resolve winning Fighter metadata for Match Results 3D Victory Pose showcase!
+    const Fighter* showcaseWinner = nullptr;
+    if (gs.battleMode == BattleMode::ArenaTour && gs.tourFinished && !gs.tourPoints.empty()) {
+        forEachFighter(gs, [&](const Fighter& f) {
+            if (!showcaseWinner && f.name == gs.winnerName) showcaseWinner = &f;
+        });
+    }
+    if (!showcaseWinner && explicitWinner) {
+        showcaseWinner = explicitWinner;
+    }
+    if (!showcaseWinner) {
+        forEachFighter(gs, [&](const Fighter& f) {
+            if (!showcaseWinner && f.name == gs.winnerName) showcaseWinner = &f;
+        });
+    }
+    if (!showcaseWinner && isTeamMode(gs.battleMode)) {
+        int winTeam = (gs.teamScore[0] >= gs.teamScore[1]) ? 1 : 2;
+        int bestFrags = -1;
+        forEachFighter(gs, [&](const Fighter& f) {
+            if (f.team == winTeam && f.frags > bestFrags) {
+                bestFrags = f.frags;
+                showcaseWinner = &f;
+            }
+        });
+    }
+    if (!showcaseWinner) {
+        showcaseWinner = &gs.player;
+    }
+    gs.winnerFighterId = showcaseWinner->id;
+    gs.winnerConfig = showcaseWinner->custom;
+    if (gs.winnerConfig.callsign.empty()) {
+        gs.winnerConfig.callsign = showcaseWinner->name;
     }
 
     if (tourHandled) {
@@ -555,9 +727,9 @@ void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName, c
 
 int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage,
                 const Vec3& sourcePos, const DamageMeta& meta) {
-    if (!victim.alive || rawDamage <= 0) return 0;
+    if (!victim.alive || victim.isSpectator || rawDamage <= 0) return 0;
 
-    // Prevent friendly fire between allies in VsTeamBots & CaptureTheFlag modes
+    // Prevent friendly fire between allies in team modes & VsTeamBots
     if (attacker && attacker != &victim && !gs.areEnemies(*attacker, victim)) {
         return 0;
     }
@@ -616,7 +788,6 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
 
     if (attacker && attacker != &victim) {
         attacker->damageDealt += rawDamage;
-        if (meta.isHeadshot) attacker->headshotHits++;
 
         // Vampiric Mutator: heal attacker by 35% of damage dealt (up to 150 HP)!
         if (gs.mutatorMode == MutatorMode::Vampiric && attacker->alive && attacker->health < 150) {
@@ -626,7 +797,8 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                        1.0f, 3.8f, 0.06f, 0.11f, 0.14f, 0.30f, -0.15f);
         }
 
-        // Quake damage-scaled hitbeep & hitmarker for local player
+        // Quake damage-scaled hitbeep & hitmarker for local player.
+        // CRITICAL: Headshot marker ONLY shown on headshot KILLS!
         if (isLocalPlayer(gs, *attacker)) {
             SoundId beep = SoundId::HitBeepLow;
             float beepVol = (rawDamage <= 13) ? 0.58f : 0.85f;
@@ -638,9 +810,9 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
             gs.pushSound(beep, beepVol, 1.0f, 0.0f);
             gs.hitmarkerTimer = 0.22f;
             gs.hitmarkerKill = killed;
-            if (meta.isHeadshot) {
-                gs.headshotMarkerTimer = 0.55f;
-                gs.pushSound(SoundId::HitBeepHigh, 0.75f, 1.35f, 0.0f);
+            if (killed && meta.isHeadshot) {
+                gs.headshotMarkerTimer = 0.45f;
+                gs.pushSound(SoundId::HitBeepHigh, 0.78f, 1.38f, 0.0f);
             }
         }
     }
@@ -658,6 +830,14 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
         victim.isSlamming = false;
         victim.isSliding = false;
         victim.slideTimer = 0.0f;
+        victim.isWallRiding = false;
+        victim.wallRideTimer = 0.0f;
+        victim.wallRideRoll = 0.0f;
+        victim.grappleActive = false;
+        victim.grappleTimer = 0.0f;
+        victim.swordParryTimer = 0.0f;
+        victim.inspectAnim = 0.0f;
+        victim.slideBlowback = 0.0f;
         victim.lightningActive = false;
         victim.quadTimer = 0.0f;
         victim.shieldHP = 0;
@@ -666,16 +846,16 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
         victim.activeCharges = 0;
         victim.activeUseCooldown = 0.0f;
 
-        spawnGibs(gs, victim.centerPos(), victim.vel, victim.accentColor);
-        spawnBurst(gs, victim.centerPos(), 26, {0.95f, 0.15f, 0.12f},
-                   3.5f, 12.0f, 0.10f, 0.24f, 0.30f, 0.75f, 0.65f);
-        spawnShockwave(gs, victim.centerPos(), {0.0f, 1.0f, 0.0f}, victim.accentColor, 3.5f, 0.35f);
+        // Spawn attacker's equipped 3D Kill Effect!
+        int killFx = (attacker && attacker != &victim) ? attacker->custom.killEffect : 0;
+        spawnKillEffect(gs, victim, killFx);
 
         if (attacker && attacker != &victim) {
             attacker->frags++;
             attacker->killStreak++;
 
             const bool attackerIsLocal = isLocalPlayer(gs, *attacker);
+            std::string skinUnlockMsg;
             if (attackerIsLocal) {
                 if (attacker->killStreak > gs.profileStats.bestKillStreak) {
                     gs.profileStats.bestKillStreak = attacker->killStreak;
@@ -684,7 +864,23 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                     int wIdx = static_cast<int>(meta.weaponType);
                     if (wIdx >= 0 && wIdx < WCOUNT) {
                         gs.profileStats.weaponKills[wIdx]++;
+                        int wk = gs.profileStats.weaponKills[wIdx];
+                        for (int s = 1; s < WEAPON_SKIN_COUNT; ++s) {
+                            if (wk == WEAPON_SKIN_KILLS[s]) {
+                                skinUnlockMsg = "SKIN UNLOCKED: " + std::string(WEAPON_SKIN_NAMES[s]) +
+                                                " FOR " + std::string(WEAPON_TABLE[wIdx].name) + "!";
+                                break;
+                            }
+                        }
                     }
+                }
+            }
+
+            // Headshot kill counters (ONLY incremented on headshot KILLS!)
+            if (meta.isHeadshot) {
+                attacker->headshots++;
+                if (attackerIsLocal) {
+                    gs.profileStats.totalHeadshots++;
                 }
             }
 
@@ -719,7 +915,6 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medal = MedalType::CoreNuke;
                 medalLabel = "CORE NUKE!";
                 medalColor = {1.00f, 0.88f, 0.18f};
-                // Core Nuke medal & +150 XP already awarded on detonation
                 medalXP = 0;
             } else if (isFirstBlood) {
                 medal = MedalType::FirstBlood;
@@ -770,8 +965,6 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medalXP = 75;
                 hasAnnouncer = true;
                 announcerSnd = SoundId::AnnounceHeadshot;
-                attacker->headshots++;
-                if (attackerIsLocal) gs.profileStats.totalHeadshots++;
             } else if (meta.isAirshot) {
                 medal = MedalType::Airshot;
                 medalLabel = "AIRSHOT!";
@@ -794,8 +987,6 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medalLabel = "RAIL SNIPE!";
                 medalColor = {0.78f, 0.36f, 1.00f};
                 medalXP = 75;
-                hasAnnouncer = true;
-                announcerSnd = SoundId::AnnounceHeadshot;
             } else if (attacker->isSliding) {
                 medal = MedalType::SlideKill;
                 medalLabel = "SLIDE KILL!";
@@ -864,6 +1055,13 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 } else if (meta.isReflected) {
                     gs.setBanner("REFLECTED FRAG!", {0.20f, 1.0f, 0.95f}, 2.0f);
                 }
+
+                // Celebratory gold banner & feed when unlocking a new Weapon Skin (5/15/30/50 kills)!
+                if (!skinUnlockMsg.empty()) {
+                    gs.setBanner(skinUnlockMsg, {1.00f, 0.88f, 0.20f}, 3.2f);
+                    gs.pushFeed(skinUnlockMsg, {1.00f, 0.88f, 0.20f});
+                    gs.pushSound(SoundId::AirshotChime, 0.96f, 1.22f, 0.0f);
+                }
             } else if (victimIsLocal) {
                 gs.pushSound(SoundId::FragDeath, 0.92f, 1.0f, 0.0f);
                 gs.setBanner("FRAGGED BY " + attacker->name, attacker->accentColor, 1.9f);
@@ -885,18 +1083,76 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 }
             }
 
-            // Frag-based MatchPoint & MatchOver (skipped in CaptureTheFlag, which wins by flag captures!)
-            if (gs.battleMode != BattleMode::CaptureTheFlag && gs.screen == GameScreen::Playing) {
-                if (attacker->frags >= gs.fragLimit) {
-                    bool won = attackerIsLocal || (gs.battleMode == BattleMode::VsTeamBots && !attacker->isBot);
-                    finishMatch(gs, won, attacker->name, attacker->accentColor);
-                } else if (!gs.matchPointAnnounced &&
-                           attacker->frags >= std::max(1, gs.fragLimit - 2)) {
-                    gs.matchPointAnnounced = true;
-                    gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
-                    gs.pushFeed("MATCH POINT! " + attacker->name + " NEEDS " +
-                                std::to_string(gs.fragLimit - attacker->frags) + " MORE!",
-                                {1.00f, 0.34f, 0.22f});
+            // Mode-specific win / scoring rules on enemy kill
+            if (gs.screen == GameScreen::Playing) {
+                if (gs.battleMode == BattleMode::TeamDeathmatch) {
+                    if (attacker->team == 1 || attacker->team == 2) {
+                        int tIdx = attacker->team - 1;
+                        gs.teamScore[tIdx]++;
+                        std::string teamName = (attacker->team == 1) ? "RED TEAM" : "BLUE TEAM";
+                        Vec3 teamCol = (attacker->team == 1) ? Vec3{1.00f, 0.24f, 0.28f} : Vec3{0.18f, 0.70f, 1.00f};
+                        if (gs.teamScore[tIdx] >= gs.fragLimit) {
+                            bool won = (attacker->team == gs.player.team);
+                            finishMatch(gs, won, teamName, teamCol, attacker);
+                        } else if (!gs.matchPointAnnounced &&
+                                   gs.teamScore[tIdx] >= std::max(1, gs.fragLimit - 2)) {
+                            gs.matchPointAnnounced = true;
+                            gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
+                            gs.pushFeed("MATCH POINT! " + teamName + " NEEDS " +
+                                        std::to_string(gs.fragLimit - gs.teamScore[tIdx]) + " MORE!",
+                                        {1.00f, 0.34f, 0.22f});
+                        }
+                    }
+                } else if (gs.battleMode == BattleMode::GunGame) {
+                    // Melee/Katana kill demotes victim by 1 tier!
+                    if ((meta.isMelee || (meta.hasWeaponType && meta.weaponType == WeaponType::Sword)) &&
+                        victim.gunGameTier > 0) {
+                        victim.gunGameTier = std::max(0, victim.gunGameTier - 1);
+                        gs.pushFeed(victim.name + " DEMOTED TO TIER " +
+                                    std::to_string(victim.gunGameTier + 1) + "/12!",
+                                    {1.00f, 0.35f, 0.25f});
+                        if (victimIsLocal) {
+                            gs.setBanner("DEMOTED! TIER " + std::to_string(victim.gunGameTier + 1) + "/12",
+                                         {1.00f, 0.28f, 0.24f}, 2.2f);
+                        }
+                    }
+
+                    // Attacker advances tier; killing at Tier 11 (Rift Katana) wins the match!
+                    if (attacker->gunGameTier >= WCOUNT - 1) {
+                        finishMatch(gs, attackerIsLocal, attacker->name, attacker->accentColor, attacker);
+                    } else {
+                        attacker->gunGameTier++;
+                        applyGunGameLoadout(*attacker);
+                        const WeaponStats& nextWs = WEAPON_TABLE[static_cast<int>(GUN_GAME_ORDER[attacker->gunGameTier])];
+                        std::string tierLabel = "TIER " + std::to_string(attacker->gunGameTier + 1) + "/12: " +
+                                                std::string(nextWs.name);
+                        if (attackerIsLocal) {
+                            gs.setBanner(tierLabel, {1.00f, 0.88f, 0.22f}, 2.2f);
+                            gs.pushFeed(tierLabel, {1.00f, 0.88f, 0.22f});
+                            gs.pushSound(SoundId::AirshotChime, 0.88f, 1.16f, 0.0f);
+                        } else {
+                            gs.pushFeed(attacker->name + " -> " + tierLabel, attacker->accentColor);
+                        }
+                        if (!gs.matchPointAnnounced && attacker->gunGameTier == WCOUNT - 1) {
+                            gs.matchPointAnnounced = true;
+                            gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
+                            gs.pushFeed("FINAL TIER! " + attacker->name + " HAS THE RIFT KATANA!",
+                                        {1.00f, 0.34f, 0.22f});
+                        }
+                    }
+                } else if (!isCtfMode(gs.battleMode) && gs.battleMode != BattleMode::LastManStanding) {
+                    // FFA, VsTeamBots, ArenaTour: frag-limit win
+                    if (attacker->frags >= gs.fragLimit) {
+                        bool won = attackerIsLocal || (gs.battleMode == BattleMode::VsTeamBots && !attacker->isBot);
+                        finishMatch(gs, won, attacker->name, attacker->accentColor, attacker);
+                    } else if (!gs.matchPointAnnounced &&
+                               attacker->frags >= std::max(1, gs.fragLimit - 2)) {
+                        gs.matchPointAnnounced = true;
+                        gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
+                        gs.pushFeed("MATCH POINT! " + attacker->name + " NEEDS " +
+                                    std::to_string(gs.fragLimit - attacker->frags) + " MORE!",
+                                    {1.00f, 0.34f, 0.22f});
+                    }
                 }
             }
         } else {
@@ -912,6 +1168,45 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
             }
             if (victimIsLocal) {
                 gs.pushSound(SoundId::FragDeath, 0.90f, 1.0f, 0.0f);
+            }
+        }
+
+        // Last Man Standing: decrement victim lives on ANY death; eliminate at 0 lives!
+        if (gs.battleMode == BattleMode::LastManStanding && gs.screen == GameScreen::Playing) {
+            victim.livesLeft = std::max(0, victim.livesLeft - 1);
+            if (victim.livesLeft <= 0) {
+                victim.isSpectator = true;
+                victim.alive = false;
+                victim.respawnTimer = 9999.0f;
+                gs.pushFeed(victim.name + " ELIMINATED!", {1.00f, 0.26f, 0.24f});
+                if (victimIsLocal) {
+                    gs.setBanner("ELIMINATED! SPECTATING", {1.00f, 0.26f, 0.24f}, 3.0f);
+                }
+
+                int totalParticipants = 1 + static_cast<int>(gs.bots.size());
+                int remaining = 0;
+                Fighter* survivor = nullptr;
+                forEachFighter(gs, [&](Fighter& cand) {
+                    if (!cand.isSpectator) {
+                        remaining++;
+                        survivor = &cand;
+                    }
+                });
+                if (victimIsLocal && survivor) {
+                    gs.spectateTargetId = survivor->id;
+                }
+                if (totalParticipants >= 2 && remaining == 1 && survivor) {
+                    finishMatch(gs, isLocalPlayer(gs, *survivor), survivor->name, survivor->accentColor, survivor);
+                } else if (totalParticipants >= 2 && remaining == 0) {
+                    Fighter* winF = (attacker && attacker != &victim) ? attacker : &gs.player;
+                    finishMatch(gs, isLocalPlayer(gs, *winF), winF->name, winF->accentColor, winF);
+                } else if (!gs.matchPointAnnounced && totalParticipants >= 2 && remaining == 2) {
+                    gs.matchPointAnnounced = true;
+                    gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
+                    gs.pushFeed("FINAL TWO FIGHTERS REMAINING!", {1.00f, 0.34f, 0.22f});
+                }
+            } else if (victimIsLocal) {
+                gs.pushFeed("LIVES REMAINING: " + std::to_string(victim.livesLeft), {1.00f, 0.78f, 0.22f});
             }
         }
     }
@@ -1158,6 +1453,10 @@ void triggerCoreNukeExplosion(GameState& gs, const Vec3& nukePos, const Projecti
 // ----------------------------------------------------------------------------
 
 void handleWeaponSwitch(GameState& gs, Fighter& f, const PlayerInput& in) {
+    if (gs.battleMode == BattleMode::GunGame || isInstagibActive(gs)) {
+        return;
+    }
+
     int cur = static_cast<int>(f.weapon);
     int desired = cur;
 
@@ -1185,6 +1484,7 @@ void handleWeaponSwitch(GameState& gs, Fighter& f, const PlayerInput& in) {
         f.prevWeapon = f.weapon;
         f.weapon = static_cast<WeaponType>(desired);
         f.weaponSwitchAnim = 1.0f;
+        f.inspectAnim = 0.0f;
         f.fireCooldown = std::max(f.fireCooldown, 0.14f);
         f.lightningActive = false;
         if (isLocalPlayer(gs, f)) {
@@ -1194,8 +1494,20 @@ void handleWeaponSwitch(GameState& gs, Fighter& f, const PlayerInput& in) {
 }
 
 void ensureHasAmmoOrSwitch(GameState& gs, Fighter& f) {
-    if (gs.mutatorMode == MutatorMode::InstagibRail) {
+    if (gs.battleMode == BattleMode::GunGame) {
+        int tier = std::clamp(f.gunGameTier, 0, WCOUNT - 1);
+        WeaponType wt = GUN_GAME_ORDER[tier];
+        int idx = static_cast<int>(wt);
+        if (!f.hasWeapon[idx] || f.weapon != wt) {
+            applyGunGameLoadout(f);
+        }
+        f.ammo[idx] = (wt == WeaponType::Sword) ? 1 : WEAPON_TABLE[idx].maxAmmo;
+        return;
+    }
+
+    if (isInstagibActive(gs)) {
         int rIdx = static_cast<int>(WeaponType::Railgun);
+        f.hasWeapon.fill(false);
         f.hasWeapon[rIdx] = true;
         f.ammo[rIdx] = 999;
         f.weapon = WeaponType::Railgun;
@@ -1274,47 +1586,178 @@ LightningRayResult traceLightningBeam(GameState& gs, const Fighter& shooter,
     return res;
 }
 
-// Short-range frontal melee (quick bash on mouse side button, or the Rift Katana's swing).
+// Rift Katana parry window: deflect enemy projectiles within 2.6m in front back at their owner at 1.35x speed!
+void tryKatanaParry(GameState& gs, Fighter& f) {
+    if (!f.alive || f.isSpectator || f.swordParryTimer <= 0.0f) return;
+    Vec3 eye = f.eyePos();
+    Vec3 look = forwardDir(f.yaw, f.pitch);
+    bool parriedAny = false;
+
+    for (auto& p : gs.projectiles) {
+        if (p.ownerId == f.id) continue;
+        Fighter* origOwner = gs.getFighterById(p.ownerId);
+        if (origOwner && !gs.areEnemies(f, *origOwner)) continue;
+
+        Vec3 toP = p.pos - eye;
+        float d = length(toP);
+        if (d <= 2.6f && (d < 0.95f || dot(toP / std::max(d, 1e-4f), look) > 0.12f)) {
+            p.ownerId = f.id;
+            p.reflected = true;
+            float spd = length(p.vel) * 1.35f;
+            Vec3 reflDir = look;
+            if (origOwner && origOwner->alive && !origOwner->isSpectator) {
+                Vec3 toOwner = origOwner->centerPos() - p.pos;
+                float dOwner = length(toOwner);
+                if (dOwner > 1e-4f) {
+                    reflDir = toOwner / dOwner;
+                }
+            }
+            p.vel = reflDir * spd;
+            p.life = std::max(p.life, 3.8f);
+            parriedAny = true;
+
+            spawnBurst(gs, p.pos, 16, {0.45f, 0.96f, 1.00f},
+                       3.0f, 11.0f, 0.07f, 0.16f, 0.14f, 0.34f, 0.15f);
+            spawnShockwave(gs, p.pos, reflDir, {0.45f, 0.96f, 1.00f}, 2.2f, 0.22f);
+        }
+    }
+
+    if (parriedAny) {
+        pushSpatialSound(gs, SoundId::RepulsorReflect, eye, 1.0f, 1.18f, 46.0f);
+        if (isLocalPlayer(gs, f)) {
+            gs.setBanner("KATANA PARRY!", {0.45f, 0.96f, 1.00f}, 1.8f);
+        }
+        gs.pushFeed(f.name + " PARRIED A PROJECTILE!", {0.45f, 0.96f, 1.00f});
+    }
+}
+
+// Short-range frontal melee (quick bash on mouse side button, or the Rift Katana's lunge + parry cleave).
 void performMelee(GameState& gs, Fighter& f, int damage, float range, bool isSword) {
     Vec3 eye = f.eyePos();
     Vec3 aim = forwardDir(f.yaw, f.pitch);
     f.meleeAnim = 1.0f;
-    float quadMult = (f.quadTimer > 0.0f) ? QUAD_MULT : 1.0f;
-    Fighter* best = nullptr;
-    float bestD = range + 1.0f;
-    forEachFighter(gs, [&](Fighter& cand) {
-        if (!cand.alive || &cand == &f || !gs.areEnemies(f, cand)) return;
-        Vec3 to = cand.centerPos() - eye;
-        float d = distancePointToFighterAABB(eye, cand);
-        if (d > range) return;
-        float len = length(to);
-        if (len > 1e-3f && dot(to / len, aim) < (isSword ? 0.45f : 0.55f)) return; // must be in front
-        if (!hasLineOfSight(gs.map, eye, cand.centerPos())) return;
-        if (d < bestD) { bestD = d; best = &cand; }
-    });
-    Vec3 col = isSword ? Vec3{0.55f, 0.95f, 1.0f} : Vec3{1.0f, 0.9f, 0.7f};
-    if (best) {
-        f.shotsHit++;
-        best->vel += aim * (isSword ? 7.5f : 5.5f) + Vec3{0.0f, 2.2f, 0.0f};
-        DamageMeta meta;
-        meta.cause = isSword ? "RIFT KATANA" : "MELEE BASH";
-        meta.weaponShort = isSword ? "SWD" : "MLE";
-        meta.isMelee = true;
-        if (isSword) { meta.weaponType = WeaponType::Sword; meta.hasWeaponType = true; }
-        int dmg = static_cast<int>(std::lround(static_cast<float>(damage) * quadMult));
-        Vec3 hitPt = eye + aim * std::max(0.3f, bestD);
-        applyDamage(gs, *best, &f, dmg, eye, meta);
-        spawnBurst(gs, hitPt, isSword ? 14 : 8, col, 2.0f, 8.0f, 0.05f, 0.12f, 0.10f, 0.26f, 0.2f);
-        pushSpatialSound(gs, SoundId::HitBeepMid, eye, 0.85f, isSword ? 0.65f : 0.5f, 30.0f);
-    } else {
-        pushSpatialSound(gs, SoundId::SlideStart, eye, 0.55f, isSword ? 1.6f : 1.3f, 26.0f);
+    f.inspectAnim = 0.0f;
+
+    if (isSword) {
+        // Alternate diagonal slash combo & open 0.18s projectile parry window!
+        f.swordCombo = 1 - f.swordCombo;
+        f.swordParryTimer = 0.18f;
+
+        // Snappy forward blade-lunge impulse (+6.5 m/s along forwardFlat(yaw) within cap!)
+        Vec3 lungeDir = forwardFlat(f.yaw);
+        float lungeCap = (isHyperSpeedActive(gs) ? MAX_HASTE_SPEED : MAX_AIR_SPEED) * 0.85f;
+        float curProj = f.vel.x * lungeDir.x + f.vel.z * lungeDir.z;
+        if (curProj < lungeCap) {
+            float add = std::min(6.5f, lungeCap - curProj);
+            f.vel.x += lungeDir.x * add;
+            f.vel.z += lungeDir.z * add;
+            if (!f.onGround) {
+                f.vel.y = std::max(f.vel.y, 1.6f);
+            }
+        }
+
+        // Immediate parry check on swing frame!
+        tryKatanaParry(gs, f);
+
+        pushSpatialSound(gs, SoundId::SwordSlash, eye, 0.90f,
+                         (f.swordCombo == 0) ? gs.randRange(0.96f, 1.04f) : gs.randRange(1.06f, 1.14f), 34.0f);
     }
-    // Visible swing arc
+
+    float quadMult = (f.quadTimer > 0.0f) ? QUAD_MULT : 1.0f;
+    Vec3 col = isSword ? Vec3{0.45f, 0.96f, 1.00f} : Vec3{1.0f, 0.9f, 0.7f};
+
+    bool hitAny = false;
+    if (isSword) {
+        // Generous Rift Katana cleave arc (85 base, 130 on head/backstab cleave!)
+        Vec3 attackerFwd = forwardFlat(f.yaw);
+        forEachFighter(gs, [&](Fighter& cand) {
+            if (!cand.alive || cand.isSpectator || &cand == &f || !gs.areEnemies(f, cand)) return;
+            Vec3 to = cand.centerPos() - eye;
+            float d = distancePointToFighterAABB(eye, cand);
+            if (d > range) return;
+            float len = length(to);
+            if (len > 1e-3f && dot(to / len, aim) < 0.35f) return;
+            if (!hasLineOfSight(gs.map, eye, cand.centerPos())) return;
+
+            hitAny = true;
+            f.shotsHit++;
+            Vec3 hitPt = eye + aim * std::max(0.35f, d);
+            bool headCleave = isHeadHit(cand, hitPt);
+            Vec3 toFlat = {cand.pos.x - f.pos.x, 0.0f, cand.pos.z - f.pos.z};
+            float flatLen = lengthXZ(toFlat);
+            Vec3 candFwd = forwardFlat(cand.yaw);
+            bool backstab = (flatLen > 0.1f) &&
+                            (dot(candFwd, attackerFwd) > 0.45f) &&
+                            (dot(toFlat / flatLen, candFwd) > 0.25f);
+
+            int baseDmg = (headCleave || backstab) ? 130 : damage;
+            int dmg = static_cast<int>(std::lround(static_cast<float>(baseDmg) * quadMult));
+
+            cand.vel += aim * 8.5f + Vec3{0.0f, 2.8f, 0.0f};
+            cand.onGround = false;
+
+            DamageMeta meta;
+            meta.cause = backstab ? "KATANA BACKSTAB" : "RIFT KATANA";
+            meta.weaponShort = "SWD";
+            meta.weaponType = WeaponType::Sword;
+            meta.hasWeaponType = true;
+            meta.isMelee = true;
+            meta.isHeadshot = headCleave;
+            applyDamage(gs, cand, &f, dmg, eye, meta);
+
+            Vec3 sparkCol = (headCleave || backstab) ? Vec3{1.0f, 0.35f, 0.25f} : col;
+            spawnBurst(gs, hitPt, (headCleave || backstab) ? 20 : 14, sparkCol,
+                       2.5f, 9.5f, 0.06f, 0.14f, 0.12f, 0.30f, 0.20f);
+        });
+
+        if (hitAny) {
+            pushSpatialSound(gs, SoundId::SwordHit, eye, 0.96f, gs.randRange(0.94f, 1.08f), 38.0f);
+            if (isLocalPlayer(gs, f)) {
+                gs.screenShake = std::max(gs.screenShake, 0.12f);
+            }
+        }
+    } else {
+        // Quick Melee Bash (V5.0 preserved!)
+        Fighter* best = nullptr;
+        float bestD = range + 1.0f;
+        forEachFighter(gs, [&](Fighter& cand) {
+            if (!cand.alive || cand.isSpectator || &cand == &f || !gs.areEnemies(f, cand)) return;
+            Vec3 to = cand.centerPos() - eye;
+            float d = distancePointToFighterAABB(eye, cand);
+            if (d > range) return;
+            float len = length(to);
+            if (len > 1e-3f && dot(to / len, aim) < 0.55f) return;
+            if (!hasLineOfSight(gs.map, eye, cand.centerPos())) return;
+            if (d < bestD) { bestD = d; best = &cand; }
+        });
+
+        if (best) {
+            f.shotsHit++;
+            best->vel += aim * 5.5f + Vec3{0.0f, 2.2f, 0.0f};
+            DamageMeta meta;
+            meta.cause = "MELEE BASH";
+            meta.weaponShort = "MLE";
+            meta.isMelee = true;
+            int dmg = static_cast<int>(std::lround(static_cast<float>(damage) * quadMult));
+            Vec3 hitPt = eye + aim * std::max(0.3f, bestD);
+            applyDamage(gs, *best, &f, dmg, eye, meta);
+            spawnBurst(gs, hitPt, 8, col, 2.0f, 8.0f, 0.05f, 0.12f, 0.10f, 0.26f, 0.2f);
+            pushSpatialSound(gs, SoundId::HitBeepMid, eye, 0.85f, 0.5f, 30.0f);
+        } else {
+            pushSpatialSound(gs, SoundId::SlideStart, eye, 0.55f, 1.3f, 26.0f);
+        }
+    }
+
+    // Visible diagonal swing arc (alternates slash angle on swordCombo!)
     Vec3 right = rightDir(f.yaw);
-    for (int i = 0; i < (isSword ? 9 : 5); ++i) {
-        float a = -0.7f + 1.4f * static_cast<float>(i) / (isSword ? 8.0f : 4.0f);
-        Vec3 p = eye + aim * (range * 0.6f) + right * (a * range * 0.5f) - Vec3{0.0f, 0.15f, 0.0f};
-        spawnParticle(gs, p, aim * 2.0f + right * (a * 3.0f), col, 0.07f, 0.18f, 0.0f);
+    Vec3 up = normalize(cross(right, aim));
+    float diagSign = (isSword && f.swordCombo == 1) ? -1.0f : 1.0f;
+    for (int i = 0; i < (isSword ? 11 : 5); ++i) {
+        float frac = static_cast<float>(i) / (isSword ? 10.0f : 4.0f);
+        float a = (-0.85f + 1.70f * frac) * diagSign;
+        float vOff = isSword ? (a * 0.28f) : -0.15f;
+        Vec3 p = eye + aim * (range * 0.58f) + right * (a * range * 0.44f) + up * vOff;
+        spawnParticle(gs, p, aim * 2.6f + right * (a * 3.4f), col, isSword ? 0.08f : 0.07f, 0.18f, 0.0f);
     }
 }
 
@@ -1324,6 +1767,8 @@ void fireWeapon(GameState& gs, Fighter& f) {
     const WeaponStats& stats = WEAPON_TABLE[wIdx];
     if (!f.hasWeapon[wIdx] || f.ammo[wIdx] < stats.ammoPerShot) return;
 
+    f.inspectAnim = 0.0f;
+
     if (isMeleeWeapon(f.weapon)) {
         f.fireCooldown = stats.fireInterval / (isHyperSpeedActive(gs) ? 1.32f : 1.0f);
         f.shotsFired++;
@@ -1331,10 +1776,12 @@ void fireWeapon(GameState& gs, Fighter& f) {
         return;
     }
 
-    if (gs.mutatorMode != MutatorMode::InstagibRail) {
-        f.ammo[wIdx] -= stats.ammoPerShot;
-    } else {
+    if (gs.battleMode == BattleMode::GunGame) {
+        f.ammo[wIdx] = stats.maxAmmo;
+    } else if (isInstagibActive(gs)) {
         f.ammo[wIdx] = 999;
+    } else {
+        f.ammo[wIdx] -= stats.ammoPerShot;
     }
     f.shotsFired++;
 
@@ -1350,8 +1797,9 @@ void fireWeapon(GameState& gs, Fighter& f) {
         f.muzzleFlashTimer = 0.10f;
         f.weaponRecoil = 0.28f * zoomScale;
     } else if (f.weapon == WeaponType::DesertEagle) {
-        f.muzzleFlashTimer = 0.07f;
-        f.weaponRecoil = 1.15f * zoomScale;
+        f.muzzleFlashTimer = 0.075f;
+        f.weaponRecoil = 1.18f * zoomScale;
+        f.slideBlowback = 1.0f;
     } else if (f.weapon == WeaponType::Plasma) {
         f.muzzleFlashTimer = 0.055f;
         f.weaponRecoil = 0.45f * zoomScale;
@@ -1533,7 +1981,7 @@ void fireWeapon(GameState& gs, Fighter& f) {
                 nukeIdx = findCoreNukeProjectile(gs, eye, aimDir, maxD, nukeT);
             }
 
-            int baseDmg = (gs.mutatorMode == MutatorMode::InstagibRail) ? 500 : stats.damage;
+            int baseDmg = isInstagibActive(gs) ? 500 : stats.damage;
             int hits = 0;
             float farthestHitD = -1.0f;
             forEachFighter(gs, [&](Fighter& cand) {
@@ -1857,7 +2305,7 @@ void fireWeapon(GameState& gs, Fighter& f) {
         }
 
         case WeaponType::DesertEagle: {
-            // [Z] DESERT EAGLE: heavy precise hand-cannon, 2x damage on headshots
+            // [Z] DESERT EAGLE .50 AE (MAP PICKUP): 52 base dmg, 2.2x headshot = 114 instant kill!
             float spread = 0.004f * zoomScale;
             Vec3 dir = normalize(aimDir + right * gs.randRange(-spread, spread) + up * gs.randRange(-spread, spread));
             constexpr float maxRange = 110.0f;
@@ -1865,33 +2313,33 @@ void fireWeapon(GameState& gs, Fighter& f) {
             float bestD = mapHit.hit ? mapHit.dist : maxRange;
             Fighter* hitTarget = nullptr;
             forEachFighter(gs, [&](Fighter& cand) {
-                if (!cand.alive || !gs.areEnemies(f, cand)) return;
+                if (!cand.alive || cand.isSpectator || !gs.areEnemies(f, cand)) return;
                 float d = raycastFighter(eye, dir, cand, bestD, 0.06f);
                 if (d >= 0.0f && d < bestD) { bestD = d; hitTarget = &cand; }
             });
             Vec3 muzzlePos = safeProjectileSpawnPos(gs.map, f, dir);
             Vec3 impactPt = hitTarget ? (eye + dir * bestD) : (mapHit.hit ? mapHit.point : (eye + dir * maxRange));
             Vec3 tracerCol = (f.quadTimer > 0.0f) ? Vec3{0.92f, 0.40f, 1.0f} : stats.accentColor;
-            gs.railBeams.push_back({muzzlePos, impactPt, tracerCol * 0.8f, 0.10f, 0.10f});
+            gs.railBeams.push_back({muzzlePos, impactPt, tracerCol * 0.85f, 0.11f, 0.11f});
             if (hitTarget) {
                 f.shotsHit++;
                 bool head = isHeadHit(*hitTarget, impactPt);
-                hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 0.9f, 0.0f};
-                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 2.0f : 1.0f)));
+                hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 1.0f, 0.0f};
+                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 2.2f : 1.0f)));
                 DamageMeta meta;
                 meta.cause = "DESERT EAGLE";
                 meta.weaponType = WeaponType::DesertEagle;
                 meta.hasWeaponType = true;
                 meta.isHeadshot = head;
                 applyDamage(gs, *hitTarget, &f, dmg, eye, meta);
-                spawnBurst(gs, impactPt, head ? 12 : 6, head ? Vec3{1.0f, 0.25f, 0.2f} : tracerCol,
-                           2.5f, 9.0f, 0.05f, 0.12f, 0.10f, 0.26f, 0.3f);
+                spawnBurst(gs, impactPt, head ? 14 : 7, head ? Vec3{1.0f, 0.28f, 0.20f} : tracerCol,
+                           2.5f, 9.5f, 0.05f, 0.12f, 0.10f, 0.28f, 0.30f);
             } else if (mapHit.hit) {
                 spawnBurst(gs, mapHit.point + mapHit.normal * 0.03f, 6, tracerCol,
                            2.0f, 8.0f, 0.04f, 0.10f, 0.10f, 0.26f, 0.45f, mapHit.normal * 3.0f);
             }
-            pushSpatialSound(gs, SoundId::RailFire, eye, 0.78f, gs.randRange(1.55f, 1.70f), 60.0f);
-            if (isLocalPlayer(gs, f)) gs.screenShake = std::max(gs.screenShake, 0.10f);
+            pushSpatialSound(gs, SoundId::DeagleFire, eye, 0.94f, gs.randRange(0.96f, 1.05f), 62.0f);
+            if (isLocalPlayer(gs, f)) gs.screenShake = std::max(gs.screenShake, 0.11f);
             break;
         }
 
@@ -1948,6 +2396,43 @@ void triggerGravSlamImpact(GameState& gs, Fighter& f, bool miniGroundPulse = fal
     });
 }
 
+void triggerDoubleJump(GameState& gs, Fighter& f, const Vec3& wishDir) {
+    if (f.heldActive != ActiveAbilityType::DoubleJump || f.activeCharges <= 0 || f.activeUseCooldown > 0.0f) {
+        return;
+    }
+    f.activeCharges--;
+    if (f.activeCharges <= 0) {
+        f.activeCharges = 0;
+        f.heldActive = ActiveAbilityType::None;
+    }
+    f.activeUseCooldown = 0.32f;
+
+    f.vel.y = 11.2f;
+    f.vel.x += wishDir.x * 6.5f;
+    f.vel.z += wishDir.z * 6.5f;
+    float maxSpd = (isHyperSpeedActive(gs) || f.blinkActiveTimer > 0.0f) ? MAX_HASTE_SPEED : MAX_AIR_SPEED;
+    float curXZ = lengthXZ(f.vel);
+    if (curXZ > maxSpd) {
+        float sc = maxSpd / curXZ;
+        f.vel.x *= sc;
+        f.vel.z *= sc;
+    }
+    f.onGround = false;
+    f.isSlamming = false;
+    f.isSliding = false;
+    f.slideTimer = 0.0f;
+    f.isWallRiding = false;
+    f.grappleActive = false;
+    f.grappleTimer = 0.0f;
+
+    Vec3 col = activeAbilityColor(ActiveAbilityType::DoubleJump);
+    Vec3 feet = f.pos + Vec3{0.0f, 0.15f, 0.0f};
+    spawnShockwave(gs, feet, {0.0f, 1.0f, 0.0f}, col, 3.6f, 0.30f);
+    spawnBurst(gs, feet, 20, col, 2.5f, 9.5f, 0.08f, 0.17f, 0.16f, 0.40f, 0.20f, {0.0f, -3.5f, 0.0f});
+    pushSpatialSound(gs, SoundId::DoubleJumpBoost, feet, isLocalPlayer(gs, f) ? 0.96f : 0.72f,
+                     gs.randRange(0.95f, 1.08f), 44.0f);
+}
+
 void handleAbilities(GameState& gs, Fighter& f, const PlayerInput& in, const Vec3& wishDir) {
     // [SHIFT] Permanent Phase Dash (fair 3.8s CD, 24.5 m/s burst, brief 0.08s dodge grace)
     if (in.blinkPressed && f.blinkCooldown <= 0.0f) {
@@ -1956,6 +2441,9 @@ void handleAbilities(GameState& gs, Fighter& f, const PlayerInput& in, const Vec
         f.isSlamming = false;
         f.isSliding = false;
         f.slideTimer = 0.0f;
+        f.isWallRiding = false;
+        f.grappleActive = false;
+        f.grappleTimer = 0.0f;
 
         Vec3 dashDir = (lengthXZ(wishDir) > 0.1f) ? wishDir : forwardFlat(f.yaw);
         float speed = std::max(24.5f, lengthXZ(f.vel) * 1.06f);
@@ -1976,6 +2464,67 @@ void handleAbilities(GameState& gs, Fighter& f, const PlayerInput& in, const Vec
         f.activeCharges > 0 && f.activeUseCooldown <= 0.0f) {
 
         ActiveAbilityType used = f.heldActive;
+
+        // Special case: DoubleJump handles its own charge/cooldown cleanly
+        if (used == ActiveAbilityType::DoubleJump) {
+            triggerDoubleJump(gs, f, wishDir);
+            return;
+        }
+
+        // Special case: Grapple only consumes a charge if raycast hits map or an enemy!
+        if (used == ActiveAbilityType::Grapple) {
+            Vec3 eye = f.eyePos();
+            Vec3 look = forwardDir(f.yaw, f.pitch);
+            RayHit mapHit = raycastMap(gs.map, eye, look, GRAPPLE_MAX_RANGE);
+            float bestD = mapHit.hit ? mapHit.dist : GRAPPLE_MAX_RANGE;
+            bool hitAnything = mapHit.hit;
+            Vec3 hitPt = mapHit.hit ? mapHit.point : Vec3{};
+            Vec3 hitNorm = mapHit.hit ? mapHit.normal : -look;
+            Fighter* hitEnemy = nullptr;
+
+            forEachFighter(gs, [&](Fighter& cand) {
+                if (!cand.alive || cand.isSpectator || !gs.areEnemies(f, cand)) return;
+                float d = raycastFighter(eye, look, cand, bestD, 0.24f);
+                if (d >= 0.0f && d < bestD) {
+                    bestD = d;
+                    hitAnything = true;
+                    hitEnemy = &cand;
+                    hitPt = eye + look * d;
+                    hitNorm = -look;
+                }
+            });
+
+            if (hitAnything && bestD > 1.8f) {
+                f.activeCharges--;
+                if (f.activeCharges <= 0) {
+                    f.activeCharges = 0;
+                    f.heldActive = ActiveAbilityType::None;
+                }
+                f.activeUseCooldown = 0.45f;
+                f.grappleActive = true;
+                f.grapplePoint = hitPt;
+                f.grappleTimer = 1.45f;
+                f.isSliding = false;
+                f.slideTimer = 0.0f;
+                f.isSlamming = false;
+                f.isWallRiding = false;
+                f.onGround = false;
+
+                Vec3 col = activeAbilityColor(ActiveAbilityType::Grapple);
+                spawnShockwave(gs, hitPt, hitNorm, col, 2.4f, 0.28f);
+                spawnBurst(gs, hitPt, 14, col, 2.0f, 8.5f, 0.07f, 0.15f, 0.14f, 0.34f, 0.10f);
+                pushSpatialSound(gs, SoundId::GrappleFire, eye, isLocalPlayer(gs, f) ? 0.96f : 0.75f,
+                                 gs.randRange(0.96f, 1.06f), 48.0f);
+                if (hitEnemy) {
+                    // Slight yank spark on latched enemy
+                    hitEnemy->vel += (-look) * 4.5f + Vec3{0.0f, 2.0f, 0.0f};
+                }
+            } else if (isLocalPlayer(gs, f)) {
+                gs.pushSound(SoundId::MenuClick, 0.45f, 0.65f, 0.0f);
+            }
+            return;
+        }
+
         f.activeCharges--;
         if (f.activeCharges <= 0) {
             f.activeCharges = 0;
@@ -2132,24 +2681,716 @@ void handleAbilities(GameState& gs, Fighter& f, const PlayerInput& in, const Vec
 }
 
 // ----------------------------------------------------------------------------
-// Fighter Movement, CTRL Power-Slide, Air-Turn Shake, Collision, Hazards
+// Deterministic Core Movement (Shared by Authoritative Sim & Client Prediction!)
+// ----------------------------------------------------------------------------
+
+struct MoveEvents {
+    bool startedSlide = false;
+    bool slideSparkTick = false;
+    bool slideJumped = false;
+    bool normalJumped = false;
+    bool wallJumped = false;
+    Vec3 wallJumpContact = {};
+    Vec3 wallJumpNormal = {};
+    bool wallRideSparkTick = false;
+    Vec3 wallRideContact = {};
+    Vec3 wallRideNormal = {};
+    bool grappleSlingshot = false;
+    bool anyJumpConsumed = false;
+    bool wasOnGroundBefore = false;
+    bool landed = false;
+    float landImpactSpeed = 0.0f;
+    bool hitJumpPad = false;
+    Vec3 jumpPadPos = {};
+    bool teleported = false;
+    Vec3 teleportFrom = {};
+    Vec3 teleportTo = {};
+    Vec3 teleportDir = {};
+    Vec3 teleportColor = {};
+    bool fellInVoid = false;
+};
+
+bool probeSideWall(const ArenaMap& map, const Fighter& f, float sideSign, Vec3& outNormal) {
+    Vec3 rDir = rightDir(f.yaw);
+    Vec3 probeOff = rDir * (sideSign * 0.42f);
+    float h = fighterHeight(f);
+    float torsoYMin = f.pos.y + 0.35f;
+    float torsoYMax = f.pos.y + h - 0.25f;
+    Vec3 bmin = {
+        f.pos.x - FIGHTER_HALF_W + probeOff.x,
+        torsoYMin,
+        f.pos.z - FIGHTER_HALF_W + probeOff.z
+    };
+    Vec3 bmax = {
+        f.pos.x + FIGHTER_HALF_W + probeOff.x,
+        torsoYMax,
+        f.pos.z + FIGHTER_HALF_W + probeOff.z
+    };
+    if (!checkBoxCollision(map, bmin, bmax)) {
+        return false;
+    }
+
+    Vec3 accum = {0.0f, 0.0f, 0.0f};
+    for (const auto& br : map.brushes) {
+        if (!br.solid) continue;
+        if (!brushOverlapsAABB(br, bmin, bmax)) continue;
+        Vec3 n = {0.0f, 0.0f, 0.0f};
+        if (f.pos.x <= br.min.x)      n.x = -1.0f;
+        else if (f.pos.x >= br.max.x) n.x =  1.0f;
+        if (f.pos.z <= br.min.z)      n.z = -1.0f;
+        else if (f.pos.z >= br.max.z) n.z =  1.0f;
+        if (lengthSq(n) < 0.5f) {
+            float dxNeg = std::fabs(f.pos.x - br.min.x);
+            float dxPos = std::fabs(f.pos.x - br.max.x);
+            float dzNeg = std::fabs(f.pos.z - br.min.z);
+            float dzPos = std::fabs(f.pos.z - br.max.z);
+            float minD = std::min({dxNeg, dxPos, dzNeg, dzPos});
+            if (minD == dxNeg)      n = {-1.0f, 0.0f,  0.0f};
+            else if (minD == dxPos) n = { 1.0f, 0.0f,  0.0f};
+            else if (minD == dzNeg) n = { 0.0f, 0.0f, -1.0f};
+            else                    n = { 0.0f, 0.0f,  1.0f};
+        } else {
+            n = normalize(n);
+        }
+        accum += n;
+    }
+
+    if (lengthSq(accum) > 1e-4f) {
+        outNormal = normalize(accum);
+    } else {
+        outNormal = normalize(-probeOff);
+    }
+    return true;
+}
+
+void simulateFighterMovementCore(const ArenaMap& map, Fighter& f, const PlayerInput& in,
+                                 float fDt, float rawDt, float gravScale, float speedMult,
+                                 bool applyLook, MoveEvents* ev) {
+    if (!f.alive || f.isSpectator || fDt <= 0.0f) return;
+
+    // Movement cooldowns & camera springs
+    f.slideCooldown     = std::max(0.0f, f.slideCooldown - fDt);
+    f.wallKickCooldown  = std::max(0.0f, f.wallKickCooldown - fDt);
+    f.jumpPadCooldown   = std::max(0.0f, f.jumpPadCooldown - fDt);
+    f.teleportCooldown  = std::max(0.0f, f.teleportCooldown - fDt);
+    f.wallKickRoll     *= std::exp(-9.0f * rawDt);
+    if (std::fabs(f.wallKickRoll) < 0.0005f) f.wallKickRoll = 0.0f;
+    f.landDip          *= std::exp(-12.5f * rawDt);
+    if (std::fabs(f.landDip) < 0.0005f) f.landDip = 0.0f;
+
+    if (applyLook) {
+        f.yaw = wrapAngle(f.yaw + in.yawDelta);
+        f.pitch = clampf(f.pitch + in.pitchDelta, -1.48f, 1.48f);
+    }
+
+    // Wish direction in XZ plane
+    Vec3 fwd = forwardFlat(f.yaw);
+    Vec3 right = rightDir(f.yaw);
+    Vec3 wishVec = fwd * in.moveForward + right * in.moveRight;
+    float wishLen = lengthXZ(wishVec);
+    Vec3 wishDir = (wishLen > 1e-4f) ? (wishVec / wishLen) : Vec3{0.0f, 0.0f, 0.0f};
+    float wishMag = clampf(wishLen, 0.0f, 1.0f);
+
+    float maxGroundSpeed = BASE_RUN_SPEED * speedMult;
+    float wishSpeed = maxGroundSpeed * wishMag;
+    float maxSpd = (speedMult > 1.05f || f.blinkActiveTimer > 0.0f) ? MAX_HASTE_SPEED : MAX_AIR_SPEED;
+
+    auto accelerate = [&](const Vec3& dir, float wSpeed, float accel) {
+        if (wSpeed <= 1e-4f) return;
+        float currentSpeed = f.vel.x * dir.x + f.vel.z * dir.z;
+        float addSpeed = wSpeed - currentSpeed;
+        if (addSpeed <= 0.0f) return;
+        float accelSpeed = accel * fDt * wSpeed;
+        if (accelSpeed > addSpeed) accelSpeed = addSpeed;
+        f.vel.x += accelSpeed * dir.x;
+        f.vel.z += accelSpeed * dir.z;
+    };
+
+    bool jumpedThisFrame = false;
+    bool wasOnGround = f.onGround;
+    if (ev) ev->wasOnGroundBefore = wasOnGround;
+
+    // ------------------------------------------------------------------------
+    // 1) Grappling Hook Pull & Slingshot Jump Cancel
+    // ------------------------------------------------------------------------
+    if (f.grappleActive) {
+        f.grappleTimer -= fDt;
+        Vec3 toAnchor = f.grapplePoint - f.centerPos();
+        float dist = length(toAnchor);
+
+        if (in.jumpPressed) {
+            f.grappleActive = false;
+            f.grappleTimer = 0.0f;
+            f.vel.y = std::min(19.5f, std::max(f.vel.y, 2.0f) + 8.5f);
+            f.onGround = false;
+            jumpedThisFrame = true;
+            if (ev) {
+                ev->grappleSlingshot = true;
+                ev->anyJumpConsumed = true;
+            }
+        } else if (dist <= 2.2f || f.grappleTimer <= 0.0f) {
+            f.grappleActive = false;
+            f.grappleTimer = 0.0f;
+        } else {
+            Vec3 pullDir = toAnchor / std::max(dist, 1e-4f);
+            Vec3 targetVel = pullDir * GRAPPLE_PULL_SPEED;
+            float blend = std::min(1.0f, 14.0f * fDt);
+            f.vel = lerp(f.vel, targetVel, blend);
+            f.onGround = false;
+            f.isSliding = false;
+            f.isWallRiding = false;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 2) Power-Slide Initiation, Slide-Jump, & Sliding Physics
+    // ------------------------------------------------------------------------
+    if (!f.grappleActive) {
+        if (f.isSliding) {
+            if (f.onGround && (in.jumpPressed || in.jumpHeld)) {
+                f.isSliding = false;
+                f.slideTimer = 0.0f;
+                f.slideCooldown = CD_SLIDE;
+
+                float horizSpd = lengthXZ(f.vel);
+                Vec3 hopDir = (horizSpd > 0.5f) ? Vec3{f.vel.x / horizSpd, 0.0f, f.vel.z / horizSpd} : f.slideDir;
+                f.vel.x += hopDir.x * 1.5f;
+                f.vel.z += hopDir.z * 1.5f;
+                f.vel.y = BASE_JUMP_SPEED * 1.05f;
+                f.onGround = false;
+                f.timeOffGround = 0.0f;
+                jumpedThisFrame = true;
+                if (ev) {
+                    ev->slideJumped = true;
+                    ev->anyJumpConsumed = true;
+                }
+            } else if (!f.onGround) {
+                f.isSliding = false;
+                f.slideTimer = 0.0f;
+                f.slideCooldown = CD_SLIDE;
+            } else {
+                float prevSlideT = f.slideTimer;
+                f.slideTimer -= fDt;
+
+                float spd = lengthXZ(f.vel);
+                if (spd > 0.001f) {
+                    float drop = spd * 1.6f * fDt;
+                    float newSpd = std::max(0.0f, spd - drop);
+                    float scale = newSpd / spd;
+                    f.vel.x *= scale;
+                    f.vel.z *= scale;
+                }
+
+                if (wishMag > 0.1f) {
+                    float curSpd = lengthXZ(f.vel);
+                    float steerSpeed = clampf(std::max(curSpd, maxGroundSpeed), maxGroundSpeed, 24.0f);
+                    accelerate(wishDir, steerSpeed, 2.4f);
+                }
+
+                float curSpd = lengthXZ(f.vel);
+                if (curSpd > 1.0f) {
+                    f.slideDir = {f.vel.x / curSpd, 0.0f, f.vel.z / curSpd};
+                }
+
+                int prevBucket = static_cast<int>(prevSlideT / 0.06f);
+                int curBucket  = static_cast<int>(std::max(0.0f, f.slideTimer) / 0.06f);
+                if (prevBucket != curBucket && ev) {
+                    ev->slideSparkTick = true;
+                }
+
+                if (!in.crouchHeld || f.slideTimer <= 0.0f || curSpd < 5.5f) {
+                    f.isSliding = false;
+                    f.slideTimer = 0.0f;
+                    f.slideCooldown = CD_SLIDE;
+                }
+            }
+        } else if (f.onGround && f.slideCooldown <= 0.0f &&
+                   (in.crouchPressed || (in.crouchHeld && (lengthXZ(f.vel) > 3.0f || wishMag > 0.1f)))) {
+            f.isSliding = true;
+            f.slideTimer = 0.82f;
+
+            float curSpd = lengthXZ(f.vel);
+            if (wishMag > 0.1f) {
+                f.slideDir = wishDir;
+            } else if (curSpd > 0.5f) {
+                f.slideDir = {f.vel.x / curSpd, 0.0f, f.vel.z / curSpd};
+            } else {
+                f.slideDir = forwardFlat(f.yaw);
+            }
+
+            float boostSpeed = std::min(28.0f, std::max(curSpd + 5.8f, 17.8f * speedMult));
+            f.vel.x = f.slideDir.x * boostSpeed;
+            f.vel.z = f.slideDir.z * boostSpeed;
+            if (ev) ev->startedSlide = true;
+        }
+
+        // --------------------------------------------------------------------
+        // 3) Standard Bunnyhop Jump
+        // --------------------------------------------------------------------
+        if (!jumpedThisFrame && !f.isSliding && f.onGround && (in.jumpHeld || in.jumpPressed)) {
+            f.vel.y = BASE_JUMP_SPEED;
+            f.onGround = false;
+            f.timeOffGround = 0.0f;
+            jumpedThisFrame = true;
+            if (ev) {
+                ev->normalJumped = true;
+                ev->anyJumpConsumed = true;
+            }
+        }
+
+        // --------------------------------------------------------------------
+        // 4) Wall-Riding Engagement & Continuation (Probe ±rightDir * 0.42f)
+        // --------------------------------------------------------------------
+        if (!f.onGround && !f.isSlamming && !jumpedThisFrame &&
+            in.moveForward > 0.2f && f.wallRideTimer < 1.85f &&
+            f.wallKickCooldown <= 0.0f && (lengthXZ(f.vel) > 5.8f || f.isWallRiding)) {
+
+            Vec3 wallN = {0.0f, 0.0f, 0.0f};
+            bool foundWall = false;
+            if (f.isWallRiding) {
+                float prefSide = (dot(right, f.wallRideNormal) <= 0.0f) ? 1.0f : -1.0f;
+                foundWall = probeSideWall(map, f, prefSide, wallN);
+                if (!foundWall) {
+                    foundWall = probeSideWall(map, f, -prefSide, wallN);
+                }
+            } else {
+                foundWall = probeSideWall(map, f, 1.0f, wallN);
+                if (!foundWall) {
+                    foundWall = probeSideWall(map, f, -1.0f, wallN);
+                }
+            }
+
+            if (foundWall) {
+                float prevWRT = f.wallRideTimer;
+                f.isWallRiding = true;
+                f.wallRideNormal = wallN;
+                f.wallRideTimer += fDt;
+
+                // Project & boost horizontal speed smoothly along the wall tangent (min 11.5 m/s)
+                Vec3 tang = {-wallN.z, 0.0f, wallN.x};
+                if (dot(tang, fwd) < 0.0f) tang = -tang;
+                float targetSpd = std::max(lengthXZ(f.vel), 11.5f * speedMult);
+                Vec3 targetXZ = tang * targetSpd;
+                float blend = std::min(1.0f, 12.0f * fDt);
+                f.vel.x += (targetXZ.x - f.vel.x) * blend;
+                f.vel.z += (targetXZ.z - f.vel.z) * blend;
+                f.vel.y = std::max(f.vel.y, -1.2f);
+
+                int prevBucket = static_cast<int>(prevWRT / 0.07f);
+                int curBucket  = static_cast<int>(f.wallRideTimer / 0.07f);
+                if (prevBucket != curBucket && ev) {
+                    ev->wallRideSparkTick = true;
+                    ev->wallRideContact = f.centerPos() - wallN * FIGHTER_HALF_W;
+                    ev->wallRideNormal = wallN;
+                }
+            } else {
+                f.isWallRiding = false;
+            }
+        } else {
+            f.isWallRiding = false;
+        }
+
+        // Smooth camera wall-ride roll lean
+        float targetWallRoll = f.isWallRiding ? (dot(right, f.wallRideNormal) * 0.19f) : 0.0f;
+        f.wallRideRoll += (targetWallRoll - f.wallRideRoll) * std::min(1.0f, 14.0f * rawDt);
+        if (!f.isWallRiding && std::fabs(f.wallRideRoll) < 0.0005f) {
+            f.wallRideRoll = 0.0f;
+        }
+
+        // --------------------------------------------------------------------
+        // 5) Explosive Wall-Jump (while Wall-Riding OR brushing any wall!)
+        // --------------------------------------------------------------------
+        if (!jumpedThisFrame && !f.onGround && in.jumpPressed &&
+            f.wallKickCooldown <= 0.0f && (f.isWallRiding || f.wallKicksLeft > 0)) {
+            Vec3 wallNormal = {0.0f, 0.0f, 0.0f};
+            bool hitWall = false;
+
+            if (f.isWallRiding && lengthSq(f.wallRideNormal) > 0.25f) {
+                wallNormal = normalize(f.wallRideNormal);
+                hitWall = true;
+            } else {
+                static constexpr Vec3 probeDirs[4] = {
+                    { 1.0f, 0.0f,  0.0f},
+                    {-1.0f, 0.0f,  0.0f},
+                    { 0.0f, 0.0f,  1.0f},
+                    { 0.0f, 0.0f, -1.0f}
+                };
+                const float torsoYMin = f.pos.y + 0.35f;
+                const float torsoYMax = f.pos.y + fighterHeight(f) - 0.25f;
+                Vec3 firstNormal = {0.0f, 0.0f, 0.0f};
+
+                for (const Vec3& pd : probeDirs) {
+                    Vec3 bmin = {
+                        f.pos.x - FIGHTER_HALF_W + pd.x * 0.38f,
+                        torsoYMin,
+                        f.pos.z - FIGHTER_HALF_W + pd.z * 0.38f
+                    };
+                    Vec3 bmax = {
+                        f.pos.x + FIGHTER_HALF_W + pd.x * 0.38f,
+                        torsoYMax,
+                        f.pos.z + FIGHTER_HALF_W + pd.z * 0.38f
+                    };
+                    if (checkBoxCollision(map, bmin, bmax)) {
+                        Vec3 n = -pd;
+                        if (!hitWall) {
+                            firstNormal = n;
+                            hitWall = true;
+                        }
+                        wallNormal += n;
+                    }
+                }
+                if (hitWall) {
+                    wallNormal = (lengthSq(wallNormal) < 1e-4f) ? firstNormal : normalize(wallNormal);
+                }
+            }
+
+            if (hitWall) {
+                f.vel.y = 10.2f;
+                Vec3 boost = wallNormal * 9.0f + forwardFlat(f.yaw) * 5.0f;
+                f.vel.x += boost.x;
+                f.vel.z += boost.z;
+                float xzSpd = lengthXZ(f.vel);
+                float wallCap = std::max(28.0f, maxSpd);
+                if (xzSpd > wallCap) {
+                    float sc = wallCap / xzSpd;
+                    f.vel.x *= sc;
+                    f.vel.z *= sc;
+                }
+
+                if (f.wallKicksLeft > 0) f.wallKicksLeft--;
+                f.wallKickCooldown = 0.24f;
+                f.wallKickRoll = dot(rightDir(f.yaw), wallNormal) * 0.16f;
+                f.isWallRiding = false;
+                f.wallRideTimer = 0.0f;
+                f.isSlamming = false;
+                jumpedThisFrame = true;
+
+                if (ev) {
+                    ev->wallJumped = true;
+                    ev->anyJumpConsumed = true;
+                    ev->wallJumpNormal = wallNormal;
+                    ev->wallJumpContact = f.centerPos() - wallNormal * FIGHTER_HALF_W;
+                }
+            }
+        }
+
+        // --------------------------------------------------------------------
+        // 6) Quake Ground Friction/Accel vs Air Strafe-Jump + CPMA Control + Gravity
+        // --------------------------------------------------------------------
+        if (f.onGround && !f.isSliding) {
+            float spd = lengthXZ(f.vel);
+            if (spd > 0.001f) {
+                constexpr float stopSpeed = 3.2f;
+                float control = (spd < stopSpeed) ? stopSpeed : spd;
+                float drop = control * 6.8f * fDt;
+                float newSpd = std::max(0.0f, spd - drop);
+                float scale = newSpd / spd;
+                f.vel.x *= scale;
+                f.vel.z *= scale;
+            } else {
+                f.vel.x = 0.0f;
+                f.vel.z = 0.0f;
+            }
+            accelerate(wishDir, wishSpeed, 11.0f);
+        } else if (!f.onGround) {
+            if (!f.isWallRiding) {
+                bool pureStrafe  = (std::fabs(in.moveForward) < 0.05f && std::fabs(in.moveRight) > 0.10f);
+                bool pureForward = (std::fabs(in.moveForward) > 0.10f && std::fabs(in.moveRight) < 0.05f);
+
+                if (pureStrafe) {
+                    float airWish = std::min(wishSpeed, 2.4f);
+                    accelerate(wishDir, airWish, 54.0f);
+                } else {
+                    accelerate(wishDir, wishSpeed, 2.25f);
+                }
+
+                if (pureForward && wishMag > 0.1f) {
+                    float spd = lengthXZ(f.vel);
+                    if (spd > 0.1f) {
+                        Vec3 velDir = {f.vel.x / spd, 0.0f, f.vel.z / spd};
+                        float d = velDir.x * wishDir.x + velDir.z * wishDir.z;
+                        if (d > 0.0f) {
+                            float k = 68.0f * d * d * fDt;
+                            Vec3 steered = {velDir.x * spd + wishDir.x * k, 0.0f, velDir.z * spd + wishDir.z * k};
+                            float sl = lengthXZ(steered);
+                            if (sl > 1e-4f) {
+                                f.vel.x = (steered.x / sl) * spd;
+                                f.vel.z = (steered.z / sl) * spd;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gravity (0.22x while Wall-Riding!)
+            float grav = BASE_GRAVITY * gravScale * (f.isWallRiding ? 0.22f : 1.0f);
+            f.vel.y -= grav * fDt;
+            if (f.isWallRiding) {
+                f.vel.y = std::max(f.vel.y, -1.2f);
+            }
+            if (f.isSlamming) {
+                f.vel.y = std::min(f.vel.y, -30.0f);
+            }
+        }
+    }
+
+    // Soft horizontal speed cap (allow full grapple pull speed while grappling)
+    float activeCap = f.grappleActive ? std::max(maxSpd, GRAPPLE_PULL_SPEED) : maxSpd;
+    float curXZ = lengthXZ(f.vel);
+    if (curXZ > activeCap) {
+        float scale = activeCap / curXZ;
+        f.vel.x *= scale;
+        f.vel.z *= scale;
+    }
+
+    // ------------------------------------------------------------------------
+    // 7) Sub-stepped Collision + Stair Step-Up (V5.0 high-FPS fix preserved!)
+    // ------------------------------------------------------------------------
+    const float activeH = fighterHeight(f);
+    Vec3 prevPos = f.pos;
+    float preImpactVelY = f.vel.y;
+    float totalHorizMove = lengthXZ(f.vel) * fDt;
+    int substeps = std::max(1, std::min(4, static_cast<int>(std::ceil(totalHorizMove / 0.32f))));
+    float subDt = fDt / static_cast<float>(substeps);
+
+    for (int s = 0; s < substeps; ++s) {
+        Vec3 stepStart = f.pos;
+        float dx = f.vel.x * subDt;
+        float dz = f.vel.z * subDt;
+        bool canStepUp = !jumpedThisFrame && !f.isSlamming && !f.grappleActive &&
+                         (f.onGround || isNearGround(map, f.pos, 0.15f));
+
+        HorizResult resA = moveHorizontalAxis(map, stepStart, dx, dz, activeH);
+
+        bool steppedUp = false;
+        if ((resA.hitX || resA.hitZ) && canStepUp) {
+            VertResult lift = moveVerticalAxis(map, stepStart, STEP_HEIGHT, activeH);
+            float liftedAmt = lift.y - stepStart.y;
+            float intended = std::sqrt(dx * dx + dz * dz);
+            if (liftedAmt > 0.02f && intended > 1e-7f) {
+                float probe = std::max(intended, 0.06f);
+                float pdx = dx / intended * probe;
+                float pdz = dz / intended * probe;
+                Vec3 liftedPos = {stepStart.x, lift.y, stepStart.z};
+                HorizResult resB = moveHorizontalAxis(map, liftedPos, pdx, pdz, activeH);
+                VertResult drop = moveVerticalAxis(map, resB.pos, -(liftedAmt + 0.04f), activeH);
+                Vec3 steppedPos = {resB.pos.x, drop.y, resB.pos.z};
+                bool climbed = drop.hitFloor && drop.y > stepStart.y + 0.02f;
+                if (climbed && !fighterCollidesAt(map, steppedPos, activeH)) {
+                    f.pos = steppedPos;
+                    if (resB.hitX) f.vel.x = 0.0f;
+                    if (resB.hitZ) f.vel.z = 0.0f;
+                    f.onGround = true;
+                    steppedUp = true;
+                }
+            }
+        }
+
+        if (!steppedUp) {
+            f.pos = resA.pos;
+            if (resA.hitX) f.vel.x = 0.0f;
+            if (resA.hitZ) f.vel.z = 0.0f;
+        }
+
+        float dy = f.vel.y * subDt;
+        VertResult vr = moveVerticalAxis(map, f.pos, dy, activeH);
+        f.pos.y = vr.y;
+
+        if (vr.hitFloor) {
+            if (f.vel.y < preImpactVelY) preImpactVelY = f.vel.y;
+            f.vel.y = 0.0f;
+            f.onGround = true;
+        } else if (vr.hitCeil) {
+            if (f.vel.y > 0.0f) f.vel.y = 0.0f;
+        } else {
+            if (f.vel.y <= 0.05f && !jumpedThisFrame && !f.grappleActive && isNearGround(map, f.pos, 0.03f)) {
+                f.onGround = true;
+                if (f.vel.y < 0.0f) f.vel.y = 0.0f;
+            } else {
+                f.onGround = false;
+            }
+        }
+    }
+
+    if (f.isSliding && !f.onGround) {
+        f.isSliding = false;
+        f.slideTimer = 0.0f;
+        f.slideCooldown = CD_SLIDE;
+    }
+
+    unstickFighter(map, f.pos, prevPos, fighterHeight(f));
+
+    // Smooth eye height interpolation between standing and power-slide
+    float targetEyeH = f.isSliding ? FIGHTER_SLIDE_EYE_H : FIGHTER_EYE_H;
+    f.eyeHeightCurrent += (targetEyeH - f.eyeHeightCurrent) * std::min(1.0f, 16.0f * rawDt);
+
+    // Clamp inside outer arena bounds & detect void kill plane
+    f.pos.x = clampf(f.pos.x, map.mapMin.x + FIGHTER_HALF_W, map.mapMax.x - FIGHTER_HALF_W);
+    f.pos.z = clampf(f.pos.z, map.mapMin.z + FIGHTER_HALF_W, map.mapMax.z - FIGHTER_HALF_W);
+    if (f.pos.y < map.voidKillY || f.pos.y < map.mapMin.y - 4.0f) {
+        if (ev) ev->fellInVoid = true;
+        return;
+    }
+
+    // Touchdown landing dip spring & wall-kick/wall-ride reset
+    if (f.onGround) {
+        if (!wasOnGround) {
+            float impactSpd = std::max(0.0f, -preImpactVelY);
+            if (impactSpd > 2.2f) {
+                f.landDip = std::min(1.0f, f.landDip + clampf((impactSpd - 2.0f) / 14.0f, 0.08f, 0.90f));
+            }
+            if (ev) {
+                ev->landed = true;
+                ev->landImpactSpeed = impactSpd;
+            }
+        }
+        f.timeOffGround = 0.0f;
+        f.wallKicksLeft = 2;
+        f.isWallRiding = false;
+        f.wallRideTimer = 0.0f;
+    } else {
+        f.timeOffGround += fDt;
+    }
+
+    // Jump Pads
+    if (f.jumpPadCooldown <= 0.0f) {
+        for (const auto& pad : map.jumpPads) {
+            float dx = f.pos.x - pad.pos.x;
+            float dz = f.pos.z - pad.pos.z;
+            float horizDist = std::sqrt(dx * dx + dz * dz);
+            if (horizDist <= pad.radius + FIGHTER_HALF_W * 0.45f &&
+                f.pos.y >= pad.pos.y - 0.55f && f.pos.y <= pad.pos.y + 1.15f) {
+                f.vel = pad.launchVel;
+                if (gravScale < 0.75f) {
+                    f.vel.y *= 0.80f;
+                }
+                f.onGround = false;
+                f.wallKicksLeft = 2;
+                f.isWallRiding = false;
+                f.wallRideTimer = 0.0f;
+                f.grappleActive = false;
+                f.grappleTimer = 0.0f;
+                f.isSlamming = false;
+                f.isSliding = false;
+                f.slideTimer = 0.0f;
+                f.jumpPadCooldown = 0.30f;
+                if (ev) {
+                    ev->hitJumpPad = true;
+                    ev->jumpPadPos = pad.pos;
+                }
+                break;
+            }
+        }
+    }
+
+    // Twin Rift Teleporters
+    if (f.teleportCooldown <= 0.0f) {
+        for (const auto& tp : map.teleporters) {
+            float dx = f.pos.x - tp.entryPos.x;
+            float dz = f.pos.z - tp.entryPos.z;
+            float horizDist = std::sqrt(dx * dx + dz * dz);
+            if (horizDist <= tp.radius + FIGHTER_HALF_W * 0.35f &&
+                f.pos.y >= tp.entryPos.y - 0.50f && f.pos.y <= tp.entryPos.y + 2.25f) {
+                Vec3 fromPos = f.centerPos();
+                float preservedSpd = std::max(lengthXZ(f.vel), 10.5f);
+                Vec3 exitDir = forwardFlat(tp.exitYaw);
+
+                f.pos = tp.exitPos;
+                f.vel.x = exitDir.x * preservedSpd;
+                f.vel.z = exitDir.z * preservedSpd;
+                f.vel.y = std::max(f.vel.y, 1.6f);
+                f.yaw = wrapAngle(tp.exitYaw);
+                f.onGround = false;
+                f.isWallRiding = false;
+                f.wallRideTimer = 0.0f;
+                f.grappleActive = false;
+                f.grappleTimer = 0.0f;
+                f.isSlamming = false;
+                f.isSliding = false;
+                f.slideTimer = 0.0f;
+                f.teleportCooldown = 0.55f;
+
+                unstickFighter(map, f.pos, tp.exitPos + Vec3{0.0f, 0.2f, 0.0f});
+                if (ev) {
+                    ev->teleported = true;
+                    ev->teleportFrom = fromPos;
+                    ev->teleportTo = f.centerPos();
+                    ev->teleportDir = exitDir;
+                    ev->teleportColor = tp.color;
+                }
+                break;
+            }
+        }
+    }
+
+    // Bobbing, leg animation, air-turn shake & banking roll
+    float speedXZ = lengthXZ(f.vel);
+    float speedUPS = speedXZ * 30.48f;
+    if (speedUPS > f.peakSpeedUPS) {
+        f.peakSpeedUPS = speedUPS;
+    }
+    if (f.onGround && !f.isSliding && speedXZ > 0.4f) {
+        f.bobPhase += speedXZ * 0.85f * fDt;
+    }
+    f.animWalkPhase += (f.onGround ? (speedXZ * 1.15f) : 2.2f) * fDt;
+
+    if (!f.onGround) {
+        float turnRate = std::abs(in.yawDelta) / std::max(rawDt, 0.004f);
+        float speedFactor = clampf(speedXZ / 14.0f, 0.3f, 1.4f);
+        float targetShake = clampf(turnRate * 0.035f * speedFactor, 0.0f, 1.0f);
+        if (targetShake > f.airTurnShake) {
+            f.airTurnShake += (targetShake - f.airTurnShake) * std::min(1.0f, 14.0f * rawDt);
+        } else {
+            f.airTurnShake *= std::exp(-12.0f * rawDt);
+        }
+        f.airTurnPhase += rawDt * 34.0f;
+        if (f.airTurnPhase > TWO_PI * 64.0f) {
+            f.airTurnPhase -= TWO_PI * 64.0f;
+        }
+    } else {
+        f.airTurnShake *= std::exp(-12.0f * rawDt);
+        if (f.airTurnShake < 0.001f) {
+            f.airTurnShake = 0.0f;
+        }
+    }
+
+    float strafeVel = dot(f.vel, rightDir(f.yaw));
+    float strafeTerm = clampf(-strafeVel * 0.0042f, -0.045f, 0.045f);
+    float airTurnBank = (!f.onGround) ? clampf(in.yawDelta * 1.8f, -0.055f, 0.055f) : 0.0f;
+    float targetRoll = clampf(strafeTerm + airTurnBank, -0.075f, 0.075f);
+    f.strafeRoll += (targetRoll - f.strafeRoll) * std::min(1.0f, 12.0f * rawDt);
+}
+
+// ----------------------------------------------------------------------------
+// Fighter Full Authoritative Tick (Combat + Abilities + Movement + Hazards)
 // ----------------------------------------------------------------------------
 
 void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, float rawDt) {
+    // Spectators never participate in combat, spawns, or physics
+    if (f.isSpectator) {
+        f.alive = false;
+        f.isSliding = false;
+        f.isWallRiding = false;
+        f.grappleActive = false;
+        f.lightningActive = false;
+        f.airTurnShake *= std::exp(-12.0f * rawDt);
+        f.zoomFactor += (0.0f - f.zoomFactor) * std::min(1.0f, 14.0f * rawDt);
+        return;
+    }
+
     // Visual flashes, timers, multi-kill window & Aegis shield decay
     f.hitFlashTimer    = std::max(0.0f, f.hitFlashTimer - rawDt);
     f.hurtFlashTimer   = std::max(0.0f, f.hurtFlashTimer - rawDt * 1.9f);
     f.muzzleFlashTimer = std::max(0.0f, f.muzzleFlashTimer - rawDt);
     f.weaponRecoil     = std::max(0.0f, f.weaponRecoil - rawDt * 6.5f);
     f.weaponSwitchAnim = std::max(0.0f, f.weaponSwitchAnim - rawDt * 5.8f);
+    f.slideBlowback    = std::max(0.0f, f.slideBlowback - rawDt * 7.5f);
+    f.inspectAnim      = std::max(0.0f, f.inspectAnim - rawDt / 1.1f);
+    f.swordParryTimer  = std::max(0.0f, f.swordParryTimer - rawDt);
     f.repulsorFlash    = std::max(0.0f, f.repulsorFlash - rawDt);
     f.quadTimer        = std::max(0.0f, f.quadTimer - rawDt);
     f.tauntCooldown    = std::max(0.0f, f.tauntCooldown - rawDt);
     f.tauntBubbleTimer = std::max(0.0f, f.tauntBubbleTimer - rawDt);
-    f.wallKickRoll    *= std::exp(-9.0f * rawDt);
-    if (std::fabs(f.wallKickRoll) < 0.0005f) {
-        f.wallKickRoll = 0.0f;
-    }
     f.lightningActive  = false;
 
     if (f.shieldTimer > 0.0f) {
@@ -2169,6 +3410,8 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
     // Dead state: tick respawn
     if (!f.alive) {
         f.isSliding = false;
+        f.isWallRiding = false;
+        f.grappleActive = false;
         f.airTurnShake *= std::exp(-12.0f * rawDt);
         f.zoomFactor += (0.0f - f.zoomFactor) * std::min(1.0f, 14.0f * rawDt);
         f.respawnTimer -= rawDt;
@@ -2178,18 +3421,19 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
         return;
     }
 
-    // Cooldowns tick with fighter's effective dt
+    // Non-movement cooldowns tick with fighter's effective dt
     f.fireCooldown      = std::max(0.0f, f.fireCooldown - fDt);
     f.meleeCooldown     = std::max(0.0f, f.meleeCooldown - fDt);
     f.meleeAnim         = std::max(0.0f, f.meleeAnim - rawDt * 3.2f);
     f.blinkCooldown     = std::max(0.0f, f.blinkCooldown - fDt);
     f.blinkActiveTimer  = std::max(0.0f, f.blinkActiveTimer - rawDt);
     f.activeUseCooldown = std::max(0.0f, f.activeUseCooldown - fDt);
-    f.slideCooldown     = std::max(0.0f, f.slideCooldown - fDt);
-    f.wallKickCooldown  = std::max(0.0f, f.wallKickCooldown - fDt);
-    f.jumpPadCooldown   = std::max(0.0f, f.jumpPadCooldown - fDt);
-    f.teleportCooldown  = std::max(0.0f, f.teleportCooldown - fDt);
     f.lavaTickTimer     = std::max(0.0f, f.lavaTickTimer - fDt);
+
+    // [H] Weapon Inspect Flourish (1.0 -> 0.0 over 1.1s)
+    if (in.inspectPressed && f.inspectAnim <= 0.05f && gs.screen == GameScreen::Playing) {
+        f.inspectAnim = 1.0f;
+    }
 
     // Hold RMB smooth precision zoom (0..1 at rate 14.0f * dt)
     float targetZoom = in.zoomHeld ? 1.0f : 0.0f;
@@ -2224,7 +3468,7 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
                       -f.vel * 0.12f, f.custom.visorColor(), 0.12f, 0.22f, 0.0f);
     }
 
-    // Look rotation
+    // Look rotation (applied before weapon/ability aim checks)
     f.yaw = wrapAngle(f.yaw + in.yawDelta);
     f.pitch = clampf(f.pitch + in.pitchDelta, -1.48f, 1.48f);
 
@@ -2234,7 +3478,6 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
     Vec3 wishVec = fwd * in.moveForward + right * in.moveRight;
     float wishLen = lengthXZ(wishVec);
     Vec3 wishDir = (wishLen > 1e-4f) ? (wishVec / wishLen) : Vec3{0.0f, 0.0f, 0.0f};
-    float wishMag = clampf(wishLen, 0.0f, 1.0f);
 
     // Weapons & Abilities
     handleWeaponSwitch(gs, f, in);
@@ -2260,419 +3503,96 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
         }
     }
 
-    // Movement multipliers
+    // Execute shared deterministic movement step!
+    float gravScale = isLowGravityActive(gs) ? 0.48f : 1.0f;
     float speedMult = isHyperSpeedActive(gs) ? 1.32f : 1.0f;
-    float maxGroundSpeed = BASE_RUN_SPEED * speedMult;
-    float wishSpeed = maxGroundSpeed * wishMag;
+    MoveEvents moveEv;
+    simulateFighterMovementCore(gs.map, f, in, fDt, rawDt, gravScale, speedMult, false, &moveEv);
 
-    // Classic Quake III accelerate() projection
-    auto accelerate = [&](const Vec3& dir, float wSpeed, float accel) {
-        if (wSpeed <= 1e-4f) return;
-        float currentSpeed = f.vel.x * dir.x + f.vel.z * dir.z;
-        float addSpeed = wSpeed - currentSpeed;
-        if (addSpeed <= 0.0f) return;
-        float accelSpeed = accel * fDt * wSpeed;
-        if (accelSpeed > addSpeed) accelSpeed = addSpeed;
-        f.vel.x += accelSpeed * dir.x;
-        f.vel.z += accelSpeed * dir.z;
-    };
+    // Mid-air [JUMP] triggers Jet Double-Jump if holding DoubleJump & didn't wall-kick/grapple-slingshot!
+    if (!moveEv.anyJumpConsumed && !moveEv.wasOnGroundBefore && !f.onGround &&
+        in.jumpPressed && f.heldActive == ActiveAbilityType::DoubleJump &&
+        f.activeCharges > 0 && f.activeUseCooldown <= 0.0f) {
+        triggerDoubleJump(gs, f, wishDir);
+    }
 
-    bool jumpedThisFrame = false;
-
-    // ------------------------------------------------------------------------
-    // Power-Slide Initiation, Slide-Jump, & Sliding Physics
-    // ------------------------------------------------------------------------
-    if (f.isSliding) {
-        if (f.onGround && (in.jumpPressed || in.jumpHeld)) {
-            f.isSliding = false;
-            f.slideTimer = 0.0f;
-            f.slideCooldown = CD_SLIDE;
-
-            float horizSpd = lengthXZ(f.vel);
-            Vec3 hopDir = (horizSpd > 0.5f) ? Vec3{f.vel.x / horizSpd, 0.0f, f.vel.z / horizSpd} : f.slideDir;
-            f.vel.x += hopDir.x * 1.5f;
-            f.vel.z += hopDir.z * 1.5f;
-            f.vel.y = BASE_JUMP_SPEED * 1.05f;
-            f.onGround = false;
-            f.timeOffGround = 0.0f;
-            jumpedThisFrame = true;
-
-            spawnSlideSparks(gs, f.pos, hopDir, 8);
-            pushSpatialSound(gs, SoundId::Jump, f.pos, isLocalPlayer(gs, f) ? 0.58f : 0.42f,
-                             gs.randRange(1.10f, 1.20f), 30.0f);
-        } else if (!f.onGround) {
-            f.isSliding = false;
-            f.slideTimer = 0.0f;
-            f.slideCooldown = CD_SLIDE;
-        } else {
-            float prevSlideT = f.slideTimer;
-            f.slideTimer -= fDt;
-
-            float spd = lengthXZ(f.vel);
-            if (spd > 0.001f) {
-                float drop = spd * 1.6f * fDt;
-                float newSpd = std::max(0.0f, spd - drop);
-                float scale = newSpd / spd;
-                f.vel.x *= scale;
-                f.vel.z *= scale;
-            }
-
-            if (wishMag > 0.1f) {
-                float curSpd = lengthXZ(f.vel);
-                float steerSpeed = clampf(std::max(curSpd, maxGroundSpeed), maxGroundSpeed, 24.0f);
-                accelerate(wishDir, steerSpeed, 2.4f);
-            }
-
-            float curSpd = lengthXZ(f.vel);
-            if (curSpd > 1.0f) {
-                f.slideDir = {f.vel.x / curSpd, 0.0f, f.vel.z / curSpd};
-            }
-
-            int prevBucket = static_cast<int>(prevSlideT / 0.06f);
-            int curBucket  = static_cast<int>(std::max(0.0f, f.slideTimer) / 0.06f);
-            if (prevBucket != curBucket) {
-                spawnSlideSparks(gs, f.pos, f.slideDir, 3);
-            }
-
-            if (!in.crouchHeld || f.slideTimer <= 0.0f || curSpd < 5.5f) {
-                f.isSliding = false;
-                f.slideTimer = 0.0f;
-                f.slideCooldown = CD_SLIDE;
-            }
-        }
-    } else if (f.onGround && f.slideCooldown <= 0.0f &&
-               (in.crouchPressed || (in.crouchHeld && (lengthXZ(f.vel) > 3.0f || wishMag > 0.1f)))) {
-        f.isSliding = true;
-        f.slideTimer = 0.82f;
-
-        float curSpd = lengthXZ(f.vel);
-        if (wishMag > 0.1f) {
-            f.slideDir = wishDir;
-        } else if (curSpd > 0.5f) {
-            f.slideDir = {f.vel.x / curSpd, 0.0f, f.vel.z / curSpd};
-        } else {
-            f.slideDir = forwardFlat(f.yaw);
-        }
-
-        float boostSpeed = std::min(28.0f, std::max(curSpd + 5.8f, 17.8f * speedMult));
-        f.vel.x = f.slideDir.x * boostSpeed;
-        f.vel.z = f.slideDir.z * boostSpeed;
-
+    // Emit VFX & audio from movement events
+    if (moveEv.startedSlide) {
         spawnSlideSparks(gs, f.pos, f.slideDir, 10);
         pushSpatialSound(gs, SoundId::SlideStart, f.pos, isLocalPlayer(gs, f) ? 0.88f : 0.55f,
                          gs.randRange(0.95f, 1.06f), 32.0f);
     }
-
-    // Standard Bunnyhop jump
-    if (!jumpedThisFrame && !f.isSliding && f.onGround && (in.jumpHeld || in.jumpPressed)) {
-        f.vel.y = BASE_JUMP_SPEED;
-        f.onGround = false;
-        f.timeOffGround = 0.0f;
-        jumpedThisFrame = true;
+    if (moveEv.slideSparkTick) {
+        spawnSlideSparks(gs, f.pos, f.slideDir, 3);
+    }
+    if (moveEv.slideJumped) {
+        spawnSlideSparks(gs, f.pos, f.slideDir, 8);
+        pushSpatialSound(gs, SoundId::Jump, f.pos, isLocalPlayer(gs, f) ? 0.58f : 0.42f,
+                         gs.randRange(1.10f, 1.20f), 30.0f);
+    }
+    if (moveEv.normalJumped) {
         pushSpatialSound(gs, SoundId::Jump, f.pos, isLocalPlayer(gs, f) ? 0.45f : 0.35f,
                          gs.randRange(0.95f, 1.06f), 28.0f);
     }
-
-    // Fluid Wall-Kick: probe 4 horizontal directions at 0.34f offset at torso height
-    if (!jumpedThisFrame && !f.onGround && in.jumpPressed &&
-        f.wallKicksLeft > 0 && f.wallKickCooldown <= 0.0f) {
-        static constexpr Vec3 probeDirs[4] = {
-            { 1.0f, 0.0f,  0.0f},
-            {-1.0f, 0.0f,  0.0f},
-            { 0.0f, 0.0f,  1.0f},
-            { 0.0f, 0.0f, -1.0f}
-        };
-        const float torsoYMin = f.pos.y + 0.35f;
-        const float torsoYMax = f.pos.y + fighterHeight(f) - 0.25f;
-        Vec3 wallNormal = {0.0f, 0.0f, 0.0f};
-        Vec3 firstNormal = {0.0f, 0.0f, 0.0f};
-        bool hitWall = false;
-
-        for (const Vec3& pd : probeDirs) {
-            Vec3 bmin = {
-                f.pos.x - FIGHTER_HALF_W + pd.x * 0.34f,
-                torsoYMin,
-                f.pos.z - FIGHTER_HALF_W + pd.z * 0.34f
-            };
-            Vec3 bmax = {
-                f.pos.x + FIGHTER_HALF_W + pd.x * 0.34f,
-                torsoYMax,
-                f.pos.z + FIGHTER_HALF_W + pd.z * 0.34f
-            };
-            if (checkBoxCollision(gs.map, bmin, bmax)) {
-                Vec3 n = -pd;
-                if (!hitWall) {
-                    firstNormal = n;
-                    hitWall = true;
-                }
-                wallNormal += n;
-            }
-        }
-
-        if (hitWall) {
-            if (lengthSq(wallNormal) < 1e-4f) {
-                wallNormal = firstNormal;
-            } else {
-                wallNormal = normalize(wallNormal);
-            }
-
-            f.vel.y = 9.4f;
-            Vec3 boost = wallNormal * 8.2f + forwardFlat(f.yaw) * 4.5f;
-            f.vel.x += boost.x;
-            f.vel.z += boost.z;
-            float xzSpd = lengthXZ(f.vel);
-            if (xzSpd > 28.0f) {
-                float sc = 28.0f / xzSpd;
-                f.vel.x *= sc;
-                f.vel.z *= sc;
-            }
-
-            f.wallKicksLeft--;
-            f.wallKickCooldown = 0.24f;
-            f.wallKickRoll = dot(rightDir(f.yaw), wallNormal) * 0.14f;
-            f.isSlamming = false;
-            jumpedThisFrame = true;
-
-            Vec3 contactPt = f.centerPos() - wallNormal * FIGHTER_HALF_W;
-            spawnBurst(gs, contactPt, 14, {0.35f, 0.94f, 1.00f},
-                       2.5f, 8.5f, 0.06f, 0.13f, 0.14f, 0.32f, 0.35f,
-                       wallNormal * 3.8f + Vec3{0.0f, 2.2f, 0.0f});
-            spawnShockwave(gs, contactPt, wallNormal, {0.35f, 0.94f, 1.00f}, 1.9f, 0.22f);
-            pushSpatialSound(gs, SoundId::WallKick, contactPt, isLocalPlayer(gs, f) ? 0.92f : 0.65f,
-                             gs.randRange(0.95f, 1.08f), 36.0f);
-        }
+    if (moveEv.grappleSlingshot) {
+        Vec3 col = activeAbilityColor(ActiveAbilityType::Grapple);
+        spawnBurst(gs, f.centerPos(), 10, col, 2.0f, 8.0f, 0.07f, 0.14f, 0.12f, 0.28f, 0.10f);
+        pushSpatialSound(gs, SoundId::Jump, f.pos, isLocalPlayer(gs, f) ? 0.72f : 0.50f, 1.24f, 34.0f);
+    }
+    if (moveEv.wallRideSparkTick) {
+        spawnBurst(gs, moveEv.wallRideContact, 3, {0.35f, 0.94f, 1.00f},
+                   1.5f, 5.0f, 0.05f, 0.10f, 0.10f, 0.22f, 0.25f,
+                   moveEv.wallRideNormal * 2.2f);
+    }
+    if (moveEv.wallJumped) {
+        spawnBurst(gs, moveEv.wallJumpContact, 14, {0.35f, 0.94f, 1.00f},
+                   2.5f, 8.5f, 0.06f, 0.13f, 0.14f, 0.32f, 0.35f,
+                   moveEv.wallJumpNormal * 3.8f + Vec3{0.0f, 2.2f, 0.0f});
+        spawnShockwave(gs, moveEv.wallJumpContact, moveEv.wallJumpNormal, {0.35f, 0.94f, 1.00f}, 1.9f, 0.22f);
+        pushSpatialSound(gs, SoundId::WallKick, moveEv.wallJumpContact, isLocalPlayer(gs, f) ? 0.92f : 0.65f,
+                         gs.randRange(0.95f, 1.08f), 36.0f);
+    }
+    if (f.isSlamming && !f.onGround) {
+        spawnParticle(gs, f.centerPos(), {gs.randRange(-1.0f, 1.0f), 4.0f, gs.randRange(-1.0f, 1.0f)},
+                      {1.0f, 0.44f, 0.16f}, 0.12f, 0.16f, 0.0f);
+    }
+    if (f.grappleActive && gs.rand01() < 0.45f) {
+        Vec3 col = activeAbilityColor(ActiveAbilityType::Grapple);
+        spawnParticle(gs, lerp(f.centerPos(), f.grapplePoint, gs.randRange(0.15f, 0.90f)),
+                      {gs.randRange(-0.8f, 0.8f), gs.randRange(-0.8f, 0.8f), gs.randRange(-0.8f, 0.8f)},
+                      col, 0.07f, 0.14f, 0.0f);
     }
 
-    if (f.onGround && !f.isSliding) {
-        // Quake ground friction (6.8f)
-        float spd = lengthXZ(f.vel);
-        if (spd > 0.001f) {
-            constexpr float stopSpeed = 3.2f;
-            float control = (spd < stopSpeed) ? stopSpeed : spd;
-            float drop = control * 6.8f * fDt;
-            float newSpd = std::max(0.0f, spd - drop);
-            float scale = newSpd / spd;
-            f.vel.x *= scale;
-            f.vel.z *= scale;
-        } else {
-            f.vel.x = 0.0f;
-            f.vel.z = 0.0f;
-        }
-
-        // Snappy ground acceleration (11.0f)
-        accelerate(wishDir, wishSpeed, 11.0f);
-    } else if (!f.onGround) {
-        // Quake III Strafe-Jump + CPMA Air Control!
-        bool pureStrafe  = (std::fabs(in.moveForward) < 0.05f && std::fabs(in.moveRight) > 0.10f);
-        bool pureForward = (std::fabs(in.moveForward) > 0.10f && std::fabs(in.moveRight) < 0.05f);
-
-        if (pureStrafe) {
-            float airWish = std::min(wishSpeed, 2.4f);
-            accelerate(wishDir, airWish, 54.0f);
-        } else {
-            accelerate(wishDir, wishSpeed, 2.25f);
-        }
-
-        if (pureForward && wishMag > 0.1f) {
-            float spd = lengthXZ(f.vel);
-            if (spd > 0.1f) {
-                Vec3 velDir = {f.vel.x / spd, 0.0f, f.vel.z / spd};
-                float d = velDir.x * wishDir.x + velDir.z * wishDir.z;
-                if (d > 0.0f) {
-                    float k = 68.0f * d * d * fDt;
-                    Vec3 steered = {velDir.x * spd + wishDir.x * k, 0.0f, velDir.z * spd + wishDir.z * k};
-                    float sl = lengthXZ(steered);
-                    if (sl > 1e-4f) {
-                        f.vel.x = (steered.x / sl) * spd;
-                        f.vel.z = (steered.z / sl) * spd;
-                    }
-                }
-            }
-        }
-
-        // Gravity (with LowGravity mutator)
-        float grav = BASE_GRAVITY * (isLowGravityActive(gs) ? 0.48f : 1.0f);
-        f.vel.y -= grav * fDt;
-        if (f.isSlamming) {
-            f.vel.y = std::min(f.vel.y, -30.0f);
-            spawnParticle(gs, f.centerPos(), {gs.randRange(-1.0f, 1.0f), 4.0f, gs.randRange(-1.0f, 1.0f)},
-                          {1.0f, 0.44f, 0.16f}, 0.12f, 0.16f, 0.0f);
-        }
-    }
-
-    // Soft horizontal speed cap
-    float maxSpd = (isHyperSpeedActive(gs) || f.blinkActiveTimer > 0.0f) ? MAX_HASTE_SPEED : MAX_AIR_SPEED;
-    float curXZ = lengthXZ(f.vel);
-    if (curXZ > maxSpd) {
-        float scale = maxSpd / curXZ;
-        f.vel.x *= scale;
-        f.vel.z *= scale;
-    }
-
-    // Sub-stepped collision + stair step-up using active height
-    const float activeH = fighterHeight(f);
-    Vec3 prevPos = f.pos;
-    float totalHorizMove = lengthXZ(f.vel) * fDt;
-    int substeps = std::max(1, std::min(4, static_cast<int>(std::ceil(totalHorizMove / 0.32f))));
-    float subDt = fDt / static_cast<float>(substeps);
-    bool wasOnGround = f.onGround;
-
-    for (int s = 0; s < substeps; ++s) {
-        Vec3 stepStart = f.pos;
-        float dx = f.vel.x * subDt;
-        float dz = f.vel.z * subDt;
-        bool canStepUp = !jumpedThisFrame && !f.isSlamming &&
-                         (f.onGround || isNearGround(gs.map, f.pos, 0.15f));
-
-        HorizResult resA = moveHorizontalAxis(gs.map, stepStart, dx, dz, activeH);
-
-        bool steppedUp = false;
-        if ((resA.hitX || resA.hitZ) && canStepUp) {
-            VertResult lift = moveVerticalAxis(gs.map, stepStart, STEP_HEIGHT, activeH);
-            float liftedAmt = lift.y - stepStart.y;
-            float intended = std::sqrt(dx * dx + dz * dz);
-            if (liftedAmt > 0.02f && intended > 1e-7f) {
-                // Probe at least a few cm forward: at high FPS one frame's move is too short to get the
-                // body over the step edge, which used to leave players stuck at the foot of stairs.
-                float probe = std::max(intended, 0.06f);
-                float pdx = dx / intended * probe;
-                float pdz = dz / intended * probe;
-                Vec3 liftedPos = {stepStart.x, lift.y, stepStart.z};
-                HorizResult resB = moveHorizontalAxis(gs.map, liftedPos, pdx, pdz, activeH);
-                VertResult drop = moveVerticalAxis(gs.map, resB.pos, -(liftedAmt + 0.04f), activeH);
-                Vec3 steppedPos = {resB.pos.x, drop.y, resB.pos.z};
-                bool climbed = drop.hitFloor && drop.y > stepStart.y + 0.02f;
-                if (climbed && !fighterCollidesAt(gs.map, steppedPos, activeH)) {
-                    f.pos = steppedPos;
-                    if (resB.hitX) f.vel.x = 0.0f;
-                    if (resB.hitZ) f.vel.z = 0.0f;
-                    f.onGround = true;
-                    steppedUp = true;
-                }
-            }
-        }
-
-        if (!steppedUp) {
-            f.pos = resA.pos;
-            if (resA.hitX) f.vel.x = 0.0f;
-            if (resA.hitZ) f.vel.z = 0.0f;
-        }
-
-        float dy = f.vel.y * subDt;
-        VertResult vr = moveVerticalAxis(gs.map, f.pos, dy, activeH);
-        f.pos.y = vr.y;
-
-        if (vr.hitFloor) {
-            f.vel.y = 0.0f;
-            f.onGround = true;
-        } else if (vr.hitCeil) {
-            if (f.vel.y > 0.0f) f.vel.y = 0.0f;
-        } else {
-            if (f.vel.y <= 0.05f && !jumpedThisFrame && isNearGround(gs.map, f.pos, 0.03f)) {
-                f.onGround = true;
-                if (f.vel.y < 0.0f) f.vel.y = 0.0f;
-            } else {
-                f.onGround = false;
-            }
-        }
-    }
-
-    if (f.isSliding && !f.onGround) {
-        f.isSliding = false;
-        f.slideTimer = 0.0f;
-        f.slideCooldown = CD_SLIDE;
-    }
-
-    unstickFighter(gs.map, f.pos, prevPos, fighterHeight(f));
-
-    // Smooth eye height interpolation between standing and power-slide
-    float targetEyeH = f.isSliding ? FIGHTER_SLIDE_EYE_H : FIGHTER_EYE_H;
-    f.eyeHeightCurrent += (targetEyeH - f.eyeHeightCurrent) * std::min(1.0f, 16.0f * rawDt);
-
-    // Clamp inside outer arena bounds & check space-void kill plane
-    f.pos.x = clampf(f.pos.x, gs.map.mapMin.x + FIGHTER_HALF_W, gs.map.mapMax.x - FIGHTER_HALF_W);
-    f.pos.z = clampf(f.pos.z, gs.map.mapMin.z + FIGHTER_HALF_W, gs.map.mapMax.z - FIGHTER_HALF_W);
-    if (f.pos.y < gs.map.voidKillY || f.pos.y < gs.map.mapMin.y - 4.0f) {
+    // Space-void kill plane
+    if (moveEv.fellInVoid) {
         DamageMeta meta;
         meta.cause = "FELL INTO THE VOID";
         applyDamage(gs, f, nullptr, 999, f.pos, meta);
         return;
     }
 
-    // Track airborne duration, Wall-Kick reset & Grav-Slam impact
-    if (f.onGround) {
-        if (!wasOnGround && f.isSlamming) {
-            triggerGravSlamImpact(gs, f, false);
-        }
-        f.timeOffGround = 0.0f;
-        f.wallKicksLeft = 2;
-    } else {
-        f.timeOffGround += fDt;
+    // Grav-Slam touchdown impact
+    if (moveEv.landed && f.isSlamming) {
+        triggerGravSlamImpact(gs, f, false);
     }
 
-    // Jump Pads
-    if (f.jumpPadCooldown <= 0.0f) {
-        for (const auto& pad : gs.map.jumpPads) {
-            float dx = f.pos.x - pad.pos.x;
-            float dz = f.pos.z - pad.pos.z;
-            float horizDist = std::sqrt(dx * dx + dz * dz);
-            if (horizDist <= pad.radius + FIGHTER_HALF_W * 0.45f &&
-                f.pos.y >= pad.pos.y - 0.55f && f.pos.y <= pad.pos.y + 1.15f) {
-                f.vel = pad.launchVel;
-                if (isLowGravityActive(gs)) {
-                    f.vel.y *= 0.80f;
-                }
-                f.onGround = false;
-                f.wallKicksLeft = 2;
-                f.isSlamming = false;
-                f.isSliding = false;
-                f.slideTimer = 0.0f;
-                f.jumpPadCooldown = 0.30f;
-
-                spawnBurst(gs, pad.pos + Vec3{0.0f, 0.25f, 0.0f}, 16, {1.0f, 0.72f, 0.15f},
-                           2.0f, 7.5f, 0.09f, 0.18f, 0.20f, 0.50f, 0.10f, {0.0f, 6.0f, 0.0f});
-                spawnShockwave(gs, pad.pos + Vec3{0.0f, 0.15f, 0.0f}, {0.0f, 1.0f, 0.0f},
-                               {1.0f, 0.72f, 0.15f}, 2.8f, 0.28f);
-                pushSpatialSound(gs, SoundId::JumpPad, pad.pos, 0.95f, 1.0f);
-                break;
-            }
-        }
+    // Jump Pad VFX & Sound
+    if (moveEv.hitJumpPad) {
+        spawnBurst(gs, moveEv.jumpPadPos + Vec3{0.0f, 0.25f, 0.0f}, 16, {1.0f, 0.72f, 0.15f},
+                   2.0f, 7.5f, 0.09f, 0.18f, 0.20f, 0.50f, 0.10f, {0.0f, 6.0f, 0.0f});
+        spawnShockwave(gs, moveEv.jumpPadPos + Vec3{0.0f, 0.15f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                       {1.0f, 0.72f, 0.15f}, 2.8f, 0.28f);
+        pushSpatialSound(gs, SoundId::JumpPad, moveEv.jumpPadPos, 0.95f, 1.0f);
     }
 
-    // Twin Rift Teleporters
-    if (f.teleportCooldown <= 0.0f) {
-        for (const auto& tp : gs.map.teleporters) {
-            float dx = f.pos.x - tp.entryPos.x;
-            float dz = f.pos.z - tp.entryPos.z;
-            float horizDist = std::sqrt(dx * dx + dz * dz);
-            if (horizDist <= tp.radius + FIGHTER_HALF_W * 0.35f &&
-                f.pos.y >= tp.entryPos.y - 0.50f && f.pos.y <= tp.entryPos.y + 2.25f) {
-                spawnBurst(gs, f.centerPos(), 16, tp.color, 2.5f, 8.5f, 0.10f, 0.20f, 0.20f, 0.45f, 0.05f);
-
-                float preservedSpd = std::max(lengthXZ(f.vel), 10.5f);
-                Vec3 exitDir = forwardFlat(tp.exitYaw);
-
-                f.pos = tp.exitPos;
-                f.vel.x = exitDir.x * preservedSpd;
-                f.vel.z = exitDir.z * preservedSpd;
-                f.vel.y = std::max(f.vel.y, 1.6f);
-                f.yaw = wrapAngle(tp.exitYaw);
-                f.onGround = false;
-                f.isSlamming = false;
-                f.isSliding = false;
-                f.slideTimer = 0.0f;
-                f.teleportCooldown = 0.55f;
-
-                unstickFighter(gs.map, f.pos, tp.exitPos + Vec3{0.0f, 0.2f, 0.0f});
-
-                spawnBurst(gs, f.centerPos(), 20, tp.color, 3.0f, 9.5f, 0.10f, 0.22f, 0.22f, 0.50f, 0.05f);
-                spawnShockwave(gs, f.centerPos(), exitDir, tp.color, 3.2f, 0.32f);
-                pushSpatialSound(gs, SoundId::Teleport, f.centerPos(), 0.95f, 1.0f);
-                if (isLocalPlayer(gs, f)) {
-                    gs.screenShake = std::max(gs.screenShake, 0.14f);
-                }
-                break;
-            }
+    // Teleporter VFX & Sound
+    if (moveEv.teleported) {
+        spawnBurst(gs, moveEv.teleportFrom, 16, moveEv.teleportColor, 2.5f, 8.5f, 0.10f, 0.20f, 0.20f, 0.45f, 0.05f);
+        spawnBurst(gs, moveEv.teleportTo, 20, moveEv.teleportColor, 3.0f, 9.5f, 0.10f, 0.22f, 0.22f, 0.50f, 0.05f);
+        spawnShockwave(gs, moveEv.teleportTo, moveEv.teleportDir, moveEv.teleportColor, 3.2f, 0.32f);
+        pushSpatialSound(gs, SoundId::Teleport, moveEv.teleportTo, 0.95f, 1.0f);
+        if (isLocalPlayer(gs, f)) {
+            gs.screenShake = std::max(gs.screenShake, 0.14f);
         }
     }
 
@@ -2683,6 +3603,8 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
         f.onGround = false;
         f.isSlamming = false;
         f.isSliding = false;
+        f.isWallRiding = false;
+        f.grappleActive = false;
 
         spawnBurst(gs, f.pos + Vec3{0.0f, 0.25f, 0.0f}, 18, {1.0f, 0.38f, 0.06f},
                    2.5f, 8.5f, 0.10f, 0.22f, 0.20f, 0.55f, 0.40f, {0.0f, 5.5f, 0.0f});
@@ -2691,48 +3613,10 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
         applyDamage(gs, f, nullptr, 18, f.pos, meta);
         if (!f.alive) return;
     }
-
-    // Telemetry, bobbing, leg animation
-    float speedXZ = lengthXZ(f.vel);
-    float speedUPS = speedXZ * 30.48f;
-    if (speedUPS > f.peakSpeedUPS) {
-        f.peakSpeedUPS = speedUPS;
-    }
-    if (f.onGround && !f.isSliding && speedXZ > 0.4f) {
-        f.bobPhase += speedXZ * 0.85f * fDt;
-    }
-    f.animWalkPhase += (f.onGround ? (speedXZ * 1.15f) : 2.2f) * fDt;
-
-    // Subtle Air-Turn Camera Shake & Dynamic Banking Roll
-    if (!f.onGround) {
-        float turnRate = std::abs(in.yawDelta) / std::max(rawDt, 0.004f);
-        float speedFactor = clampf(speedXZ / 14.0f, 0.3f, 1.4f);
-        float targetShake = clampf(turnRate * 0.035f * speedFactor, 0.0f, 1.0f);
-        if (targetShake > f.airTurnShake) {
-            f.airTurnShake += (targetShake - f.airTurnShake) * std::min(1.0f, 14.0f * rawDt);
-        } else {
-            f.airTurnShake *= std::exp(-12.0f * rawDt);
-        }
-        f.airTurnPhase += rawDt * 34.0f;
-        if (f.airTurnPhase > TWO_PI * 64.0f) {
-            f.airTurnPhase -= TWO_PI * 64.0f;
-        }
-    } else {
-        f.airTurnShake *= std::exp(-12.0f * rawDt);
-        if (f.airTurnShake < 0.001f) {
-            f.airTurnShake = 0.0f;
-        }
-    }
-
-    float strafeVel = dot(f.vel, rightDir(f.yaw));
-    float strafeTerm = clampf(-strafeVel * 0.0042f, -0.045f, 0.045f);
-    float airTurnBank = (!f.onGround) ? clampf(in.yawDelta * 1.8f, -0.055f, 0.055f) : 0.0f;
-    float targetRoll = clampf(strafeTerm + airTurnBank, -0.075f, 0.075f);
-    f.strafeRoll += (targetRoll - f.strafeRoll) * std::min(1.0f, 12.0f * rawDt);
 }
 
 void resolveFighterSeparation(const ArenaMap& map, Fighter& a, Fighter& b) {
-    if (!a.alive || !b.alive) return;
+    if (!a.alive || !b.alive || a.isSpectator || b.isSpectator) return;
     float hA = fighterHeight(a);
     float hB = fighterHeight(b);
     if (a.pos.y + hA < b.pos.y || b.pos.y + hB < a.pos.y) return;
@@ -2837,6 +3721,13 @@ void handleDirectProjectileHit(GameState& gs, Projectile& p, Fighter* shooter,
 }
 
 void updateProjectiles(GameState& gs, float rawDt) {
+    // Active Rift Katana parry windows deflect nearby enemy projectiles before they hit!
+    forEachFighter(gs, [&](Fighter& f) {
+        if (f.alive && !f.isSpectator && f.swordParryTimer > 0.0f) {
+            tryKatanaParry(gs, f);
+        }
+    });
+
     for (size_t i = 0; i < gs.projectiles.size(); ) {
         Projectile& p = gs.projectiles[i];
         Fighter* shooter = gs.getFighterById(p.ownerId);
@@ -3086,14 +3977,14 @@ void updatePickups(GameState& gs, float rawDt) {
             continue;
         }
 
-        // In InstagibRail, ignore weapon pickups so everyone remains Railgun-only
-        if (gs.mutatorMode == MutatorMode::InstagibRail && isWeaponPickup(p.type)) {
+        // In InstagibRail, InstagibCTF, and GunGame, ignore map weapon pickups!
+        if ((isInstagibActive(gs) || gs.battleMode == BattleMode::GunGame) && isWeaponPickup(p.type)) {
             continue;
         }
 
         bool itemClaimed = false;
         forEachFighter(gs, [&](Fighter& f) {
-            if (itemClaimed || !f.alive) return;
+            if (itemClaimed || !f.alive || f.isSpectator) return;
 
             float dx = f.pos.x - p.pos.x;
             float dz = f.pos.z - p.pos.z;
@@ -3129,12 +4020,17 @@ void updatePickups(GameState& gs, float rawDt) {
                             f.lightningActive = false;
                         }
 
-                        std::string keyNum = (idx == 9) ? "0" : std::to_string(idx + 1);
+                        std::string keyNum;
+                        if (idx == 9) keyNum = "0";
+                        else if (idx == 10) keyNum = "Z";
+                        else if (idx == 11) keyNum = "X";
+                        else keyNum = std::to_string(idx + 1);
                         std::string label = std::string(ws.name) + " [" + keyNum + "]";
                         if (isLocalPlayer(gs, f)) {
                             gs.setBanner("ACQUIRED: " + label, ws.accentColor, 2.0f);
                             gs.pushFeed("ACQUIRED: " + label, ws.accentColor);
-                        } else if (wt == WeaponType::Nova || wt == WeaponType::Railgun) {
+                        } else if (wt == WeaponType::Nova || wt == WeaponType::Railgun ||
+                                   wt == WeaponType::DesertEagle || wt == WeaponType::Sword) {
                             gs.pushFeed(f.name + " CLAIMED " + std::string(ws.name) + "!", ws.accentColor);
                         }
                     }
@@ -3403,22 +4299,26 @@ void updateVfxAndLights(GameState& gs, float worldDt, float rawDt) {
             ++i;
         }
     }
-    gs.hitmarkerTimer    = std::max(0.0f, gs.hitmarkerTimer - rawDt);
-    gs.killPopup.timer   = std::max(0.0f, gs.killPopup.timer - rawDt);
-    gs.centerBannerTimer = std::max(0.0f, gs.centerBannerTimer - rawDt);
-    gs.screenShake       = std::max(0.0f, gs.screenShake - rawDt * 2.4f);
+    gs.headshotMarkerTimer = std::max(0.0f, gs.headshotMarkerTimer - rawDt);
+    gs.hitmarkerTimer      = std::max(0.0f, gs.hitmarkerTimer - rawDt);
+    gs.killPopup.timer     = std::max(0.0f, gs.killPopup.timer - rawDt);
+    gs.centerBannerTimer   = std::max(0.0f, gs.centerBannerTimer - rawDt);
+    gs.screenShake         = std::max(0.0f, gs.screenShake - rawDt * 2.4f);
 
     // Rebuild per-frame dynamic point lights for renderer
     gs.tempLights.clear();
 
     forEachFighter(gs, [&](const Fighter& f) {
-        if (!f.alive) return;
+        if (!f.alive || f.isSpectator) return;
         if (f.muzzleFlashTimer > 0.0f) {
             const Vec3& col = WEAPON_TABLE[static_cast<int>(f.weapon)].accentColor;
             gs.tempLights.push_back({f.eyePos() + forwardDir(f.yaw, f.pitch) * 0.65f, col, 7.5f, 1.35f});
         }
         if (f.lightningActive) {
             gs.tempLights.push_back({f.lightningEnd, {0.38f, 0.82f, 1.0f}, 6.5f, 1.25f});
+        }
+        if (f.grappleActive) {
+            gs.tempLights.push_back({f.grapplePoint, activeAbilityColor(ActiveAbilityType::Grapple), 5.5f, 1.0f});
         }
         if (f.quadTimer > 0.0f) {
             gs.tempLights.push_back({f.centerPos(), {0.82f, 0.25f, 1.0f}, 6.5f, 1.0f});
@@ -3469,18 +4369,18 @@ void updateVfxAndLights(GameState& gs, float worldDt, float rawDt) {
         gs.tempLights.push_back({arc.end, arc.color, 5.5f, alpha * 1.05f});
     }
 
-    if (gs.battleMode == BattleMode::CaptureTheFlag) {
+    if (isCtfMode(gs.battleMode)) {
         gs.tempLights.push_back({gs.flags[0].pos + Vec3{0.0f, 1.1f, 0.0f}, {1.00f, 0.20f, 0.24f}, 7.5f, 1.15f});
         gs.tempLights.push_back({gs.flags[1].pos + Vec3{0.0f, 1.1f, 0.0f}, {0.16f, 0.65f, 1.00f}, 7.5f, 1.15f});
     }
 }
 
 // ----------------------------------------------------------------------------
-// Capture The Flag (RED = team 1, BLUE = team 2)
+// Capture The Flag & Instagib CTF (RED = team 1, BLUE = team 2)
 // ----------------------------------------------------------------------------
 
 void updateFlags(GameState& gs, float rawDt) {
-    if (gs.battleMode != BattleMode::CaptureTheFlag || gs.screen != GameScreen::Playing) {
+    if (!isCtfMode(gs.battleMode) || gs.screen != GameScreen::Playing) {
         return;
     }
 
@@ -3548,7 +4448,7 @@ void updateFlags(GameState& gs, float rawDt) {
 
     // 2) Fighter touches: steal enemy flag, return own dropped flag, or score capture!
     forEachFighter(gs, [&](Fighter& f) {
-        if (!f.alive || gs.screen != GameScreen::Playing) return;
+        if (!f.alive || f.isSpectator || gs.screen != GameScreen::Playing) return;
         if (f.team != 1 && f.team != 2) return;
 
         const int ownIdx = f.team - 1;
@@ -3628,7 +4528,7 @@ void updateFlags(GameState& gs, float rawDt) {
 
             if (gs.teamScore[ownIdx] >= gs.ctfCaptureLimit) {
                 bool playerWon = (f.team == gs.player.team);
-                finishMatch(gs, playerWon, teamName, flagColor(f.team));
+                finishMatch(gs, playerWon, teamName, flagColor(f.team), &f);
             } else if (!gs.matchPointAnnounced && gs.teamScore[ownIdx] >= std::max(1, gs.ctfCaptureLimit - 1)) {
                 gs.matchPointAnnounced = true;
                 gs.pushSound(SoundId::AnnounceMatchPoint, 1.0f, 1.0f, 0.0f);
@@ -3642,7 +4542,7 @@ void updateMusicIntensity(GameState& gs, float rawDt) {
     float target = 0.35f; // base combat intensity
 
     bool hotStreakOrFlag = false;
-    if (gs.battleMode == BattleMode::CaptureTheFlag) {
+    if (isCtfMode(gs.battleMode)) {
         if (gs.flags[0].carrierId >= 0 || gs.flags[1].carrierId >= 0) {
             hotStreakOrFlag = true;
         }
@@ -3693,15 +4593,24 @@ SoundId botVoiceForArchetype(BotArchetype arch) {
     }
 }
 
+void simulateFighterMovementOnly(const ArenaMap& map, Fighter& f, const PlayerInput& in,
+                                 float dt, float gravScale, float speedMult) {
+    float clampedDt = clampf(dt, 0.0f, 0.05f);
+    if (clampedDt <= 0.0f) return;
+    simulateFighterMovementCore(map, f, in, clampedDt, clampedDt, gravScale, speedMult, true, nullptr);
+}
+
 void respawnFighter(GameState& gs, Fighter& f) {
+    if (f.isSpectator) return;
+
     SpawnPoint chosen;
     chosen.pos = {0.0f, 1.0f, 0.0f};
     chosen.yaw = 0.0f;
 
     if (!gs.map.spawns.empty()) {
-        // In CTF, prefer spawns tagged with f.team when available
+        // In Team Modes (CTF / TDM / InstagibCTF), prefer spawns tagged with f.team when available
         bool useTeamSpawns = false;
-        if (gs.battleMode == BattleMode::CaptureTheFlag && f.team != 0) {
+        if (isTeamMode(gs.battleMode) && f.team != 0) {
             for (const auto& sp : gs.map.spawns) {
                 if (sp.team == f.team) {
                     useTeamSpawns = true;
@@ -3719,8 +4628,8 @@ void respawnFighter(GameState& gs, Fighter& f) {
             bool hasOtherAlive = false;
 
             forEachFighter(gs, [&](const Fighter& other) {
-                if (other.id == f.id || !other.alive) return;
-                if (gs.battleMode == BattleMode::CaptureTheFlag && !gs.areEnemies(f, other)) return;
+                if (other.id == f.id || !other.alive || other.isSpectator) return;
+                if (isTeamMode(gs.battleMode) && !gs.areEnemies(f, other)) return;
                 hasOtherAlive = true;
                 float d = length(sp.pos - other.pos);
                 if (d < minDistToOther) {
@@ -3729,7 +4638,7 @@ void respawnFighter(GameState& gs, Fighter& f) {
             });
 
             float baseDist = hasOtherAlive ? minDistToOther : 0.0f;
-            float baseBias = (gs.battleMode == BattleMode::CaptureTheFlag && !useTeamSpawns && f.team != 0)
+            float baseBias = (isCtfMode(gs.battleMode) && !useTeamSpawns && f.team != 0)
                                  ? (-0.35f * length(sp.pos - ownBasePos))
                                  : 0.0f;
             float score = baseDist + baseBias + gs.randRange(0.0f, 0.45f);
@@ -3751,7 +4660,7 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.alive = true;
     f.respawnTimer = 0.0f;
 
-    // Reset Power-Slide, Wall-Kick, Zoom & Air-Turn Camera Feel
+    // Reset Power-Slide, Wall-Ride, Wall-Kick, Grapple, Zoom & Camera Springs
     f.isSliding = false;
     f.slideTimer = 0.0f;
     f.slideCooldown = 0.0f;
@@ -3760,6 +4669,13 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.wallKicksLeft = 2;
     f.wallKickCooldown = 0.0f;
     f.wallKickRoll = 0.0f;
+    f.isWallRiding = false;
+    f.wallRideTimer = 0.0f;
+    f.wallRideNormal = {0.0f, 0.0f, 0.0f};
+    f.wallRideRoll = 0.0f;
+    f.grappleActive = false;
+    f.grapplePoint = {0.0f, 0.0f, 0.0f};
+    f.grappleTimer = 0.0f;
     f.airTurnShake = 0.0f;
     f.airTurnPhase = 0.0f;
     f.zoomFactor = 0.0f;
@@ -3770,9 +4686,15 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.shieldHP = 0;
     f.shieldTimer = 0.0f;
 
-    // Starter loadout (10 weapons): InstagibRail vs Standard ONLY [1] PulseRifle (80 ammo)!
-    // Shotgun [2] through Singularity BFG [0] are all spread-out Map Pickups!
-    if (gs.mutatorMode == MutatorMode::InstagibRail) {
+    // V6.0 Starter Loadout:
+    // - GunGame: ONLY current tier weapon (GUN_GAME_ORDER[gunGameTier])!
+    // - InstagibRail / InstagibCTF: ONLY Volt-Rail (999 infinite ammo, 1-shot-kill)!
+    // - LastManStanding: PulseRifle [1] + Desert Eagle [Z] + map pickups!
+    // - Standard (FFA/TDM/CTF/VsBots/Tour): ONLY [1] PulseRifle (80 ammo)!
+    //   Desert Eagle [Z], Rift Katana [X], Shotgun [2]..Nova [0] are ALL MAP PICKUPS!
+    if (gs.battleMode == BattleMode::GunGame) {
+        applyGunGameLoadout(f);
+    } else if (isInstagibActive(gs)) {
         f.hasWeapon.fill(false);
         f.ammo.fill(0);
         int rIdx = static_cast<int>(WeaponType::Railgun);
@@ -3780,15 +4702,20 @@ void respawnFighter(GameState& gs, Fighter& f) {
         f.ammo[rIdx] = 999;
         f.weapon = WeaponType::Railgun;
         f.prevWeapon = WeaponType::Railgun;
+    } else if (gs.battleMode == BattleMode::LastManStanding) {
+        f.hasWeapon.fill(false);
+        f.ammo.fill(0);
+        f.hasWeapon[static_cast<int>(WeaponType::PulseRifle)] = true;
+        f.ammo[static_cast<int>(WeaponType::PulseRifle)] = 80;
+        f.hasWeapon[static_cast<int>(WeaponType::DesertEagle)] = true;
+        f.ammo[static_cast<int>(WeaponType::DesertEagle)] = WEAPON_TABLE[static_cast<int>(WeaponType::DesertEagle)].startAmmo;
+        f.weapon = WeaponType::PulseRifle;
+        f.prevWeapon = WeaponType::DesertEagle;
     } else {
         f.hasWeapon.fill(false);
         f.ammo.fill(0);
         f.hasWeapon[static_cast<int>(WeaponType::PulseRifle)] = true;
-        f.ammo[static_cast<int>(WeaponType::PulseRifle)] = 80; // [1] Vulcan Pulse SMG
-        f.hasWeapon[static_cast<int>(WeaponType::DesertEagle)] = true;
-        f.ammo[static_cast<int>(WeaponType::DesertEagle)] = WEAPON_TABLE[static_cast<int>(WeaponType::DesertEagle)].startAmmo;
-        f.hasWeapon[static_cast<int>(WeaponType::Sword)] = true;
-        f.ammo[static_cast<int>(WeaponType::Sword)] = 1;
+        f.ammo[static_cast<int>(WeaponType::PulseRifle)] = 80;
         f.weapon = WeaponType::PulseRifle;
         f.prevWeapon = WeaponType::PulseRifle;
     }
@@ -3796,6 +4723,11 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.fireCooldown = 0.20f;
     f.meleeCooldown = 0.0f;
     f.meleeAnim = 0.0f;
+    f.swordCombo = 0;
+    f.swordParryTimer = 0.0f;
+    f.inspectAnim = 0.0f;
+    f.landDip = 0.0f;
+    f.slideBlowback = 0.0f;
     f.weaponSwitchAnim = 1.0f;
     f.weaponRecoil = 0.0f;
     f.muzzleFlashTimer = 0.0f;
@@ -3849,6 +4781,9 @@ void initMatch(GameState& gs) {
     gs.player.id = gs.localPlayerId;
     gs.player.isBot = false;
     gs.player.isRemoteHuman = false;
+    gs.player.isSpectator = false;
+    gs.player.livesLeft = LMS_START_LIVES;
+    gs.player.gunGameTier = 0;
     gs.player.custom = gs.playerProfile;
     gs.player.name = gs.playerProfile.callsign.empty() ? "PLAYER" : gs.playerProfile.callsign;
     gs.player.accentColor = gs.playerProfile.armorColor();
@@ -3872,6 +4807,9 @@ void initMatch(GameState& gs) {
         f.id = rh.id;
         f.isBot = false;
         f.isRemoteHuman = true;
+        f.isSpectator = false;
+        f.livesLeft = LMS_START_LIVES;
+        f.gunGameTier = 0;
         f.custom = rh.custom;
         f.name = rh.name.empty() ? ("PLAYER " + std::to_string(rh.id)) : rh.name;
         f.accentColor = rh.custom.armorColor();
@@ -3881,7 +4819,7 @@ void initMatch(GameState& gs) {
         gs.botBrains.push_back(BotBrain{});
     }
 
-    // Create AI bots with distinct Archetypes, Chassis, Visors & Vibrant Palettes
+    // Create AI bots with distinct Archetypes, Chassis, Visors, Kill Effects & Victory Poses
     int nextId = 1;
     for (int i = 0; i < gs.botCount; ++i) {
         while (idInUse(nextId)) ++nextId;
@@ -3891,6 +4829,9 @@ void initMatch(GameState& gs) {
         b.id = nextId++;
         b.isBot = true;
         b.isRemoteHuman = false;
+        b.isSpectator = false;
+        b.livesLeft = LMS_START_LIVES;
+        b.gunGameTier = 0;
         b.archetype = preset.archetype;
         b.name = preset.name;
         b.custom.callsign = preset.name;
@@ -3898,6 +4839,8 @@ void initMatch(GameState& gs) {
         b.custom.visorStyle = preset.visorStyle;
         b.custom.armorColorIdx = preset.armorColorIdx;
         b.custom.visorColorIdx = preset.visorColorIdx;
+        b.custom.killEffect = preset.killEffect;
+        b.custom.victoryPose = preset.victoryPose;
         b.accentColor = b.custom.armorColor();
         b.alive = false;
         b.lastKilledById = -1;
@@ -3906,8 +4849,8 @@ void initMatch(GameState& gs) {
         gs.botBrains.push_back(BotBrain{});
     }
 
-    // Team assignment & CTF Flags setup
-    if (gs.battleMode == BattleMode::CaptureTheFlag) {
+    // Team assignment & CTF Flags setup (CaptureTheFlag, TeamDeathmatch, InstagibCTF)
+    if (isTeamMode(gs.battleMode)) {
         gs.player.team = 2; // Local player = BLUE team
         const Vec3 redTint  = {1.00f, 0.20f, 0.24f};
         const Vec3 blueTint = {0.16f, 0.65f, 1.00f};
@@ -3918,41 +4861,31 @@ void initMatch(GameState& gs) {
             gs.bots[i].team = team;
             gs.bots[i].accentColor = lerp(gs.bots[i].accentColor, (team == 1) ? redTint : blueTint, 0.72f);
         }
-
-        gs.flags[0] = FlagState{};
-        gs.flags[0].team = 1;
-        gs.flags[0].homePos = gs.map.redFlagPos;
-        gs.flags[0].pos = gs.map.redFlagPos;
-        gs.flags[0].carrierId = -1;
-        gs.flags[0].atHome = true;
-        gs.flags[0].dropReturnTimer = 0.0f;
-
-        gs.flags[1] = FlagState{};
-        gs.flags[1].team = 2;
-        gs.flags[1].homePos = gs.map.blueFlagPos;
-        gs.flags[1].pos = gs.map.blueFlagPos;
-        gs.flags[1].carrierId = -1;
-        gs.flags[1].atHome = true;
-        gs.flags[1].dropReturnTimer = 0.0f;
-
-        gs.teamScore[0] = 0;
-        gs.teamScore[1] = 0;
     } else {
         gs.player.team = 0;
         for (auto& other : gs.bots) {
             other.team = 0;
         }
-        gs.flags[0] = FlagState{};
-        gs.flags[0].team = 1;
-        gs.flags[0].homePos = gs.map.redFlagPos;
-        gs.flags[0].pos = gs.map.redFlagPos;
-        gs.flags[1] = FlagState{};
-        gs.flags[1].team = 2;
-        gs.flags[1].homePos = gs.map.blueFlagPos;
-        gs.flags[1].pos = gs.map.blueFlagPos;
-        gs.teamScore[0] = 0;
-        gs.teamScore[1] = 0;
     }
+
+    gs.flags[0] = FlagState{};
+    gs.flags[0].team = 1;
+    gs.flags[0].homePos = gs.map.redFlagPos;
+    gs.flags[0].pos = gs.map.redFlagPos;
+    gs.flags[0].carrierId = -1;
+    gs.flags[0].atHome = true;
+    gs.flags[0].dropReturnTimer = 0.0f;
+
+    gs.flags[1] = FlagState{};
+    gs.flags[1].team = 2;
+    gs.flags[1].homePos = gs.map.blueFlagPos;
+    gs.flags[1].pos = gs.map.blueFlagPos;
+    gs.flags[1].carrierId = -1;
+    gs.flags[1].atHome = true;
+    gs.flags[1].dropReturnTimer = 0.0f;
+
+    gs.teamScore[0] = 0;
+    gs.teamScore[1] = 0;
 
     gs.projectiles.clear();
     gs.chronoDomes.clear();
@@ -3982,6 +4915,7 @@ void initMatch(GameState& gs) {
     gs.introTimer = gs.introDuration;
     gs.introLastCountdown = 4;
 
+    gs.headshotMarkerTimer = 0.0f;
     gs.hitmarkerTimer = 0.0f;
     gs.hitmarkerKill = false;
     gs.killPopup = KillPopup{};
@@ -3991,6 +4925,8 @@ void initMatch(GameState& gs) {
     gs.playerInsideEnemyChrono = false;
     gs.playerWon = false;
     gs.winnerName = gs.player.name;
+    gs.winnerFighterId = gs.player.id;
+    gs.winnerConfig = gs.player.custom;
 
     // Spawn player and every fighter sequentially so respawnFighter maximizes separation
     respawnFighter(gs, gs.player);
@@ -4003,6 +4939,25 @@ void initMatch(GameState& gs) {
         gs.setBanner("CAPTURE THE FLAG - FIRST TO " + std::to_string(gs.ctfCaptureLimit),
                      {0.20f, 0.72f, 1.00f}, 2.6f);
         gs.pushFeed("MATCH LIVE: BLUE TEAM vs RED TEAM ON " + gs.map.name, {0.20f, 0.72f, 1.00f});
+    } else if (gs.battleMode == BattleMode::InstagibCTF) {
+        gs.setBanner("INSTAGIB CTF - 1-SHOT RAIL - FIRST TO " + std::to_string(gs.ctfCaptureLimit),
+                     {0.82f, 0.34f, 1.00f}, 2.7f);
+        gs.pushFeed("MATCH LIVE: INSTAGIB RAIL CTF ON " + gs.map.name, {0.82f, 0.34f, 1.00f});
+    } else if (gs.battleMode == BattleMode::TeamDeathmatch) {
+        gs.setBanner("TEAM DEATHMATCH - FIRST TO " + std::to_string(gs.fragLimit),
+                     {0.22f, 0.76f, 1.00f}, 2.6f);
+        gs.pushFeed("MATCH LIVE: BLUE TEAM vs RED TEAM TDM ON " + gs.map.name, {0.22f, 0.76f, 1.00f});
+    } else if (gs.battleMode == BattleMode::GunGame) {
+        gs.setBanner("GUN GAME - CLIMB ALL 12 WEAPONS!", {1.00f, 0.84f, 0.20f}, 2.6f);
+        gs.pushFeed("MATCH LIVE: GUN GAME (TIER 1/12: VULCAN PULSE) ON " + gs.map.name, {1.00f, 0.84f, 0.20f});
+    } else if (gs.battleMode == BattleMode::LastManStanding) {
+        gs.setBanner("LAST MAN STANDING - " + std::to_string(LMS_START_LIVES) + " LIVES EACH!",
+                     {1.00f, 0.34f, 0.24f}, 2.6f);
+        gs.pushFeed("MATCH LIVE: LAST MAN STANDING (" + std::to_string(totalFighters) + " FIGHTERS)", {1.00f, 0.34f, 0.24f});
+    } else if (gs.battleMode == BattleMode::ArenaTour) {
+        gs.setBanner("ARENA TOUR ROUND " + std::to_string(gs.tourRound + 1) + "/" + std::to_string(TOUR_ROUNDS),
+                     {1.00f, 0.82f, 0.22f}, 2.6f);
+        gs.pushFeed("ARENA TOUR: ROUND " + std::to_string(gs.tourRound + 1) + " ON " + gs.map.name, {1.00f, 0.82f, 0.22f});
     } else if (gs.bots.size() == 1) {
         gs.setBanner("DUEL START - FIRST TO " + std::to_string(gs.fragLimit), {0.28f, 0.95f, 1.0f}, 2.4f);
         gs.pushFeed("MATCH LIVE: " + gs.player.name + " vs " + gs.bots[0].name, {0.28f, 0.95f, 1.0f});
@@ -4040,7 +4995,7 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     int curSec = static_cast<int>(gs.matchTime);
     if (curSec > prevSec) {
         forEachFighter(gs, [](Fighter& f) {
-            if (f.alive && f.health > 100) {
+            if (f.alive && !f.isSpectator && f.health > 100) {
                 f.health--;
             }
         });
@@ -4053,7 +5008,7 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     updateChronoDomes(gs, rawDt);
 
     // Check if local player is inside an enemy ChronoDome (for subtle HUD/post-process tint & 55% slow)
-    bool playerSlowed = isInsideEnemyChronoDome(gs, gs.player);
+    bool playerSlowed = (!gs.player.isSpectator && gs.player.alive && isInsideEnemyChronoDome(gs, gs.player));
     gs.playerInsideEnemyChrono = playerSlowed;
     float playerDt = playerSlowed ? (rawDt * 0.55f) : rawDt;
 

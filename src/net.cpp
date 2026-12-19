@@ -106,7 +106,6 @@ void enableBroadcast(SocketHandle sock) {
 #endif
 }
 
-
 // Disable Windows' "ICMP port unreachable -> WSAECONNRESET on next recvfrom" behaviour,
 // which otherwise makes a UDP host drop reads whenever any peer/beacon target is closed.
 void disableUdpConnReset(SocketHandle sock) {
@@ -361,7 +360,6 @@ bool resolveHostIPv4(const std::string& rawHost, uint16_t defaultPort,
     std::string parsedHost;
     uint16_t parsedPort = fallbackPort;
 
-    // Parse invite link prefix and optional :port cleanly
     std::string s = trimString(rawHost);
     std::string lower = toLowerCopy(s);
     const std::string prefix = "riftfrag://";
@@ -418,7 +416,7 @@ uint32_t monotonicMs() {
 }
 
 // ============================================================================
-// Math & Serialization Helpers
+// Math, Movement Multipliers & Compact Serialization Helpers
 // ============================================================================
 
 float wrapAngle(float a) {
@@ -429,6 +427,18 @@ float wrapAngle(float a) {
 
 float lerpAngle(float a, float b, float t) {
     return wrapAngle(a + wrapAngle(b - a) * t);
+}
+
+inline float computeGravScale(const GameState& gs) {
+    bool lowGrav = (gs.mutatorMode == MutatorMode::LowGravity) ||
+                   (gs.mutatorMode == MutatorMode::RiftSurge && gs.activeMutator == MutatorType::LowGravity);
+    return lowGrav ? 0.48f : 1.0f;
+}
+
+inline float computeSpeedMult(const GameState& gs) {
+    bool hyper = (gs.mutatorMode == MutatorMode::HyperSpeed) ||
+                 (gs.mutatorMode == MutatorMode::RiftSurge && gs.activeMutator == MutatorType::OverclockHaste);
+    return hyper ? 1.32f : 1.0f;
 }
 
 void copyStrFixed(char* dst, size_t dstSize, const std::string& src) {
@@ -452,20 +462,72 @@ float unpackColor(uint8_t b) {
     return static_cast<float>(b) / 255.0f;
 }
 
+int16_t packCoord64(float v) {
+    float scaled = std::round(clampf(v, -511.9f, 511.9f) * 64.0f);
+    return static_cast<int16_t>(clampf(scaled, -32767.0f, 32767.0f));
+}
+
+float unpackCoord64(int16_t q) {
+    return static_cast<float>(q) / 64.0f;
+}
+
+int16_t packYaw(float yaw) {
+    float norm = clampf(wrapAngle(yaw) / PI, -1.0f, 1.0f);
+    return static_cast<int16_t>(std::round(norm * 32767.0f));
+}
+
+float unpackYaw(int16_t q) {
+    return (static_cast<float>(q) / 32767.0f) * PI;
+}
+
+int16_t packPitch(float pitch) {
+    float norm = clampf(pitch / (PI * 0.5f), -1.0f, 1.0f);
+    return static_cast<int16_t>(std::round(norm * 32767.0f));
+}
+
+float unpackPitch(int16_t q) {
+    return clampf((static_cast<float>(q) / 32767.0f) * (PI * 0.5f), -1.48f, 1.48f);
+}
+
+uint8_t packU8Scale(float v, float scale) {
+    return static_cast<uint8_t>(std::round(clampf(v * scale, 0.0f, 255.0f)));
+}
+
+uint16_t packU16Scale(float v, float scale) {
+    return static_cast<uint16_t>(std::round(clampf(v * scale, 0.0f, 65535.0f)));
+}
+
+uint64_t packWeaponSkins(const std::array<int, 12>& skins) {
+    uint64_t bits = 0;
+    for (int i = 0; i < 12; ++i) {
+        uint64_t v = static_cast<uint64_t>(std::clamp(skins[i], 0, WEAPON_SKIN_COUNT - 1)) & 0x7ULL;
+        bits |= (v << (i * 3));
+    }
+    return bits;
+}
+
+void unpackWeaponSkins(uint64_t bits, std::array<int, 12>& out) {
+    for (int i = 0; i < 12; ++i) {
+        int v = static_cast<int>((bits >> (i * 3)) & 0x7ULL);
+        out[i] = std::clamp(v, 0, WEAPON_SKIN_COUNT - 1);
+    }
+}
+
 SoundId weaponFireSound(WeaponType w) {
     switch (w) {
-        case WeaponType::Shotgun:    return SoundId::ShotgunFire;
-        case WeaponType::PulseRifle: return SoundId::PulseFire;
-        case WeaponType::Rocket:     return SoundId::RocketFire;
-        case WeaponType::Railgun:    return SoundId::RailFire;
-        case WeaponType::Plasma:     return SoundId::PlasmaFire;
-        case WeaponType::Lightning:  return SoundId::LightningHum;
-        case WeaponType::Flak:       return SoundId::FlakFire;
-        case WeaponType::Grenade:    return SoundId::GrenadeFire;
-        case WeaponType::IonLance:   return SoundId::IonLanceFire;
-        case WeaponType::Nova:       return SoundId::NovaFire;
-        case WeaponType::DesertEagle: return SoundId::RailFire;
-        default:                     return SoundId::PulseFire;
+        case WeaponType::Shotgun:     return SoundId::ShotgunFire;
+        case WeaponType::PulseRifle:  return SoundId::PulseFire;
+        case WeaponType::Rocket:      return SoundId::RocketFire;
+        case WeaponType::Railgun:     return SoundId::RailFire;
+        case WeaponType::Plasma:      return SoundId::PlasmaFire;
+        case WeaponType::Lightning:   return SoundId::LightningHum;
+        case WeaponType::Flak:        return SoundId::FlakFire;
+        case WeaponType::Grenade:     return SoundId::GrenadeFire;
+        case WeaponType::IonLance:    return SoundId::IonLanceFire;
+        case WeaponType::Nova:        return SoundId::NovaFire;
+        case WeaponType::DesertEagle: return SoundId::DeagleFire;
+        case WeaponType::Sword:       return SoundId::SwordSlash;
+        default:                      return SoundId::PulseFire;
     }
 }
 
@@ -495,16 +557,17 @@ float projectileVisualRadius(WeaponType w) {
 }
 
 // ============================================================================
-// Wire Protocol Structs (V4 Compact Little-Endian Packed Binary, Magic "RF99")
+// Wire Protocol Structs (V6.0 Compact MTU-Safe Binary, Magic "RF9C")
 // ============================================================================
 
-// Protocol v5 (lobby + melee + chat + tour). Bumped so older builds never mis-parse packets.
-constexpr uint8_t NET_MAGIC[4] = {'R', 'F', '9', 'B'};
+// Protocol v6.0 (version check + 120Hz client prediction + full V6 state + admin kick, <= 1200B MTU).
+constexpr uint8_t NET_MAGIC[4] = {'R', 'F', '9', 'C'};
 constexpr uint16_t LAN_BEACON_PORT = 27961;
 constexpr int MAX_NET_FIGHTERS = 8;
 constexpr int MAX_NET_PROJECTILES = 32;
 constexpr int MAX_NET_DOMES = 4;
-constexpr float SNAPSHOT_INTERVAL = 1.0f / 60.0f; // LAN peers get 60 Hz, internet peers every other tick (30 Hz)
+constexpr size_t SAFE_UDP_PAYLOAD = 1200; // Strictly under IPv4/tunnel MTU on all peers!
+constexpr float SNAPSHOT_INTERVAL = 1.0f / 60.0f; // LAN peers get 60 Hz, internet peers 30 Hz
 constexpr float INPUT_INTERVAL = 1.0f / 60.0f;
 constexpr float BEACON_INTERVAL = 1.0f;
 constexpr double PEER_TIMEOUT_SEC = 6.0;
@@ -513,31 +576,34 @@ constexpr float CONNECT_TIMEOUT_SEC = 4.0f;
 constexpr float LAN_EXPIRE_SEC = 4.0f;
 
 enum MsgType : uint8_t {
-    PKT_LAN_BEACON = 1,
-    PKT_JOIN_REQ   = 2,
-    PKT_JOIN_ACK   = 3,
-    PKT_INPUT      = 4,
-    PKT_SNAPSHOT   = 5,
-    PKT_DISCONNECT = 6,
-    PKT_CHAT       = 7
+    PKT_LAN_BEACON  = 1,
+    PKT_JOIN_REQ    = 2,
+    PKT_JOIN_ACK    = 3,
+    PKT_INPUT       = 4,
+    PKT_SNAPSHOT    = 5,
+    PKT_DISCONNECT  = 6,
+    PKT_CHAT        = 7,
+    PKT_JOIN_REJECT = 8
 };
 
 enum InputBtnBits : uint16_t {
-    BTN_JUMP_HELD      = 1u << 0,
-    BTN_JUMP_PRESSED   = 1u << 1,
-    BTN_CROUCH_HELD    = 1u << 2,
-    BTN_CROUCH_PRESSED = 1u << 3,
-    BTN_FIRE_HELD      = 1u << 4,
-    BTN_FIRE_PRESSED   = 1u << 5,
-    BTN_BLINK_PRESSED  = 1u << 6,
-    BTN_ACTIVE_PRESSED = 1u << 7,
-    BTN_QUICK_SWAP     = 1u << 8,
-    BTN_ZOOM_HELD      = 1u << 9,
-    BTN_TAUNT_PRESSED  = 1u << 10,
-    BTN_MELEE_PRESSED  = 1u << 11
+    BTN_JUMP_HELD       = 1u << 0,
+    BTN_JUMP_PRESSED    = 1u << 1,
+    BTN_CROUCH_HELD     = 1u << 2,
+    BTN_CROUCH_PRESSED  = 1u << 3,
+    BTN_FIRE_HELD       = 1u << 4,
+    BTN_FIRE_PRESSED    = 1u << 5,
+    BTN_BLINK_PRESSED   = 1u << 6,
+    BTN_ACTIVE_PRESSED  = 1u << 7,
+    BTN_QUICK_SWAP      = 1u << 8,
+    BTN_ZOOM_HELD       = 1u << 9,
+    BTN_TAUNT_PRESSED   = 1u << 10,
+    BTN_MELEE_PRESSED   = 1u << 11,
+    BTN_INSPECT_PRESSED = 1u << 12,
+    BTN_TOGGLE_SPECTATE = 1u << 13
 };
 
-enum FighterFlagBits : uint8_t {
+enum FighterFlagBits : uint16_t {
     FFLAG_ALIVE          = 1u << 0,
     FFLAG_IS_BOT         = 1u << 1,
     FFLAG_IS_REMOTE      = 1u << 2,
@@ -545,7 +611,10 @@ enum FighterFlagBits : uint8_t {
     FFLAG_IS_SLIDING     = 1u << 4,
     FFLAG_LIGHTNING      = 1u << 5,
     FFLAG_HIT_FLASH      = 1u << 6,
-    FFLAG_MUZZLE_FLASH   = 1u << 7
+    FFLAG_MUZZLE_FLASH   = 1u << 7,
+    FFLAG_IS_SPECTATOR   = 1u << 8,
+    FFLAG_IS_WALL_RIDING = 1u << 9,
+    FFLAG_GRAPPLE_ACTIVE = 1u << 10
 };
 
 enum ProjFlagBits : uint8_t {
@@ -553,11 +622,20 @@ enum ProjFlagBits : uint8_t {
     PFLAG_REFLECTED    = 1u << 1
 };
 
+enum SnapEventBits : uint8_t {
+    EV_FEED       = 1u << 0,
+    EV_BEAM       = 1u << 1,
+    EV_KILL       = 1u << 2,
+    EV_TAUNT      = 1u << 3,
+    EV_WINNER_CFG = 1u << 4
+};
+
 #pragma pack(push, 1)
 
 struct PktLanBeacon {
     uint8_t magic[4];
     uint8_t msgType;
+    char version[12];
     char serverName[32];
     uint16_t gamePort;
     uint8_t mapId;
@@ -568,13 +646,37 @@ struct PktLanBeacon {
 struct PktJoinReq {
     uint8_t magic[4];
     uint8_t msgType;
+    char version[12];
     char callsign[16];
     uint8_t chassisStyle;
     uint8_t visorStyle;
     uint8_t armorColorIdx;
     uint8_t visorColorIdx;
     uint8_t auraStyle;
-    uint8_t flags; // bit0: auto-switch to picked-up weapons
+    uint8_t badgeId;
+    uint8_t killEffect;
+    uint8_t victoryPose;
+    uint64_t weaponSkins; // 12 x 3-bit skins
+    uint8_t flags;        // bit0: auto-switch to picked-up weapons
+};
+
+struct PktJoinAck {
+    uint8_t magic[4];
+    uint8_t msgType;
+    char version[12];
+    int8_t playerId; // 1..7, or -1 if rejected (server full)
+    uint8_t mapId;
+    uint8_t battleMode;
+    uint8_t mutatorMode;
+    uint16_t fragLimit;
+    uint8_t ctfCaptureLimit;
+    char serverName[32];
+};
+
+struct PktJoinReject {
+    uint8_t magic[4];
+    uint8_t msgType;
+    char reason[96];
 };
 
 struct PktChat {
@@ -585,29 +687,12 @@ struct PktChat {
     uint8_t color[3];
 };
 
-struct NetTourEntry {
-    char name[16];
-    int16_t total;
-    int16_t round;
-};
-
-struct PktJoinAck {
-    uint8_t magic[4];
-    uint8_t msgType;
-    int8_t playerId; // 1..7, or -1 if rejected (server full)
-    uint8_t mapId;
-    uint8_t battleMode;
-    uint8_t mutatorMode;
-    uint16_t fragLimit;
-    uint8_t ctfCaptureLimit;
-    char serverName[32];
-};
-
 struct PktInput {
     uint8_t magic[4];
     uint8_t msgType;
     uint32_t seq;
     uint32_t clientTimeMs;
+    uint16_t reportedPingMs;
     float moveForward;
     float moveRight;
     float yaw;
@@ -624,110 +709,154 @@ struct PktDisconnect {
 };
 
 struct NetFlagState {
-    float pos[3];
+    int16_t posQ[3];
     int8_t carrierId;
     uint8_t atHome;
-    float dropReturnTimer;
+    uint16_t dropReturnTimerCs;
+};
+
+struct NetTourEntry {
+    char name[16];
+    int16_t total;
+    int16_t round;
+};
+
+struct NetEventFeed {
+    uint32_t seq;
+    char text[64];
+    uint8_t color[3];
+};
+
+struct NetEventBeam {
+    uint32_t seq;
+    int16_t startQ[3];
+    int16_t endQ[3];
+    uint8_t color[3];
+};
+
+struct NetEventKill {
+    uint32_t seq;
+    int8_t killerId;
+    char victim[16];
+    char weapon[8];
+    char medalLabel[20];
+    uint8_t medalType;
+    uint8_t medalColor[3];
+    uint16_t frags;
+};
+
+struct NetEventTaunt {
+    uint32_t seq;
+    int8_t fighterId;
+    char text[32];
+};
+
+struct NetWinnerConfig {
+    char callsign[16];
+    uint8_t chassisStyle;
+    uint8_t visorStyle;
+    uint8_t armorColorIdx;
+    uint8_t visorColorIdx;
+    uint8_t auraStyle;
+    uint8_t killEffect;
+    uint8_t victoryPose;
+    uint8_t badgeId;
+    uint64_t weaponSkins;
 };
 
 struct PktSnapshotHeader {
     uint8_t magic[4];
     uint8_t msgType;
     uint32_t snapSeq;
+    uint32_t lastAckInputSeq;
     uint32_t echoClientTimeMs;
     float matchTime;
     uint8_t mapId;
     uint8_t screen;
-    float introTimer;
+    uint16_t introTimerCs;
     uint8_t battleMode;
     uint8_t mutatorMode;
     uint8_t activeMutator;
-    float mutatorTimer;
+    uint16_t mutatorTimerCs;
     uint16_t fragLimit;
     uint8_t ctfCaptureLimit;
     uint8_t teamScore[2];
     NetFlagState flags[2];
     uint8_t musicIntensity; // quantized 0..255 -> 0..1
     uint8_t playerWon;
+    int8_t winnerFighterId;
     char winnerName[16];
     uint8_t numFighters;
     uint8_t numProjectiles;
     uint8_t numDomes;
-    uint64_t activePickupsMask;
-    uint32_t recipientDamageDealt;
-    // Monotonic transient event slots (feed, rail beam, kill popup, taunt)
-    uint32_t feedSeq;
-    char feedText[64];
-    uint8_t feedColor[3];
-    uint32_t beamSeq;
-    float beamStart[3];
-    float beamEnd[3];
-    uint8_t beamColor[3];
-    uint32_t killSeq;
-    int8_t killKillerId;
-    char killVictim[16];
-    char killWeapon[8];
-    char killMedalLabel[20];
-    uint8_t killMedalType;
-    uint8_t killMedalColor[3];
-    uint16_t killFrags;
-    uint32_t tauntSeq;
-    int8_t tauntFighterId;
-    char tauntText[32];
-    uint32_t recipientHeadshots;
+    uint8_t numTour;
     uint8_t tourRound;
     uint8_t tourFinished;
-    uint8_t tourCount;
-    NetTourEntry tour[8];
+    uint8_t eventFlags;
+    uint64_t activePickupsMask;
+    uint32_t recipientDamageDealt;
+    uint16_t recipientHeadshots;
 };
 
 struct NetFighterState {
     int8_t id;
-    uint8_t flags;
-    uint8_t team;
+    uint16_t flags;
+    uint8_t teamAndMeta; // bits 0..1 team (0..2), bits 2..4 archetype (0..4), bits 5..7 livesLeft (0..7)
     char name[16];
-    uint8_t chassisStyle;
-    uint8_t visorStyle;
+    uint8_t styleA;      // bits 0..3 chassisStyle (0..5), bits 4..7 visorStyle (0..8)
     uint8_t armorColorIdx;
     uint8_t visorColorIdx;
-    uint8_t auraStyle;
-    uint8_t archetype;
+    uint8_t styleB;      // bits 0..3 auraStyle (0..6), bits 4..7 badgeId (0..7)
+    uint8_t styleC;      // bits 0..3 killEffect (0..4), bits 4..7 victoryPose (0..4)
+    uint64_t weaponSkins;// 12 x 3-bit skins
     float pos[3];
     float vel[3];
-    float yaw;
-    float pitch;
-    float eyeHeight;
+    int16_t yawQ;
+    int16_t pitchQ;
+    uint8_t eyeHeightQ;
+    uint8_t slideTimerCs;
+    uint8_t wallRideTimerCs;
+    uint8_t grappleTimerCs;
     int16_t health;
     int16_t armor;
-    int16_t shieldHP;
+    uint8_t shieldHP;
     int16_t frags;
     int16_t deaths;
-    uint8_t weapon;
+    uint8_t weaponAndTier; // bits 0..3 weapon (0..11), bits 4..7 gunGameTier (0..11)
     uint16_t hasWeaponMask;
-    uint16_t ammo[static_cast<int>(WeaponType::COUNT)];
-    float blinkCooldown;
-    uint8_t heldActive;
-    uint8_t activeCharges;
-    float quadTimer;
-    float lightningEnd[3];
+    uint8_t ammo[static_cast<int>(WeaponType::COUNT)];
+    uint8_t blinkCooldownQ;
+    uint8_t heldActiveAndCharges; // bits 0..3 heldActive, bits 4..7 activeCharges
+    uint8_t quadTimerDs;
+    uint16_t pingMs;
+    int16_t lightningEndQ[3];
+    int16_t grapplePointQ[3];
 };
 
 struct NetProjState {
     int8_t ownerId;
     uint8_t type;
     uint8_t flags;
-    float pos[3];
-    float vel[3];
+    int16_t posQ[3];
+    int16_t velQ[3];
 };
 
 struct NetDomeState {
     int8_t ownerId;
-    float pos[3];
-    float radius;
-    float life;
+    int16_t posQ[3];
+    uint8_t radiusQ;
+    uint16_t lifeCs;
 };
 
 #pragma pack(pop)
+
+// Compile-time MTU invariants: base snapshot + 8 fighters + 4 domes always leaves plenty of headroom <= 1200B
+static_assert(sizeof(PktSnapshotHeader) <= 104, "PktSnapshotHeader grew unexpectedly");
+static_assert(sizeof(NetFighterState) <= 108, "NetFighterState grew unexpectedly");
+static_assert(sizeof(PktSnapshotHeader) +
+              MAX_NET_FIGHTERS * sizeof(NetFighterState) +
+              MAX_NET_DOMES * sizeof(NetDomeState) <= 1024,
+              "Base snapshot exceeds safe MTU budget");
 
 inline void fillMagic(uint8_t dst[4]) {
     dst[0] = NET_MAGIC[0];
@@ -744,17 +873,66 @@ inline bool hasValidMagic(const uint8_t* data, int len) {
            data[3] == NET_MAGIC[3];
 }
 
+// ============================================================================
+// Client-Side Prediction Ring Buffer (120 Hz)
+// ============================================================================
+
+struct PendingInput {
+    uint32_t seq = 0;
+    float dt = FIXED_SIM_DT;
+    PlayerInput in{};
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+};
+
+struct PendingInputRing {
+    static constexpr size_t CAPACITY = 160;
+    std::array<PendingInput, CAPACITY> buf{};
+    size_t head = 0;
+    size_t count = 0;
+
+    void clear() {
+        head = 0;
+        count = 0;
+    }
+
+    bool empty() const { return count == 0; }
+    size_t size() const { return count; }
+
+    void push(const PendingInput& item) {
+        if (count == CAPACITY) {
+            head = (head + 1) % CAPACITY;
+            --count;
+        }
+        buf[(head + count) % CAPACITY] = item;
+        ++count;
+    }
+
+    void dropUpTo(uint32_t ackSeq) {
+        while (count > 0 && static_cast<int32_t>(buf[head].seq - ackSeq) <= 0) {
+            head = (head + 1) % CAPACITY;
+            --count;
+        }
+    }
+
+    const PendingInput& at(size_t i) const {
+        return buf[(head + i) % CAPACITY];
+    }
+};
+
 struct ClientPeer {
     sockaddr_in addr{};
     bool autoSwitch = true;
     int fighterId = -1;
     int team = 0;
+    int pingMs = 0;
     CharacterConfig config;
     double lastRecvTime = 0.0;
     bool hasInput = false;
     uint32_t lastInputSeq = 0;
     uint32_t lastClientTimeMs = 0;
     PlayerInput pendingInput{};
+    bool toggleSpectateQueued = false;
     bool hasTargetAngles = false;
     float targetYaw = 0.0f;
     float targetPitch = 0.0f;
@@ -795,14 +973,16 @@ struct NetManager::Impl {
     float snapshotTimer = 0.0f;
     float beaconTimer = 0.0f;
 
-    // Host transient event tracking
+    // Host transient event tracking (repeated briefly for UDP packet-loss resilience)
     uint32_t hostFeedSeq = 0;
+    float hostFeedSendTimer = 0.0f;
     std::string hostLatestFeedText;
     Vec3 hostLatestFeedColor = {1.0f, 1.0f, 1.0f};
     std::string hostObservedFeedText;
     float hostObservedFeedTimer = 0.0f;
 
     uint32_t hostBeamSeq = 0;
+    float hostBeamSendTimer = 0.0f;
     Vec3 hostLatestBeamStart{};
     Vec3 hostLatestBeamEnd{};
     Vec3 hostLatestBeamColor = {0.76f, 0.28f, 1.0f};
@@ -810,6 +990,7 @@ struct NetManager::Impl {
     Vec3 hostObservedBeamEnd{};
 
     uint32_t hostKillSeq = 0;
+    float hostKillSendTimer = 0.0f;
     int hostKillKillerId = -1;
     std::string hostKillVictim;
     std::string hostKillWeapon;
@@ -822,6 +1003,7 @@ struct NetManager::Impl {
     std::unordered_map<int, int> hostPrevDeaths;
 
     uint32_t hostTauntSeq = 0;
+    float hostTauntSendTimer = 0.0f;
     int hostTauntFighterId = -1;
     std::string hostTauntText;
     std::unordered_map<int, float> hostPrevTauntTimer;
@@ -836,8 +1018,20 @@ struct NetManager::Impl {
     float joinRetryTimer = 0.0f;
     double lastServerRecvTime = 0.0;
     uint32_t inputSeq = 0;
+    uint32_t lastSentInputSeq = 0;
     float inputSendTimer = 0.0f;
     PlayerInput clientAccumInput{};
+
+    // Client-side prediction & quiet reconciliation (120 Hz)
+    PendingInputRing pendingInputs;
+    float predAccum = 0.0f;
+    Vec3 predSmoothOffset = {0.0f, 0.0f, 0.0f};
+    bool predOffsetApplied = false;
+    bool predJumpPressed = false;
+    bool predCrouchPressed = false;
+    float localSlideSoundCooldown = 0.0f;
+    bool prevLocalSpectator = false;
+    bool pendingSpectateToggle = false;
 
     bool hasReceivedSnap = false;
     uint32_t lastSnapSeq = 0;
@@ -914,7 +1108,7 @@ struct NetManager::Impl {
     }
 
     int chooseBalancedTeam(const GameState& gs) const {
-        if (gs.battleMode != BattleMode::CaptureTheFlag) return 0;
+        if (!isTeamMode(gs.battleMode)) return 0;
         int redCount = (gs.player.team == 1) ? 1 : 0;
         int blueCount = (gs.player.team == 2) ? 1 : 0;
         for (const auto& b : gs.bots) {
@@ -927,10 +1121,14 @@ struct NetManager::Impl {
     // Helper: create fighter for a remote human peer and insert into gs.bots/botBrains
     void ensurePeerFighterInGameState(GameState& gs, ClientPeer& peer) {
         if (Fighter* existing = gs.getFighterById(peer.fighterId)) {
-            existing->autoSwitchPickup = peer.autoSwitch;   // survives match restarts
-            if (gs.battleMode == BattleMode::CaptureTheFlag && existing->team == 0) {
+            existing->autoSwitchPickup = peer.autoSwitch; // survives match restarts
+            existing->pingMs = peer.pingMs;
+            if (isTeamMode(gs.battleMode) && existing->team == 0) {
                 peer.team = chooseBalancedTeam(gs);
                 existing->team = peer.team;
+            } else if (!isTeamMode(gs.battleMode) && existing->team != 0) {
+                peer.team = 0;
+                existing->team = 0;
             }
             return;
         }
@@ -938,7 +1136,8 @@ struct NetManager::Impl {
         f.id = peer.fighterId;
         f.isBot = false;
         f.isRemoteHuman = true;
-        if (gs.battleMode == BattleMode::CaptureTheFlag) {
+        f.pingMs = peer.pingMs;
+        if (isTeamMode(gs.battleMode)) {
             if (peer.team != 1 && peer.team != 2) {
                 peer.team = chooseBalancedTeam(gs);
             }
@@ -951,6 +1150,8 @@ struct NetManager::Impl {
         f.name = peer.config.callsign.empty() ? "RIVAL" : peer.config.callsign;
         f.accentColor = f.custom.armorColor();
         f.autoSwitchPickup = peer.autoSwitch;
+        f.livesLeft = LMS_START_LIVES;
+        f.gunGameTier = 0;
         gs.bots.push_back(f);
         gs.botBrains.emplace_back();
         respawnFighter(gs, gs.bots.back());
@@ -973,7 +1174,7 @@ struct NetManager::Impl {
     }
 
     void removeFighterById(GameState& gs, int fid, std::vector<PlayerInput>* otherInputs = nullptr) {
-        // Drop CTF flag if this disconnecting player was carrying one
+        // Drop CTF flag if this disconnecting/kicked player was carrying one
         for (int fi = 0; fi < 2; ++fi) {
             if (gs.flags[fi].carrierId == fid) {
                 gs.flags[fi].carrierId = -1;
@@ -998,6 +1199,7 @@ struct NetManager::Impl {
         PktJoinAck ack{};
         fillMagic(ack.magic);
         ack.msgType = PKT_JOIN_ACK;
+        copyStrFixed(ack.version, sizeof(ack.version), NET_PROTOCOL_VERSION);
         ack.playerId = assignedId;
         ack.mapId = static_cast<uint8_t>(gs.selectedMap);
         ack.battleMode = static_cast<uint8_t>(gs.battleMode);
@@ -1008,10 +1210,19 @@ struct NetManager::Impl {
         udpSendTo(gameSock, &ack, sizeof(ack), dst);
     }
 
+    void sendJoinReject(const sockaddr_in& dst, const std::string& reason) {
+        PktJoinReject rej{};
+        fillMagic(rej.magic);
+        rej.msgType = PKT_JOIN_REJECT;
+        copyStrFixed(rej.reason, sizeof(rej.reason), reason);
+        udpSendTo(gameSock, &rej, sizeof(rej), dst);
+    }
+
     void sendJoinRequest(const GameState& gs) {
         PktJoinReq req{};
         fillMagic(req.magic);
         req.msgType = PKT_JOIN_REQ;
+        copyStrFixed(req.version, sizeof(req.version), NET_PROTOCOL_VERSION);
         std::string cs = trimString(gs.playerProfile.callsign);
         if (cs.empty()) cs = "PLAYER";
         copyStrFixed(req.callsign, sizeof(req.callsign), cs);
@@ -1020,6 +1231,10 @@ struct NetManager::Impl {
         req.armorColorIdx = static_cast<uint8_t>(std::clamp(gs.playerProfile.armorColorIdx, 0, PALETTE_COUNT - 1));
         req.visorColorIdx = static_cast<uint8_t>(std::clamp(gs.playerProfile.visorColorIdx, 0, PALETTE_COUNT - 1));
         req.auraStyle = static_cast<uint8_t>(std::clamp(gs.playerProfile.auraStyle, 0, AURA_COUNT - 1));
+        req.badgeId = static_cast<uint8_t>(std::clamp(gs.playerProfile.badgeId, 0, BADGE_COUNT - 1));
+        req.killEffect = static_cast<uint8_t>(std::clamp(gs.playerProfile.killEffect, 0, KILL_FX_COUNT - 1));
+        req.victoryPose = static_cast<uint8_t>(std::clamp(gs.playerProfile.victoryPose, 0, VICTORY_POSE_COUNT - 1));
+        req.weaponSkins = packWeaponSkins(gs.playerProfile.weaponSkins);
         req.flags = gs.player.autoSwitchPickup ? 1 : 0;
         udpSendTo(gameSock, &req, sizeof(req), serverAddr);
     }
@@ -1035,7 +1250,8 @@ struct NetManager::Impl {
     void packFighterState(const Fighter& f, NetFighterState& out) {
         std::memset(&out, 0, sizeof(out));
         out.id = static_cast<int8_t>(f.id);
-        uint8_t fl = 0;
+
+        uint16_t fl = 0;
         if (f.alive)                    fl |= FFLAG_ALIVE;
         if (f.isBot)                    fl |= FFLAG_IS_BOT;
         if (f.isRemoteHuman)            fl |= FFLAG_IS_REMOTE;
@@ -1044,47 +1260,89 @@ struct NetManager::Impl {
         if (f.lightningActive)          fl |= FFLAG_LIGHTNING;
         if (f.hitFlashTimer > 0.01f)    fl |= FFLAG_HIT_FLASH;
         if (f.muzzleFlashTimer > 0.01f) fl |= FFLAG_MUZZLE_FLASH;
+        if (f.isSpectator)              fl |= FFLAG_IS_SPECTATOR;
+        if (f.isWallRiding)             fl |= FFLAG_IS_WALL_RIDING;
+        if (f.grappleActive)            fl |= FFLAG_GRAPPLE_ACTIVE;
         out.flags = fl;
-        out.team = static_cast<uint8_t>(std::clamp(f.team, 0, 2));
+
+        uint8_t teamBits = static_cast<uint8_t>(std::clamp(f.team, 0, 2)) & 0x03u;
+        uint8_t archBits = static_cast<uint8_t>(std::clamp(static_cast<int>(f.archetype), 0, 4)) & 0x07u;
+        uint8_t livesBits = static_cast<uint8_t>(std::clamp(f.livesLeft, 0, 7)) & 0x07u;
+        out.teamAndMeta = static_cast<uint8_t>(teamBits | (archBits << 2) | (livesBits << 5));
+
         copyStrFixed(out.name, sizeof(out.name), f.name);
-        out.chassisStyle = static_cast<uint8_t>(std::clamp(f.custom.chassisStyle, 0, CHASSIS_COUNT - 1));
-        out.visorStyle = static_cast<uint8_t>(std::clamp(f.custom.visorStyle, 0, VISOR_COUNT - 1));
+
+        uint8_t ch = static_cast<uint8_t>(std::clamp(f.custom.chassisStyle, 0, CHASSIS_COUNT - 1)) & 0x0Fu;
+        uint8_t vi = static_cast<uint8_t>(std::clamp(f.custom.visorStyle, 0, VISOR_COUNT - 1)) & 0x0Fu;
+        out.styleA = static_cast<uint8_t>(ch | (vi << 4));
         out.armorColorIdx = static_cast<uint8_t>(std::clamp(f.custom.armorColorIdx, 0, PALETTE_COUNT - 1));
         out.visorColorIdx = static_cast<uint8_t>(std::clamp(f.custom.visorColorIdx, 0, PALETTE_COUNT - 1));
-        out.auraStyle = static_cast<uint8_t>(std::clamp(f.custom.auraStyle, 0, AURA_COUNT - 1));
-        out.archetype = static_cast<uint8_t>(f.archetype);
+
+        uint8_t au = static_cast<uint8_t>(std::clamp(f.custom.auraStyle, 0, AURA_COUNT - 1)) & 0x0Fu;
+        uint8_t bg = static_cast<uint8_t>(std::clamp(f.custom.badgeId, 0, BADGE_COUNT - 1)) & 0x0Fu;
+        out.styleB = static_cast<uint8_t>(au | (bg << 4));
+
+        uint8_t kf = static_cast<uint8_t>(std::clamp(f.custom.killEffect, 0, KILL_FX_COUNT - 1)) & 0x0Fu;
+        uint8_t vp = static_cast<uint8_t>(std::clamp(f.custom.victoryPose, 0, VICTORY_POSE_COUNT - 1)) & 0x0Fu;
+        out.styleC = static_cast<uint8_t>(kf | (vp << 4));
+
+        out.weaponSkins = packWeaponSkins(f.custom.weaponSkins);
+
         out.pos[0] = f.pos.x; out.pos[1] = f.pos.y; out.pos[2] = f.pos.z;
         out.vel[0] = f.vel.x; out.vel[1] = f.vel.y; out.vel[2] = f.vel.z;
-        out.yaw = f.yaw;
-        out.pitch = f.pitch;
-        out.eyeHeight = f.eyeHeightCurrent;
+        out.yawQ = packYaw(f.yaw);
+        out.pitchQ = packPitch(f.pitch);
+        out.eyeHeightQ = packU8Scale(f.eyeHeightCurrent, 100.0f);
+        out.slideTimerCs = packU8Scale(f.slideTimer, 100.0f);
+        out.wallRideTimerCs = packU8Scale(f.wallRideTimer, 100.0f);
+        out.grappleTimerCs = packU8Scale(f.grappleTimer, 100.0f);
+
         out.health = static_cast<int16_t>(std::clamp(f.health, -1000, 1000));
         out.armor = static_cast<int16_t>(std::clamp(f.armor, 0, 1000));
-        out.shieldHP = static_cast<int16_t>(std::clamp(f.shieldHP, 0, 1000));
+        out.shieldHP = static_cast<uint8_t>(std::clamp(f.shieldHP, 0, 255));
         out.frags = static_cast<int16_t>(std::clamp(f.frags, -1000, 10000));
         out.deaths = static_cast<int16_t>(std::clamp(f.deaths, 0, 10000));
-        out.weapon = static_cast<uint8_t>(f.weapon);
+
+        uint8_t wep = static_cast<uint8_t>(std::clamp(static_cast<int>(f.weapon), 0, WEAPON_COUNT - 1)) & 0x0Fu;
+        uint8_t tier = static_cast<uint8_t>(std::clamp(f.gunGameTier, 0, WEAPON_COUNT - 1)) & 0x0Fu;
+        out.weaponAndTier = static_cast<uint8_t>(wep | (tier << 4));
+
         uint16_t wMask = 0;
-        for (int w = 0; w < static_cast<int>(WeaponType::COUNT); ++w) {
+        for (int w = 0; w < WEAPON_COUNT; ++w) {
             if (f.hasWeapon[w]) wMask |= static_cast<uint16_t>(1u << w);
-            out.ammo[w] = static_cast<uint16_t>(std::clamp(f.ammo[w], 0, 65535));
+            out.ammo[w] = static_cast<uint8_t>(std::clamp(f.ammo[w], 0, 255));
         }
         out.hasWeaponMask = wMask;
-        out.blinkCooldown = f.blinkCooldown;
-        out.heldActive = static_cast<uint8_t>(f.heldActive);
-        out.activeCharges = static_cast<uint8_t>(std::clamp(f.activeCharges, 0, 255));
-        out.quadTimer = f.quadTimer;
-        out.lightningEnd[0] = f.lightningEnd.x;
-        out.lightningEnd[1] = f.lightningEnd.y;
-        out.lightningEnd[2] = f.lightningEnd.z;
+        out.blinkCooldownQ = packU8Scale(f.blinkCooldown, 50.0f);
+
+        uint8_t act = static_cast<uint8_t>(std::clamp(static_cast<int>(f.heldActive), 0, static_cast<int>(ActiveAbilityType::COUNT) - 1)) & 0x0Fu;
+        uint8_t chg = static_cast<uint8_t>(std::clamp(f.activeCharges, 0, 15)) & 0x0Fu;
+        out.heldActiveAndCharges = static_cast<uint8_t>(act | (chg << 4));
+
+        out.quadTimerDs = packU8Scale(f.quadTimer, 10.0f);
+        out.pingMs = static_cast<uint16_t>(std::clamp(f.pingMs, 0, 9999));
+
+        out.lightningEndQ[0] = packCoord64(f.lightningEnd.x);
+        out.lightningEndQ[1] = packCoord64(f.lightningEnd.y);
+        out.lightningEndQ[2] = packCoord64(f.lightningEnd.z);
+
+        out.grapplePointQ[0] = packCoord64(f.grapplePoint.x);
+        out.grapplePointQ[1] = packCoord64(f.grapplePoint.y);
+        out.grapplePointQ[2] = packCoord64(f.grapplePoint.z);
     }
 
-    void observeHostEvents(const GameState& gs) {
+    void observeHostEvents(const GameState& gs, float dt) {
+        hostFeedSendTimer = std::max(0.0f, hostFeedSendTimer - dt);
+        hostBeamSendTimer = std::max(0.0f, hostBeamSendTimer - dt);
+        hostKillSendTimer = std::max(0.0f, hostKillSendTimer - dt);
+        hostTauntSendTimer = std::max(0.0f, hostTauntSendTimer - dt);
+
         // 1. Track latest feed line
         if (!gs.feed.empty()) {
             const FeedEvent& latest = gs.feed.back();
             if (latest.text != hostObservedFeedText || latest.timer > hostObservedFeedTimer + 0.15f) {
                 ++hostFeedSeq;
+                hostFeedSendTimer = 0.65f;
                 hostLatestFeedText = latest.text;
                 hostLatestFeedColor = latest.color;
             }
@@ -1099,6 +1357,7 @@ struct NetManager::Impl {
             bool diffEnd = lengthSq(b.end - hostObservedBeamEnd) > 0.01f;
             if ((diffStart || diffEnd) && b.life >= b.maxLife - 0.12f) {
                 ++hostBeamSeq;
+                hostBeamSendTimer = 0.45f;
                 hostLatestBeamStart = b.start;
                 hostLatestBeamEnd = b.end;
                 hostLatestBeamColor = b.color;
@@ -1107,9 +1366,10 @@ struct NetManager::Impl {
             }
         }
 
-        // 3. Track kills for host and remote human clients so clients get juicy kill popups!
+        // 3. Track kills for host and remote human clients so clients get juicy kill popups
         if (gs.killPopup.timer > hostObservedPopupTimer + 0.15f) {
             ++hostKillSeq;
+            hostKillSendTimer = 0.75f;
             hostKillKillerId = gs.player.id;
             hostKillVictim = gs.killPopup.victimName;
             hostKillWeapon = gs.killPopup.weaponShort;
@@ -1120,7 +1380,6 @@ struct NetManager::Impl {
         }
         hostObservedPopupTimer = gs.killPopup.timer;
 
-        // Detect kills scored by remote human players
         int newVictimId = -1;
         std::string newVictimName = "RIVAL";
         auto checkVictim = [&](const Fighter& f) {
@@ -1138,9 +1397,10 @@ struct NetManager::Impl {
             auto it = hostPrevFrags.find(b.id);
             if (b.isRemoteHuman && it != hostPrevFrags.end() && b.frags > it->second) {
                 ++hostKillSeq;
+                hostKillSendTimer = 0.75f;
                 hostKillKillerId = b.id;
                 hostKillVictim = (newVictimId != -1 && newVictimId != b.id) ? newVictimName : "ENEMY";
-                int wIdx = std::clamp(static_cast<int>(b.weapon), 0, static_cast<int>(WeaponType::COUNT) - 1);
+                int wIdx = std::clamp(static_cast<int>(b.weapon), 0, WEAPON_COUNT - 1);
                 hostKillWeapon = WEAPON_TABLE[wIdx].shortName;
                 if (b.multiKillCount >= 3) {
                     hostKillMedalType = MedalType::TripleKill;
@@ -1176,6 +1436,7 @@ struct NetManager::Impl {
             if (it != hostPrevTauntTimer.end()) prevT = it->second;
             if (f.tauntBubbleTimer > prevT + 0.15f && !f.tauntText.empty()) {
                 ++hostTauntSeq;
+                hostTauntSendTimer = 0.65f;
                 hostTauntFighterId = f.id;
                 hostTauntText = f.tauntText;
             }
@@ -1211,8 +1472,12 @@ struct NetManager::Impl {
             if (p.boostedQuad) pf |= PFLAG_BOOSTED_QUAD;
             if (p.reflected)   pf |= PFLAG_REFLECTED;
             np.flags = pf;
-            np.pos[0] = p.pos.x; np.pos[1] = p.pos.y; np.pos[2] = p.pos.z;
-            np.vel[0] = p.vel.x; np.vel[1] = p.vel.y; np.vel[2] = p.vel.z;
+            np.posQ[0] = packCoord64(p.pos.x);
+            np.posQ[1] = packCoord64(p.pos.y);
+            np.posQ[2] = packCoord64(p.pos.z);
+            np.velQ[0] = packCoord64(p.vel.x);
+            np.velQ[1] = packCoord64(p.vel.y);
+            np.velQ[2] = packCoord64(p.vel.z);
         }
 
         // Collect Chrono Domes (up to MAX_NET_DOMES)
@@ -1222,10 +1487,118 @@ struct NetManager::Impl {
             if (numDomes >= MAX_NET_DOMES) break;
             NetDomeState& nd = domeBuf[numDomes++];
             nd.ownerId = static_cast<int8_t>(d.ownerId);
-            nd.pos[0] = d.pos.x; nd.pos[1] = d.pos.y; nd.pos[2] = d.pos.z;
-            nd.radius = d.radius;
-            nd.life = d.life;
+            nd.posQ[0] = packCoord64(d.pos.x);
+            nd.posQ[1] = packCoord64(d.pos.y);
+            nd.posQ[2] = packCoord64(d.pos.z);
+            nd.radiusQ = packU8Scale(d.radius, 10.0f);
+            nd.lifeCs = packU16Scale(d.life, 100.0f);
         }
+
+        // Collect Arena Tour standings ONLY when playing ArenaTour
+        std::array<NetTourEntry, 8> tourBuf{};
+        int numTour = 0;
+        if (gs.battleMode == BattleMode::ArenaTour) {
+            numTour = static_cast<int>(std::min<size_t>(gs.tourPoints.size(), 8));
+            for (int ti = 0; ti < numTour; ++ti) {
+                copyStrFixed(tourBuf[ti].name, sizeof(tourBuf[ti].name), gs.tourPoints[ti].first);
+                tourBuf[ti].total = static_cast<int16_t>(std::clamp(gs.tourPoints[ti].second, -999, 9999));
+                int rp = 0;
+                for (const auto& rr : gs.tourRoundResult) {
+                    if (rr.first == gs.tourPoints[ti].first) rp = rr.second;
+                }
+                tourBuf[ti].round = static_cast<int16_t>(std::clamp(rp, -999, 9999));
+            }
+        }
+
+        // Prepare optional event blocks
+        NetEventFeed evFeed{};
+        evFeed.seq = hostFeedSeq;
+        copyStrFixed(evFeed.text, sizeof(evFeed.text), hostLatestFeedText);
+        evFeed.color[0] = packColor(hostLatestFeedColor.x);
+        evFeed.color[1] = packColor(hostLatestFeedColor.y);
+        evFeed.color[2] = packColor(hostLatestFeedColor.z);
+
+        NetEventBeam evBeam{};
+        evBeam.seq = hostBeamSeq;
+        evBeam.startQ[0] = packCoord64(hostLatestBeamStart.x);
+        evBeam.startQ[1] = packCoord64(hostLatestBeamStart.y);
+        evBeam.startQ[2] = packCoord64(hostLatestBeamStart.z);
+        evBeam.endQ[0] = packCoord64(hostLatestBeamEnd.x);
+        evBeam.endQ[1] = packCoord64(hostLatestBeamEnd.y);
+        evBeam.endQ[2] = packCoord64(hostLatestBeamEnd.z);
+        evBeam.color[0] = packColor(hostLatestBeamColor.x);
+        evBeam.color[1] = packColor(hostLatestBeamColor.y);
+        evBeam.color[2] = packColor(hostLatestBeamColor.z);
+
+        NetEventKill evKill{};
+        evKill.seq = hostKillSeq;
+        evKill.killerId = static_cast<int8_t>(hostKillKillerId);
+        copyStrFixed(evKill.victim, sizeof(evKill.victim), hostKillVictim);
+        copyStrFixed(evKill.weapon, sizeof(evKill.weapon), hostKillWeapon);
+        copyStrFixed(evKill.medalLabel, sizeof(evKill.medalLabel), hostKillMedalLabel);
+        evKill.medalType = static_cast<uint8_t>(hostKillMedalType);
+        evKill.medalColor[0] = packColor(hostKillMedalColor.x);
+        evKill.medalColor[1] = packColor(hostKillMedalColor.y);
+        evKill.medalColor[2] = packColor(hostKillMedalColor.z);
+        evKill.frags = static_cast<uint16_t>(std::clamp(hostKillFrags, 0, 65535));
+
+        NetEventTaunt evTaunt{};
+        evTaunt.seq = hostTauntSeq;
+        evTaunt.fighterId = static_cast<int8_t>(hostTauntFighterId);
+        copyStrFixed(evTaunt.text, sizeof(evTaunt.text), hostTauntText);
+
+        NetWinnerConfig evWin{};
+        std::string winName = gs.winnerConfig.callsign.empty() ? gs.winnerName : gs.winnerConfig.callsign;
+        copyStrFixed(evWin.callsign, sizeof(evWin.callsign), winName);
+        evWin.chassisStyle = static_cast<uint8_t>(std::clamp(gs.winnerConfig.chassisStyle, 0, CHASSIS_COUNT - 1));
+        evWin.visorStyle = static_cast<uint8_t>(std::clamp(gs.winnerConfig.visorStyle, 0, VISOR_COUNT - 1));
+        evWin.armorColorIdx = static_cast<uint8_t>(std::clamp(gs.winnerConfig.armorColorIdx, 0, PALETTE_COUNT - 1));
+        evWin.visorColorIdx = static_cast<uint8_t>(std::clamp(gs.winnerConfig.visorColorIdx, 0, PALETTE_COUNT - 1));
+        evWin.auraStyle = static_cast<uint8_t>(std::clamp(gs.winnerConfig.auraStyle, 0, AURA_COUNT - 1));
+        evWin.killEffect = static_cast<uint8_t>(std::clamp(gs.winnerConfig.killEffect, 0, KILL_FX_COUNT - 1));
+        evWin.victoryPose = static_cast<uint8_t>(std::clamp(gs.winnerConfig.victoryPose, 0, VICTORY_POSE_COUNT - 1));
+        evWin.badgeId = static_cast<uint8_t>(std::clamp(gs.winnerConfig.badgeId, 0, BADGE_COUNT - 1));
+        evWin.weaponSkins = packWeaponSkins(gs.winnerConfig.weaponSkins);
+
+        // Enforce strict SAFE_UDP_PAYLOAD (<= 1200 bytes) budget in priority order:
+        // 1. Header + Fighters + Domes
+        // 2. Active optional events (WinnerConfig, Kill, Feed, Beam, Taunt)
+        // 3. Arena Tour entries (when in ArenaTour)
+        // 4. Projectiles (shed excess visual projectiles first to stay strictly <= 1200B!)
+        size_t fighterBytes = static_cast<size_t>(numFighters) * sizeof(NetFighterState);
+        size_t domeBytes = static_cast<size_t>(numDomes) * sizeof(NetDomeState);
+        size_t usedBytes = sizeof(PktSnapshotHeader) + fighterBytes + domeBytes;
+
+        uint8_t evFlags = 0;
+        if (gs.screen == GameScreen::MatchOver && usedBytes + sizeof(NetWinnerConfig) <= SAFE_UDP_PAYLOAD) {
+            evFlags |= EV_WINNER_CFG;
+            usedBytes += sizeof(NetWinnerConfig);
+        }
+        if (hostKillSendTimer > 0.0f && hostKillSeq > 0 && usedBytes + sizeof(NetEventKill) <= SAFE_UDP_PAYLOAD) {
+            evFlags |= EV_KILL;
+            usedBytes += sizeof(NetEventKill);
+        }
+        if (hostFeedSendTimer > 0.0f && hostFeedSeq > 0 && usedBytes + sizeof(NetEventFeed) <= SAFE_UDP_PAYLOAD) {
+            evFlags |= EV_FEED;
+            usedBytes += sizeof(NetEventFeed);
+        }
+        if (hostBeamSendTimer > 0.0f && hostBeamSeq > 0 && usedBytes + sizeof(NetEventBeam) <= SAFE_UDP_PAYLOAD) {
+            evFlags |= EV_BEAM;
+            usedBytes += sizeof(NetEventBeam);
+        }
+        if (hostTauntSendTimer > 0.0f && hostTauntSeq > 0 && usedBytes + sizeof(NetEventTaunt) <= SAFE_UDP_PAYLOAD) {
+            evFlags |= EV_TAUNT;
+            usedBytes += sizeof(NetEventTaunt);
+        }
+
+        int packedTour = 0;
+        if (numTour > 0 && usedBytes + static_cast<size_t>(numTour) * sizeof(NetTourEntry) <= SAFE_UDP_PAYLOAD) {
+            packedTour = numTour;
+            usedBytes += static_cast<size_t>(packedTour) * sizeof(NetTourEntry);
+        }
+
+        size_t projRoom = (SAFE_UDP_PAYLOAD > usedBytes) ? (SAFE_UDP_PAYLOAD - usedBytes) / sizeof(NetProjState) : 0;
+        int packedProjs = static_cast<int>(std::min<size_t>(static_cast<size_t>(numProjs), projRoom));
 
         // Build active pickups 64-bit mask covering all map pickups cleanly
         uint64_t pickupMask = 0;
@@ -1236,7 +1609,7 @@ struct NetManager::Impl {
             }
         }
 
-        // Assemble shared V4 snapshot header
+        // Assemble shared V6 snapshot header
         PktSnapshotHeader hdr{};
         fillMagic(hdr.magic);
         hdr.msgType = PKT_SNAPSHOT;
@@ -1244,125 +1617,88 @@ struct NetManager::Impl {
         hdr.matchTime = gs.matchTime;
         hdr.mapId = static_cast<uint8_t>(gs.selectedMap);
         hdr.screen = static_cast<uint8_t>(gs.screen);
-        hdr.introTimer = gs.introTimer;
+        hdr.introTimerCs = packU16Scale(gs.introTimer, 100.0f);
         hdr.battleMode = static_cast<uint8_t>(gs.battleMode);
         hdr.mutatorMode = static_cast<uint8_t>(gs.mutatorMode);
         hdr.activeMutator = static_cast<uint8_t>(gs.activeMutator);
-        hdr.mutatorTimer = gs.mutatorTimer;
+        hdr.mutatorTimerCs = packU16Scale(gs.mutatorTimer, 100.0f);
         hdr.fragLimit = static_cast<uint16_t>(std::clamp(gs.fragLimit, 1, 999));
         hdr.ctfCaptureLimit = static_cast<uint8_t>(std::clamp(gs.ctfCaptureLimit, 1, 99));
         hdr.teamScore[0] = static_cast<uint8_t>(std::clamp(gs.teamScore[0], 0, 255));
         hdr.teamScore[1] = static_cast<uint8_t>(std::clamp(gs.teamScore[1], 0, 255));
         for (int fi = 0; fi < 2; ++fi) {
-            hdr.flags[fi].pos[0] = gs.flags[fi].pos.x;
-            hdr.flags[fi].pos[1] = gs.flags[fi].pos.y;
-            hdr.flags[fi].pos[2] = gs.flags[fi].pos.z;
+            hdr.flags[fi].posQ[0] = packCoord64(gs.flags[fi].pos.x);
+            hdr.flags[fi].posQ[1] = packCoord64(gs.flags[fi].pos.y);
+            hdr.flags[fi].posQ[2] = packCoord64(gs.flags[fi].pos.z);
             hdr.flags[fi].carrierId = static_cast<int8_t>(gs.flags[fi].carrierId);
             hdr.flags[fi].atHome = gs.flags[fi].atHome ? 1 : 0;
-            hdr.flags[fi].dropReturnTimer = gs.flags[fi].dropReturnTimer;
+            hdr.flags[fi].dropReturnTimerCs = packU16Scale(gs.flags[fi].dropReturnTimer, 100.0f);
         }
         hdr.musicIntensity = packColor(gs.musicIntensity);
         hdr.playerWon = gs.playerWon ? 1 : 0;
+        hdr.winnerFighterId = static_cast<int8_t>(std::clamp(gs.winnerFighterId, -1, 127));
         copyStrFixed(hdr.winnerName, sizeof(hdr.winnerName), gs.winnerName);
         hdr.numFighters = static_cast<uint8_t>(numFighters);
-        hdr.numProjectiles = static_cast<uint8_t>(numProjs);
+        hdr.numProjectiles = static_cast<uint8_t>(packedProjs);
         hdr.numDomes = static_cast<uint8_t>(numDomes);
-        hdr.activePickupsMask = pickupMask;
-
-        hdr.feedSeq = hostFeedSeq;
-        copyStrFixed(hdr.feedText, sizeof(hdr.feedText), hostLatestFeedText);
-        hdr.feedColor[0] = packColor(hostLatestFeedColor.x);
-        hdr.feedColor[1] = packColor(hostLatestFeedColor.y);
-        hdr.feedColor[2] = packColor(hostLatestFeedColor.z);
-
-        hdr.beamSeq = hostBeamSeq;
-        hdr.beamStart[0] = hostLatestBeamStart.x;
-        hdr.beamStart[1] = hostLatestBeamStart.y;
-        hdr.beamStart[2] = hostLatestBeamStart.z;
-        hdr.beamEnd[0] = hostLatestBeamEnd.x;
-        hdr.beamEnd[1] = hostLatestBeamEnd.y;
-        hdr.beamEnd[2] = hostLatestBeamEnd.z;
-        hdr.beamColor[0] = packColor(hostLatestBeamColor.x);
-        hdr.beamColor[1] = packColor(hostLatestBeamColor.y);
-        hdr.beamColor[2] = packColor(hostLatestBeamColor.z);
-
-        hdr.killSeq = hostKillSeq;
-        hdr.killKillerId = static_cast<int8_t>(hostKillKillerId);
-        copyStrFixed(hdr.killVictim, sizeof(hdr.killVictim), hostKillVictim);
-        copyStrFixed(hdr.killWeapon, sizeof(hdr.killWeapon), hostKillWeapon);
-        copyStrFixed(hdr.killMedalLabel, sizeof(hdr.killMedalLabel), hostKillMedalLabel);
-        hdr.killMedalType = static_cast<uint8_t>(hostKillMedalType);
-        hdr.killMedalColor[0] = packColor(hostKillMedalColor.x);
-        hdr.killMedalColor[1] = packColor(hostKillMedalColor.y);
-        hdr.killMedalColor[2] = packColor(hostKillMedalColor.z);
-        hdr.killFrags = static_cast<uint16_t>(std::clamp(hostKillFrags, 0, 65535));
-
-        hdr.tauntSeq = hostTauntSeq;
-        hdr.tauntFighterId = static_cast<int8_t>(hostTauntFighterId);
-        copyStrFixed(hdr.tauntText, sizeof(hdr.tauntText), hostTauntText);
-
+        hdr.numTour = static_cast<uint8_t>(packedTour);
         hdr.tourRound = static_cast<uint8_t>(std::clamp(gs.tourRound, 0, 255));
         hdr.tourFinished = gs.tourFinished ? 1 : 0;
-        hdr.tourCount = static_cast<uint8_t>(std::min<size_t>(gs.tourPoints.size(), 8));
-        for (int ti = 0; ti < hdr.tourCount; ++ti) {
-            copyStrFixed(hdr.tour[ti].name, sizeof(hdr.tour[ti].name), gs.tourPoints[ti].first);
-            hdr.tour[ti].total = static_cast<int16_t>(std::clamp(gs.tourPoints[ti].second, -999, 9999));
-            int rp = 0;
-            for (const auto& rr : gs.tourRoundResult) if (rr.first == gs.tourPoints[ti].first) rp = rr.second;
-            hdr.tour[ti].round = static_cast<int16_t>(std::clamp(rp, -999, 9999));
-        }
+        hdr.eventFlags = evFlags;
+        hdr.activePickupsMask = pickupMask;
 
-        // Write shared variable payload after header
-        uint8_t pktBuf[4096];
+        // Write shared variable payload after header (strictly <= SAFE_UDP_PAYLOAD = 1200 bytes)
+        uint8_t pktBuf[SAFE_UDP_PAYLOAD + 16];
         size_t offset = sizeof(PktSnapshotHeader);
-        if (numFighters > 0) {
-            size_t bytes = static_cast<size_t>(numFighters) * sizeof(NetFighterState);
-            std::memcpy(pktBuf + offset, fighterBuf.data(), bytes);
-            offset += bytes;
+        if (fighterBytes > 0) {
+            std::memcpy(pktBuf + offset, fighterBuf.data(), fighterBytes);
+            offset += fighterBytes;
         }
-        if (numProjs > 0) {
-            size_t bytes = static_cast<size_t>(numProjs) * sizeof(NetProjState);
+        if (packedProjs > 0) {
+            size_t bytes = static_cast<size_t>(packedProjs) * sizeof(NetProjState);
             std::memcpy(pktBuf + offset, projBuf.data(), bytes);
             offset += bytes;
         }
-        if (numDomes > 0) {
-            size_t bytes = static_cast<size_t>(numDomes) * sizeof(NetDomeState);
-            std::memcpy(pktBuf + offset, domeBuf.data(), bytes);
+        if (domeBytes > 0) {
+            std::memcpy(pktBuf + offset, domeBuf.data(), domeBytes);
+            offset += domeBytes;
+        }
+        if (packedTour > 0) {
+            size_t bytes = static_cast<size_t>(packedTour) * sizeof(NetTourEntry);
+            std::memcpy(pktBuf + offset, tourBuf.data(), bytes);
             offset += bytes;
+        }
+        if (evFlags & EV_FEED) {
+            std::memcpy(pktBuf + offset, &evFeed, sizeof(evFeed));
+            offset += sizeof(evFeed);
+        }
+        if (evFlags & EV_BEAM) {
+            std::memcpy(pktBuf + offset, &evBeam, sizeof(evBeam));
+            offset += sizeof(evBeam);
+        }
+        if (evFlags & EV_KILL) {
+            std::memcpy(pktBuf + offset, &evKill, sizeof(evKill));
+            offset += sizeof(evKill);
+        }
+        if (evFlags & EV_TAUNT) {
+            std::memcpy(pktBuf + offset, &evTaunt, sizeof(evTaunt));
+            offset += sizeof(evTaunt);
+        }
+        if (evFlags & EV_WINNER_CFG) {
+            std::memcpy(pktBuf + offset, &evWin, sizeof(evWin));
+            offset += sizeof(evWin);
         }
 
         ++snapTick;
-        // Customize per-client RTT echo & damageDealt counter and send
+        // Customize per-client input ACK, RTT echo & combat counters and send
         for (const auto& peer : clients) {
+            // LAN peers get full 60 Hz snapshots; internet/tunnel peers get 30 Hz
             if (!isPrivateLan(ntohl(peer.addr.sin_addr.s_addr)) && (snapTick & 1u)) continue;
+            hdr.lastAckInputSeq = peer.lastInputSeq;
             hdr.echoClientTimeMs = peer.lastClientTimeMs;
             const Fighter* pf = gs.getFighterById(peer.fighterId);
             hdr.recipientDamageDealt = pf ? static_cast<uint32_t>(std::max(0, pf->damageDealt)) : 0u;
-            hdr.recipientHeadshots = pf ? static_cast<uint32_t>(std::max(0, pf->headshotHits)) : 0u;
-            // Peers that are not on a private LAN (internet / playit tunnel shows up as 127.0.0.1)
-            // get snapshots kept under the ~1472-byte UDP payload limit to avoid IP fragmentation,
-            // which many routers/tunnels drop. We shed projectiles first (visual only).
-            uint32_t peerIp = ntohl(peer.addr.sin_addr.s_addr);
-            constexpr size_t SAFE_UDP_PAYLOAD = 1400;
-            if (offset > SAFE_UDP_PAYLOAD && !isPrivateLan(peerIp)) {
-                size_t fixed = sizeof(PktSnapshotHeader) + static_cast<size_t>(numFighters) * sizeof(NetFighterState) +
-                               static_cast<size_t>(numDomes) * sizeof(NetDomeState);
-                size_t room = (SAFE_UDP_PAYLOAD > fixed) ? (SAFE_UDP_PAYLOAD - fixed) / sizeof(NetProjState) : 0;
-                size_t keep = std::min<size_t>(static_cast<size_t>(numProjs), room);
-                PktSnapshotHeader h2 = hdr;
-                h2.numProjectiles = static_cast<uint8_t>(keep);
-                uint8_t small[SAFE_UDP_PAYLOAD + 64];
-                size_t o2 = 0;
-                std::memcpy(small, &h2, sizeof(h2)); o2 += sizeof(h2);
-                std::memcpy(small + o2, fighterBuf.data(), static_cast<size_t>(numFighters) * sizeof(NetFighterState));
-                o2 += static_cast<size_t>(numFighters) * sizeof(NetFighterState);
-                std::memcpy(small + o2, projBuf.data(), keep * sizeof(NetProjState));
-                o2 += keep * sizeof(NetProjState);
-                std::memcpy(small + o2, domeBuf.data(), static_cast<size_t>(numDomes) * sizeof(NetDomeState));
-                o2 += static_cast<size_t>(numDomes) * sizeof(NetDomeState);
-                udpSendTo(gameSock, small, o2, peer.addr);
-                continue;
-            }
+            hdr.recipientHeadshots = pf ? static_cast<uint16_t>(std::clamp(pf->headshots, 0, 65535)) : 0u;
             std::memcpy(pktBuf, &hdr, sizeof(PktSnapshotHeader));
             udpSendTo(gameSock, pktBuf, offset, peer.addr);
         }
@@ -1372,6 +1708,7 @@ struct NetManager::Impl {
         PktLanBeacon beacon{};
         fillMagic(beacon.magic);
         beacon.msgType = PKT_LAN_BEACON;
+        copyStrFixed(beacon.version, sizeof(beacon.version), NET_PROTOCOL_VERSION);
         copyStrFixed(beacon.serverName, sizeof(beacon.serverName), serverName);
         beacon.gamePort = hostPort;
         beacon.mapId = static_cast<uint8_t>(gs.selectedMap);
@@ -1402,8 +1739,8 @@ struct NetManager::Impl {
         auto ifs = listLocalIfaces(gameSock);
         bool any = false;
         for (const auto& f : ifs) any |= sendFrom(f.ip, f.broadcast);
-        // Loopback so a second window on this same PC can also see the server.
         (void)any;
+        // Loopback so a second window on this same PC can also see the server.
         sendFrom(0x7F000001u, 0x7F000001u);
     }
 
@@ -1415,14 +1752,21 @@ struct NetManager::Impl {
 
         if (hdr.numFighters > MAX_NET_FIGHTERS ||
             hdr.numProjectiles > MAX_NET_PROJECTILES ||
-            hdr.numDomes > MAX_NET_DOMES) {
+            hdr.numDomes > MAX_NET_DOMES ||
+            hdr.numTour > 8) {
             return false;
         }
 
         size_t expectedSize = sizeof(PktSnapshotHeader) +
                               static_cast<size_t>(hdr.numFighters) * sizeof(NetFighterState) +
                               static_cast<size_t>(hdr.numProjectiles) * sizeof(NetProjState) +
-                              static_cast<size_t>(hdr.numDomes) * sizeof(NetDomeState);
+                              static_cast<size_t>(hdr.numDomes) * sizeof(NetDomeState) +
+                              static_cast<size_t>(hdr.numTour) * sizeof(NetTourEntry);
+        if (hdr.eventFlags & EV_FEED)       expectedSize += sizeof(NetEventFeed);
+        if (hdr.eventFlags & EV_BEAM)       expectedSize += sizeof(NetEventBeam);
+        if (hdr.eventFlags & EV_KILL)       expectedSize += sizeof(NetEventKill);
+        if (hdr.eventFlags & EV_TAUNT)      expectedSize += sizeof(NetEventTaunt);
+        if (hdr.eventFlags & EV_WINNER_CFG) expectedSize += sizeof(NetWinnerConfig);
         if (static_cast<size_t>(len) < expectedSize) return false;
 
         // Ignore out-of-order / duplicate snapshots
@@ -1453,21 +1797,24 @@ struct NetManager::Impl {
         }
 
         gs.matchTime = hdr.matchTime;
-        gs.introTimer = hdr.introTimer;
-        gs.battleMode = static_cast<BattleMode>(std::clamp<int>(hdr.battleMode, 0, static_cast<int>(BattleMode::CaptureTheFlag)));
+        gs.introTimer = static_cast<float>(hdr.introTimerCs) / 100.0f;
+        gs.battleMode = static_cast<BattleMode>(std::clamp<int>(hdr.battleMode, 0, static_cast<int>(BattleMode::COUNT) - 1));
         gs.mutatorMode = static_cast<MutatorMode>(std::clamp<int>(hdr.mutatorMode, 0, static_cast<int>(MutatorMode::COUNT) - 1));
         gs.activeMutator = static_cast<MutatorType>(std::clamp<int>(hdr.activeMutator, 0, 3));
-        gs.mutatorTimer = hdr.mutatorTimer;
+        gs.mutatorTimer = static_cast<float>(hdr.mutatorTimerCs) / 100.0f;
         gs.fragLimit = std::max<int>(1, hdr.fragLimit);
         gs.ctfCaptureLimit = std::max<int>(1, static_cast<int>(hdr.ctfCaptureLimit));
         gs.musicIntensity = unpackColor(hdr.musicIntensity);
+        gs.winnerFighterId = static_cast<int>(hdr.winnerFighterId);
         gs.winnerName = readStrFixed(hdr.winnerName, sizeof(hdr.winnerName));
+        gs.tourRound = hdr.tourRound;
+        gs.tourFinished = hdr.tourFinished != 0;
 
-        // Sync CTF Flag states & team scores with client-side announcer cues
+        // Sync CTF/Team scores & Flag states with client-side announcer cues
         bool anyCaptureThisSnap = false;
         for (int fi = 0; fi < 2; ++fi) {
             int newScore = static_cast<int>(hdr.teamScore[fi]);
-            if (hasAppliedLocal && gs.battleMode == BattleMode::CaptureTheFlag && newScore > prevTeamScore[fi]) {
+            if (hasAppliedLocal && isCtfMode(gs.battleMode) && newScore > prevTeamScore[fi]) {
                 anyCaptureThisSnap = true;
             }
             gs.teamScore[fi] = newScore;
@@ -1480,14 +1827,18 @@ struct NetManager::Impl {
         for (int fi = 0; fi < 2; ++fi) {
             gs.flags[fi].team = fi + 1;
             gs.flags[fi].homePos = (fi == 0) ? gs.map.redFlagPos : gs.map.blueFlagPos;
-            gs.flags[fi].pos = {hdr.flags[fi].pos[0], hdr.flags[fi].pos[1], hdr.flags[fi].pos[2]};
+            gs.flags[fi].pos = {
+                unpackCoord64(hdr.flags[fi].posQ[0]),
+                unpackCoord64(hdr.flags[fi].posQ[1]),
+                unpackCoord64(hdr.flags[fi].posQ[2])
+            };
             int newCarrier = static_cast<int>(hdr.flags[fi].carrierId);
             bool newAtHome = (hdr.flags[fi].atHome != 0);
             gs.flags[fi].carrierId = newCarrier;
             gs.flags[fi].atHome = newAtHome;
-            gs.flags[fi].dropReturnTimer = hdr.flags[fi].dropReturnTimer;
+            gs.flags[fi].dropReturnTimer = static_cast<float>(hdr.flags[fi].dropReturnTimerCs) / 100.0f;
 
-            if (hasAppliedLocal && gs.battleMode == BattleMode::CaptureTheFlag && !anyCaptureThisSnap) {
+            if (hasAppliedLocal && isCtfMode(gs.battleMode) && !anyCaptureThisSnap) {
                 if (prevFlagCarrier[fi] == -1 && newCarrier != -1) {
                     gs.pushSound(SoundId::AnnounceFlagTaken, 0.90f);
                 } else if (!prevFlagAtHome[fi] && newAtHome) {
@@ -1501,7 +1852,9 @@ struct NetManager::Impl {
         // Sync match screen cleanly without overriding local Pause during active play
         GameScreen srvScreen = static_cast<GameScreen>(std::clamp<int>(hdr.screen, 0, static_cast<int>(GameScreen::Lobby)));
         if (srvScreen == GameScreen::Lobby) {
-            if (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby || gs.screen == GameScreen::Title) {
+            if (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby ||
+                gs.screen == GameScreen::Title || gs.screen == GameScreen::MatchOver ||
+                gs.screen == GameScreen::Playing || gs.screen == GameScreen::IntroCinematic) {
                 gs.screen = GameScreen::Lobby;
             }
         } else if (srvScreen == GameScreen::MatchOver) {
@@ -1526,6 +1879,9 @@ struct NetManager::Impl {
             gs.map.pickups[i].active = nowActive;
         }
 
+        // Drop acknowledged inputs before fighter reconciliation
+        pendingInputs.dropUpTo(hdr.lastAckInputSeq);
+
         // Parse fighters
         size_t offset = sizeof(PktSnapshotHeader);
         std::vector<Fighter> updatedBots;
@@ -1533,39 +1889,66 @@ struct NetManager::Impl {
 
         auto copyCommonFighterFields = [](Fighter& dst, const NetFighterState& nf) {
             dst.id = nf.id;
-            dst.team = std::clamp<int>(nf.team, 0, 2);
             dst.alive = (nf.flags & FFLAG_ALIVE) != 0;
             dst.isBot = (nf.flags & FFLAG_IS_BOT) != 0;
             dst.isRemoteHuman = (nf.flags & FFLAG_IS_REMOTE) != 0;
             dst.onGround = (nf.flags & FFLAG_ON_GROUND) != 0;
             dst.isSliding = (nf.flags & FFLAG_IS_SLIDING) != 0;
             dst.lightningActive = (nf.flags & FFLAG_LIGHTNING) != 0;
+            dst.isSpectator = (nf.flags & FFLAG_IS_SPECTATOR) != 0;
+            dst.isWallRiding = (nf.flags & FFLAG_IS_WALL_RIDING) != 0;
+            dst.grappleActive = (nf.flags & FFLAG_GRAPPLE_ACTIVE) != 0;
+
+            dst.team = std::clamp<int>(nf.teamAndMeta & 0x03u, 0, 2);
+            dst.archetype = static_cast<BotArchetype>(std::clamp<int>((nf.teamAndMeta >> 2) & 0x07u, 0, 4));
+            dst.livesLeft = static_cast<int>((nf.teamAndMeta >> 5) & 0x07u);
+
             dst.name = readStrFixed(nf.name, sizeof(nf.name));
             dst.custom.callsign = dst.name;
-            dst.custom.chassisStyle = std::clamp<int>(nf.chassisStyle, 0, CHASSIS_COUNT - 1);
-            dst.custom.visorStyle = std::clamp<int>(nf.visorStyle, 0, VISOR_COUNT - 1);
+            dst.custom.chassisStyle = std::clamp<int>(nf.styleA & 0x0Fu, 0, CHASSIS_COUNT - 1);
+            dst.custom.visorStyle = std::clamp<int>((nf.styleA >> 4) & 0x0Fu, 0, VISOR_COUNT - 1);
             dst.custom.armorColorIdx = std::clamp<int>(nf.armorColorIdx, 0, PALETTE_COUNT - 1);
             dst.custom.visorColorIdx = std::clamp<int>(nf.visorColorIdx, 0, PALETTE_COUNT - 1);
-            dst.custom.auraStyle = std::clamp<int>(nf.auraStyle, 0, AURA_COUNT - 1);
+            dst.custom.auraStyle = std::clamp<int>(nf.styleB & 0x0Fu, 0, AURA_COUNT - 1);
+            dst.custom.badgeId = std::clamp<int>((nf.styleB >> 4) & 0x0Fu, 0, BADGE_COUNT - 1);
+            dst.custom.killEffect = std::clamp<int>(nf.styleC & 0x0Fu, 0, KILL_FX_COUNT - 1);
+            dst.custom.victoryPose = std::clamp<int>((nf.styleC >> 4) & 0x0Fu, 0, VICTORY_POSE_COUNT - 1);
+            unpackWeaponSkins(nf.weaponSkins, dst.custom.weaponSkins);
             dst.accentColor = dst.custom.armorColor();
-            dst.archetype = static_cast<BotArchetype>(std::clamp<int>(nf.archetype, 0, 4));
+
             dst.vel = {nf.vel[0], nf.vel[1], nf.vel[2]};
-            dst.eyeHeightCurrent = nf.eyeHeight;
+            dst.eyeHeightCurrent = static_cast<float>(nf.eyeHeightQ) / 100.0f;
+            dst.slideTimer = static_cast<float>(nf.slideTimerCs) / 100.0f;
+            dst.wallRideTimer = static_cast<float>(nf.wallRideTimerCs) / 100.0f;
+            dst.grappleTimer = static_cast<float>(nf.grappleTimerCs) / 100.0f;
             dst.health = nf.health;
             dst.armor = nf.armor;
             dst.shieldHP = nf.shieldHP;
             dst.frags = nf.frags;
             dst.deaths = nf.deaths;
-            dst.weapon = static_cast<WeaponType>(std::clamp<int>(nf.weapon, 0, static_cast<int>(WeaponType::COUNT) - 1));
-            for (int w = 0; w < static_cast<int>(WeaponType::COUNT); ++w) {
+
+            dst.weapon = static_cast<WeaponType>(std::clamp<int>(nf.weaponAndTier & 0x0Fu, 0, WEAPON_COUNT - 1));
+            dst.gunGameTier = std::clamp<int>((nf.weaponAndTier >> 4) & 0x0Fu, 0, WEAPON_COUNT - 1);
+            for (int w = 0; w < WEAPON_COUNT; ++w) {
                 dst.hasWeapon[w] = ((nf.hasWeaponMask >> w) & 1u) != 0;
                 dst.ammo[w] = static_cast<int>(nf.ammo[w]);
             }
-            dst.blinkCooldown = nf.blinkCooldown;
-            dst.heldActive = static_cast<ActiveAbilityType>(std::clamp<int>(nf.heldActive, 0, static_cast<int>(ActiveAbilityType::COUNT) - 1));
-            dst.activeCharges = nf.activeCharges;
-            dst.quadTimer = nf.quadTimer;
-            dst.lightningEnd = {nf.lightningEnd[0], nf.lightningEnd[1], nf.lightningEnd[2]};
+            dst.blinkCooldown = static_cast<float>(nf.blinkCooldownQ) / 50.0f;
+            dst.heldActive = static_cast<ActiveAbilityType>(std::clamp<int>(
+                nf.heldActiveAndCharges & 0x0Fu, 0, static_cast<int>(ActiveAbilityType::COUNT) - 1));
+            dst.activeCharges = static_cast<int>((nf.heldActiveAndCharges >> 4) & 0x0Fu);
+            dst.quadTimer = static_cast<float>(nf.quadTimerDs) / 10.0f;
+            dst.pingMs = static_cast<int>(nf.pingMs);
+            dst.lightningEnd = {
+                unpackCoord64(nf.lightningEndQ[0]),
+                unpackCoord64(nf.lightningEndQ[1]),
+                unpackCoord64(nf.lightningEndQ[2])
+            };
+            dst.grapplePoint = {
+                unpackCoord64(nf.grapplePointQ[0]),
+                unpackCoord64(nf.grapplePointQ[1]),
+                unpackCoord64(nf.grapplePointQ[2])
+            };
         };
 
         for (int i = 0; i < hdr.numFighters; ++i) {
@@ -1574,28 +1957,74 @@ struct NetManager::Impl {
             offset += sizeof(nf);
 
             Vec3 srvPos = {nf.pos[0], nf.pos[1], nf.pos[2]};
+            float srvYaw = unpackYaw(nf.yawQ);
+            float srvPitch = unpackPitch(nf.pitchQ);
             bool nowAlive = (nf.flags & FFLAG_ALIVE) != 0;
             bool nowHitFlash = (nf.flags & FFLAG_HIT_FLASH) != 0;
             bool nowMuzzle = (nf.flags & FFLAG_MUZZLE_FLASH) != 0;
+            bool srvSliding = (nf.flags & FFLAG_IS_SLIDING) != 0;
 
             if (nf.id == gs.localPlayerId) {
                 Fighter& lp = gs.player;
                 bool respawned = (!prevLocalAlive && nowAlive);
-                float posErr = length(srvPos - lp.pos);
 
-                if (!hasAppliedLocal || respawned || posErr > 4.5f) {
-                    lp.pos = srvPos;
-                    if (!hasAppliedLocal || respawned) {
-                        lp.yaw = nf.yaw;
-                        lp.pitch = clampf(nf.pitch, -1.48f, 1.48f);
-                    }
-                } else {
-                    lp.pos = lerp(lp.pos, srvPos, 0.45f);
-                }
+                // Save predicted physics & visual positions before applying authoritative snapshot
+                Vec3 preReconcilePos = lp.pos;
+                Vec3 preReconcileVisualPos = lp.pos + predSmoothOffset;
+                float savedYaw = lp.yaw;
+                float savedPitch = lp.pitch;
 
+                // Apply authoritative Host state
+                lp.pos = srvPos;
                 copyCommonFighterFields(lp, nf);
                 lp.isBot = false;
                 lp.isRemoteHuman = false;
+                lp.pingMs = pingMs;
+                prevLocalSpectator = lp.isSpectator;
+                if (lp.onGround) lp.wallKicksLeft = 2;
+
+                if (!hasAppliedLocal || respawned || mapChanged) {
+                    lp.yaw = srvYaw;
+                    lp.pitch = srvPitch;
+                    pendingInputs.clear();
+                    predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                    predAccum = 0.0f;
+                    gs.clientPredErr = 0.0f;
+                } else if (!nowAlive || lp.isSpectator || gs.screen != GameScreen::Playing) {
+                    pendingInputs.clear();
+                    predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                    predAccum = 0.0f;
+                    gs.clientPredErr = 0.0f;
+                } else {
+                    // Replay every unacknowledged PendingInput (seq > lastAckInputSeq) through 120 Hz prediction!
+                    float gravScale = computeGravScale(gs);
+                    float speedMult = computeSpeedMult(gs);
+                    for (size_t ri = 0; ri < pendingInputs.size(); ++ri) {
+                        const PendingInput& pi = pendingInputs.at(ri);
+                        lp.yaw = pi.yaw;
+                        lp.pitch = pi.pitch;
+                        simulateFighterMovementOnly(gs.map, lp, pi.in, pi.dt, gravScale, speedMult);
+                    }
+                    // Restore zero-latency local aim angles
+                    lp.yaw = savedYaw;
+                    lp.pitch = savedPitch;
+
+                    // Compute prediction error and apply quiet exponential visual reconciliation
+                    float err = length(lp.pos - preReconcilePos);
+                    gs.clientPredErr = err;
+
+                    Vec3 visDiff = preReconcileVisualPos - lp.pos;
+                    float visErr = length(visDiff);
+                    if (err >= 2.2f || visErr >= 2.2f) {
+                        // Snap cleanly on teleports, jump pads, or large authoritative warps
+                        predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                    } else if (err > 0.005f || visErr > 0.005f) {
+                        predSmoothOffset = visDiff;
+                    } else {
+                        predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                    }
+                }
+
                 if (nowHitFlash) lp.hitFlashTimer = std::max(lp.hitFlashTimer, 0.14f);
 
                 // Trigger responsive local audio & HUD feedback from authoritative deltas
@@ -1607,6 +2036,7 @@ struct NetManager::Impl {
                     } else if ((lp.ammo[wIdx] < prevLocalAmmo[wIdx]) || (nowMuzzle && lp.muzzleFlashTimer <= 0.0f)) {
                         lp.weaponRecoil = 0.28f;
                         lp.muzzleFlashTimer = 0.06f;
+                        if (lp.weapon == WeaponType::DesertEagle) lp.slideBlowback = 1.0f;
                         gs.pushSound(weaponFireSound(lp.weapon), 0.85f);
                     }
 
@@ -1635,8 +2065,9 @@ struct NetManager::Impl {
                     if (lp.blinkCooldown > prevLocalBlinkCd + 1.0f) {
                         gs.pushSound(SoundId::PhaseBlink, 0.85f);
                     }
-                    if (lp.isSliding && !prevLocalSliding) {
+                    if (srvSliding && !prevLocalSliding && localSlideSoundCooldown <= 0.0f) {
                         gs.pushSound(SoundId::SlideStart, 0.72f);
+                        localSlideSoundCooldown = 0.35f;
                     }
                 }
 
@@ -1651,7 +2082,7 @@ struct NetManager::Impl {
                 prevLocalArmor = lp.armor;
                 prevLocalFrags = lp.frags;
                 prevLocalAlive = nowAlive;
-                prevLocalSliding = lp.isSliding;
+                prevLocalSliding = srvSliding;
                 prevLocalBlinkCd = lp.blinkCooldown;
                 prevLocalWeapon = lp.weapon;
                 prevLocalAmmo = lp.ammo;
@@ -1671,12 +2102,12 @@ struct NetManager::Impl {
 
                 if (!existing || (!prevAlive && nowAlive) || length(srvPos - rfFighter.pos) > 5.5f) {
                     rfFighter.pos = srvPos;
-                    rfFighter.yaw = nf.yaw;
-                    rfFighter.pitch = clampf(nf.pitch, -1.48f, 1.48f);
+                    rfFighter.yaw = srvYaw;
+                    rfFighter.pitch = srvPitch;
                 } else {
                     rfFighter.pos = lerp(rfFighter.pos, srvPos, 0.35f);
-                    rfFighter.yaw = lerpAngle(rfFighter.yaw, nf.yaw, 0.40f);
-                    rfFighter.pitch = rfFighter.pitch + (clampf(nf.pitch, -1.48f, 1.48f) - rfFighter.pitch) * 0.40f;
+                    rfFighter.yaw = lerpAngle(rfFighter.yaw, srvYaw, 0.40f);
+                    rfFighter.pitch = rfFighter.pitch + (srvPitch - rfFighter.pitch) * 0.40f;
                 }
 
                 copyCommonFighterFields(rfFighter, nf);
@@ -1700,8 +2131,8 @@ struct NetManager::Impl {
         gs.bots = std::move(updatedBots);
         gs.botBrains.resize(gs.bots.size());
 
-        // Compute client-local playerWon accuracy (supports FFA, 1vBots, and CTF teams)
-        if (gs.battleMode == BattleMode::CaptureTheFlag && (gs.player.team == 1 || gs.player.team == 2)) {
+        // Compute client-local playerWon accuracy (supports FFA, 1vBots, TDM, CTF, InstagibCTF, GunGame, LMS)
+        if (isTeamMode(gs.battleMode) && (gs.player.team == 1 || gs.player.team == 2)) {
             int myScore = gs.teamScore[gs.player.team - 1];
             int enemyScore = gs.teamScore[2 - gs.player.team];
             gs.playerWon = (myScore > enemyScore);
@@ -1721,9 +2152,9 @@ struct NetManager::Impl {
 
             Projectile p{};
             p.ownerId = np.ownerId;
-            p.type = static_cast<WeaponType>(std::clamp<int>(np.type, 0, static_cast<int>(WeaponType::COUNT) - 1));
-            p.pos = {np.pos[0], np.pos[1], np.pos[2]};
-            p.vel = {np.vel[0], np.vel[1], np.vel[2]};
+            p.type = static_cast<WeaponType>(std::clamp<int>(np.type, 0, WEAPON_COUNT - 1));
+            p.pos = {unpackCoord64(np.posQ[0]), unpackCoord64(np.posQ[1]), unpackCoord64(np.posQ[2])};
+            p.vel = {unpackCoord64(np.velQ[0]), unpackCoord64(np.velQ[1]), unpackCoord64(np.velQ[2])};
             p.radius = projectileVisualRadius(p.type);
             p.boostedQuad = (np.flags & PFLAG_BOOSTED_QUAD) != 0;
             p.reflected = (np.flags & PFLAG_REFLECTED) != 0;
@@ -1770,9 +2201,9 @@ struct NetManager::Impl {
 
             ChronoDome d{};
             d.ownerId = nd.ownerId;
-            d.pos = {nd.pos[0], nd.pos[1], nd.pos[2]};
-            d.radius = nd.radius;
-            d.life = nd.life;
+            d.pos = {unpackCoord64(nd.posQ[0]), unpackCoord64(nd.posQ[1]), unpackCoord64(nd.posQ[2])};
+            d.radius = static_cast<float>(nd.radiusQ) / 10.0f;
+            d.life = static_cast<float>(nd.lifeCs) / 100.0f;
             d.maxLife = DUR_CHRONO_DOME;
             gs.chronoDomes.push_back(d);
 
@@ -1782,92 +2213,123 @@ struct NetManager::Impl {
             }
         }
 
-        // Apply transient events (feed, rail beam, kill popup, taunt)
-        if (hdr.feedSeq > clientLastFeedSeq) {
-            clientLastFeedSeq = hdr.feedSeq;
-            std::string ft = readStrFixed(hdr.feedText, sizeof(hdr.feedText));
-            if (!ft.empty()) {
-                Vec3 fc = {unpackColor(hdr.feedColor[0]),
-                           unpackColor(hdr.feedColor[1]),
-                           unpackColor(hdr.feedColor[2])};
-                gs.pushFeed(ft, fc);
-            }
-        }
-
-        if (hdr.beamSeq > clientLastBeamSeq) {
-            clientLastBeamSeq = hdr.beamSeq;
-            RailBeam rb{};
-            rb.start = {hdr.beamStart[0], hdr.beamStart[1], hdr.beamStart[2]};
-            rb.end = {hdr.beamEnd[0], hdr.beamEnd[1], hdr.beamEnd[2]};
-            rb.color = {unpackColor(hdr.beamColor[0]),
-                        unpackColor(hdr.beamColor[1]),
-                        unpackColor(hdr.beamColor[2])};
-            rb.life = 0.85f;
-            rb.maxLife = 0.85f;
-            gs.railBeams.push_back(rb);
-        }
-
-        if (hdr.killSeq > clientLastKillSeq) {
-            clientLastKillSeq = hdr.killSeq;
-            if (hdr.killKillerId == gs.localPlayerId) {
-                std::string victim = readStrFixed(hdr.killVictim, sizeof(hdr.killVictim));
-                std::string wep = readStrFixed(hdr.killWeapon, sizeof(hdr.killWeapon));
-                std::string mLabel = readStrFixed(hdr.killMedalLabel, sizeof(hdr.killMedalLabel));
-                Vec3 mCol = {unpackColor(hdr.killMedalColor[0]),
-                             unpackColor(hdr.killMedalColor[1]),
-                             unpackColor(hdr.killMedalColor[2])};
-                MedalType mType = static_cast<MedalType>(std::clamp<int>(hdr.killMedalType, 0, static_cast<int>(MedalType::Godlike)));
-                gs.triggerKillPopup(victim, wep, mType, mLabel, mCol, static_cast<int>(hdr.killFrags));
-                gs.pushSound(SoundId::KillConfirmPopup, 0.88f);
-            }
-        }
-
-        if (hdr.tauntSeq > clientLastTauntSeq) {
-            clientLastTauntSeq = hdr.tauntSeq;
-            gs.tourRound = hdr.tourRound;
-            gs.tourFinished = hdr.tourFinished != 0;
+        // Parse Arena Tour standings (always synced when present, independent of taunts!)
+        if (hdr.numTour > 0) {
             gs.tourPoints.clear();
             gs.tourRoundResult.clear();
-            for (int ti = 0; ti < std::min<int>(hdr.tourCount, 8); ++ti) {
-                std::string nm = readStrFixed(hdr.tour[ti].name, sizeof(hdr.tour[ti].name));
-                gs.tourPoints.push_back({nm, hdr.tour[ti].total});
-                gs.tourRoundResult.push_back({nm, hdr.tour[ti].round});
+            for (int ti = 0; ti < hdr.numTour; ++ti) {
+                NetTourEntry te{};
+                std::memcpy(&te, data + offset, sizeof(te));
+                offset += sizeof(te);
+                std::string nm = readStrFixed(te.name, sizeof(te.name));
+                gs.tourPoints.push_back({nm, te.total});
+                gs.tourRoundResult.push_back({nm, te.round});
             }
-            std::string tText = readStrFixed(hdr.tauntText, sizeof(hdr.tauntText));
-            Fighter* tf = gs.getFighterById(static_cast<int>(hdr.tauntFighterId));
-            if (tf) {
-                tf->tauntText = tText.empty() ? "COME GET SOME!" : tText;
-                tf->tauntBubbleTimer = 2.6f;
-                if (tf->id == gs.localPlayerId) {
-                    gs.pushSound(SoundId::PlayerTaunt, 0.90f, 1.0f, 0.0f);
-                } else {
-                    float dist = length(tf->pos - gs.player.pos);
-                    if (dist < 54.0f) {
-                        float vol = clampf(1.0f - dist / 54.0f, 0.14f, 0.85f);
-                        SoundId snd = tf->isBot ? botVoiceForArchetype(tf->archetype) : SoundId::PlayerTaunt;
-                        gs.pushSound(snd, vol, 1.0f, computeAudioPan(gs.player, tf->pos));
+        }
+
+        // Parse optional transient events in strict bit order
+        if (hdr.eventFlags & EV_FEED) {
+            NetEventFeed ev{};
+            std::memcpy(&ev, data + offset, sizeof(ev));
+            offset += sizeof(ev);
+            if (ev.seq > clientLastFeedSeq) {
+                clientLastFeedSeq = ev.seq;
+                std::string ft = readStrFixed(ev.text, sizeof(ev.text));
+                if (!ft.empty()) {
+                    Vec3 fc = {unpackColor(ev.color[0]), unpackColor(ev.color[1]), unpackColor(ev.color[2])};
+                    gs.pushFeed(ft, fc);
+                }
+            }
+        }
+
+        if (hdr.eventFlags & EV_BEAM) {
+            NetEventBeam ev{};
+            std::memcpy(&ev, data + offset, sizeof(ev));
+            offset += sizeof(ev);
+            if (ev.seq > clientLastBeamSeq) {
+                clientLastBeamSeq = ev.seq;
+                RailBeam rb{};
+                rb.start = {unpackCoord64(ev.startQ[0]), unpackCoord64(ev.startQ[1]), unpackCoord64(ev.startQ[2])};
+                rb.end = {unpackCoord64(ev.endQ[0]), unpackCoord64(ev.endQ[1]), unpackCoord64(ev.endQ[2])};
+                rb.color = {unpackColor(ev.color[0]), unpackColor(ev.color[1]), unpackColor(ev.color[2])};
+                rb.life = 0.85f;
+                rb.maxLife = 0.85f;
+                gs.railBeams.push_back(rb);
+            }
+        }
+
+        if (hdr.eventFlags & EV_KILL) {
+            NetEventKill ev{};
+            std::memcpy(&ev, data + offset, sizeof(ev));
+            offset += sizeof(ev);
+            if (ev.seq > clientLastKillSeq) {
+                clientLastKillSeq = ev.seq;
+                if (ev.killerId == gs.localPlayerId) {
+                    std::string victim = readStrFixed(ev.victim, sizeof(ev.victim));
+                    std::string wep = readStrFixed(ev.weapon, sizeof(ev.weapon));
+                    std::string mLabel = readStrFixed(ev.medalLabel, sizeof(ev.medalLabel));
+                    Vec3 mCol = {unpackColor(ev.medalColor[0]), unpackColor(ev.medalColor[1]), unpackColor(ev.medalColor[2])};
+                    MedalType mType = static_cast<MedalType>(std::clamp<int>(ev.medalType, 0, static_cast<int>(MedalType::Headshot)));
+                    gs.triggerKillPopup(victim, wep, mType, mLabel, mCol, static_cast<int>(ev.frags));
+                    gs.pushSound(SoundId::KillConfirmPopup, 0.88f);
+                }
+            }
+        }
+
+        if (hdr.eventFlags & EV_TAUNT) {
+            NetEventTaunt ev{};
+            std::memcpy(&ev, data + offset, sizeof(ev));
+            offset += sizeof(ev);
+            if (ev.seq > clientLastTauntSeq) {
+                clientLastTauntSeq = ev.seq;
+                std::string tText = readStrFixed(ev.text, sizeof(ev.text));
+                Fighter* tf = gs.getFighterById(static_cast<int>(ev.fighterId));
+                if (tf) {
+                    tf->tauntText = tText.empty() ? "COME GET SOME!" : tText;
+                    tf->tauntBubbleTimer = 2.6f;
+                    if (tf->id == gs.localPlayerId) {
+                        gs.pushSound(SoundId::PlayerTaunt, 0.90f, 1.0f, 0.0f);
+                    } else {
+                        float dist = length(tf->pos - gs.player.pos);
+                        if (dist < 54.0f) {
+                            float vol = clampf(1.0f - dist / 54.0f, 0.14f, 0.85f);
+                            SoundId snd = tf->isBot ? botVoiceForArchetype(tf->archetype) : SoundId::PlayerTaunt;
+                            gs.pushSound(snd, vol, 1.0f, computeAudioPan(gs.player, tf->pos));
+                        }
                     }
                 }
             }
         }
 
+        if (hdr.eventFlags & EV_WINNER_CFG) {
+            NetWinnerConfig wc{};
+            std::memcpy(&wc, data + offset, sizeof(wc));
+            offset += sizeof(wc);
+            gs.winnerConfig.callsign = readStrFixed(wc.callsign, sizeof(wc.callsign));
+            if (gs.winnerConfig.callsign.empty()) gs.winnerConfig.callsign = gs.winnerName;
+            gs.winnerConfig.chassisStyle = std::clamp<int>(wc.chassisStyle, 0, CHASSIS_COUNT - 1);
+            gs.winnerConfig.visorStyle = std::clamp<int>(wc.visorStyle, 0, VISOR_COUNT - 1);
+            gs.winnerConfig.armorColorIdx = std::clamp<int>(wc.armorColorIdx, 0, PALETTE_COUNT - 1);
+            gs.winnerConfig.visorColorIdx = std::clamp<int>(wc.visorColorIdx, 0, PALETTE_COUNT - 1);
+            gs.winnerConfig.auraStyle = std::clamp<int>(wc.auraStyle, 0, AURA_COUNT - 1);
+            gs.winnerConfig.killEffect = std::clamp<int>(wc.killEffect, 0, KILL_FX_COUNT - 1);
+            gs.winnerConfig.victoryPose = std::clamp<int>(wc.victoryPose, 0, VICTORY_POSE_COUNT - 1);
+            gs.winnerConfig.badgeId = std::clamp<int>(wc.badgeId, 0, BADGE_COUNT - 1);
+            unpackWeaponSkins(wc.weaponSkins, gs.winnerConfig.weaponSkins);
+        }
+
         return mapChanged;
     }
 
-    void tickClientVisuals(GameState& gs, const PlayerInput& localInput, float dt, bool gotSnapThisFrame) {
-        // Extrapolate projectiles smoothly between 30Hz snapshots
+    void tickClientVisuals(GameState& gs, const PlayerInput& localInput, float dt) {
+        // Extrapolate projectiles smoothly between snapshots
         for (auto& p : gs.projectiles) {
             p.pos += p.vel * dt;
         }
 
-        // Smooth local camera, RMB precision zoom & walk/bob/recoil animations + gentle inter-snapshot motion
-        if (gs.player.alive) {
-            if (!gotSnapThisFrame) {
-                Vec3 step = gs.player.vel * (dt * 0.9f);   // fuller extrapolation: smoother between 60 Hz snapshots
-                if (lengthSq(step) < 0.35f * 0.35f) {
-                    gs.player.pos += step;
-                }
-            }
+        // Smooth local camera, RMB precision zoom & walk/bob/recoil animations
+        // (Local position is driven by 120 Hz client-side prediction + quiet reconciliation!)
+        if (gs.player.alive && !gs.player.isSpectator) {
             float spdXZ = lengthXZ(gs.player.vel);
             if (gs.player.onGround && spdXZ > 0.6f && !gs.player.isSliding) {
                 gs.player.bobPhase += dt * (4.0f + spdXZ * 0.52f);
@@ -1887,10 +2349,15 @@ struct NetManager::Impl {
         gs.player.hurtFlashTimer = std::max(0.0f, gs.player.hurtFlashTimer - dt);
         gs.player.hitFlashTimer = std::max(0.0f, gs.player.hitFlashTimer - dt);
         gs.player.tauntBubbleTimer = std::max(0.0f, gs.player.tauntBubbleTimer - dt);
+        gs.player.meleeAnim = std::max(0.0f, gs.player.meleeAnim - dt * 3.8f);
+        gs.player.inspectAnim = std::max(0.0f, gs.player.inspectAnim - dt * 1.15f);
+        gs.player.slideBlowback = std::max(0.0f, gs.player.slideBlowback - dt * 6.5f);
+        gs.player.landDip = std::max(0.0f, gs.player.landDip - dt * 6.0f);
+        gs.player.wallKickRoll *= std::exp(-8.0f * dt);
 
-        // Animate remote fighters & softly dead-reckon between 30Hz snapshots
+        // Animate remote fighters & softly dead-reckon between snapshots
         for (auto& b : gs.bots) {
-            if (b.alive) {
+            if (b.alive && !b.isSpectator) {
                 float spdXZ = lengthXZ(b.vel);
                 if (spdXZ > 0.5f) {
                     b.animWalkPhase += dt * (3.5f + spdXZ * 0.55f);
@@ -1903,6 +2370,7 @@ struct NetManager::Impl {
         }
 
         // Decay HUD & transient VFX timers
+        gs.headshotMarkerTimer = std::max(0.0f, gs.headshotMarkerTimer - dt);
         gs.hitmarkerTimer = std::max(0.0f, gs.hitmarkerTimer - dt);
         gs.killPopup.timer = std::max(0.0f, gs.killPopup.timer - dt);
         gs.centerBannerTimer = std::max(0.0f, gs.centerBannerTimer - dt);
@@ -1971,6 +2439,9 @@ void NetManager::shutdown() {
     closeSocket(impl_->gameSock);
     closeSocket(impl_->discoverySock);
     impl_->clients.clear();
+    impl_->pendingInputs.clear();
+    impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+    impl_->predOffsetApplied = false;
     impl_->netRole = NetRole::Offline;
     impl_->connecting = false;
     impl_->connected = false;
@@ -1992,20 +2463,17 @@ void NetManager::parseInviteLink(const std::string& raw, std::string& outHost, u
     outPort = 27960;
     std::string s = trimString(raw);
 
-    // Strip optional case-insensitive "riftfrag://" prefix
     std::string lower = toLowerCopy(s);
     const std::string prefix = "riftfrag://";
     if (lower.rfind(prefix, 0) == 0) {
         s = trimString(s.substr(prefix.size()));
     }
 
-    // Strip any trailing slashes or whitespace
     while (!s.empty() && s.back() == '/') {
         s.pop_back();
     }
     s = trimString(s);
 
-    // Parse optional single ":port"
     size_t firstColon = s.find(':');
     if (firstColon != std::string::npos && s.find(':', firstColon + 1) == std::string::npos) {
         outHost = trimString(s.substr(0, firstColon));
@@ -2023,6 +2491,47 @@ void NetManager::parseInviteLink(const std::string& raw, std::string& outHost, u
     if (outHost.empty()) {
         outHost = "127.0.0.1";
     }
+}
+
+// ============================================================================
+// Host Admin Kick Helper
+// ============================================================================
+
+bool NetManager::kickClientByName(GameState& gs, const std::string& name) {
+    if (!impl_ || impl_->netRole != NetRole::Host || impl_->gameSock == INVALID_SOCK) return false;
+    std::string needle = toLowerCopy(trimString(name));
+    if (needle.empty()) return false;
+
+    int matchIdx = -1;
+    // Prefer exact case-insensitive match first
+    for (size_t i = 0; i < impl_->clients.size(); ++i) {
+        if (toLowerCopy(impl_->clients[i].config.callsign) == needle) {
+            matchIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    // Fall back to case-insensitive substring match
+    if (matchIdx < 0) {
+        for (size_t i = 0; i < impl_->clients.size(); ++i) {
+            if (toLowerCopy(impl_->clients[i].config.callsign).find(needle) != std::string::npos) {
+                matchIdx = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    if (matchIdx < 0) return false;
+
+    const ClientPeer peer = impl_->clients[static_cast<size_t>(matchIdx)];
+    std::string kickedName = peer.config.callsign;
+    // Send PKT_JOIN_REJECT twice for UDP reliability
+    impl_->sendJoinReject(peer.addr, "KICKED BY SERVER ADMIN");
+    impl_->sendJoinReject(peer.addr, "KICKED BY SERVER ADMIN");
+    impl_->removeFighterById(gs, peer.fighterId);
+    impl_->clients.erase(impl_->clients.begin() + matchIdx);
+
+    gs.pushFeed("ADMIN KICKED " + kickedName, {1.00f, 0.32f, 0.28f});
+    gs.pushSound(SoundId::MenuClick, 0.75f, 0.85f);
+    return true;
 }
 
 // ============================================================================
@@ -2105,7 +2614,6 @@ bool NetManager::startPlayitTunnel(GameState& gs) {
     gs.netStatusMsg = impl_->status;
     return true;
 #else
-    // Search for local ./playit binary first, then PATH via `which playit`
     std::string exePath;
     if (access("./playit", X_OK) == 0) {
         exePath = "./playit";
@@ -2152,7 +2660,6 @@ bool NetManager::startPlayitTunnel(GameState& gs) {
     }
 
     if (pid == 0) {
-        // Child process: redirect stdout & stderr into the pipe and exec playit
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
         dup2(pipefd[1], STDERR_FILENO);
@@ -2169,7 +2676,6 @@ bool NetManager::startPlayitTunnel(GameState& gs) {
         _exit(127);
     }
 
-    // Parent process: make read end non-blocking
     close(pipefd[1]);
     int flags = fcntl(pipefd[0], F_GETFL, 0);
     if (flags >= 0) {
@@ -2349,9 +2855,13 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     impl_->snapshotTimer = 0.0f;
     impl_->beaconTimer = BEACON_INTERVAL; // send first LAN beacon immediately
     impl_->hostFeedSeq = 0;
+    impl_->hostFeedSendTimer = 0.0f;
     impl_->hostBeamSeq = 0;
+    impl_->hostBeamSendTimer = 0.0f;
     impl_->hostKillSeq = 0;
+    impl_->hostKillSendTimer = 0.0f;
     impl_->hostTauntSeq = 0;
+    impl_->hostTauntSendTimer = 0.0f;
     impl_->hostObservedFeedText.clear();
     impl_->hostObservedFeedTimer = 0.0f;
     impl_->hostObservedPopupTimer = 0.0f;
@@ -2364,6 +2874,7 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     gs.netRole = NetRole::Host;
     gs.localPlayerId = 0;
     gs.player.id = 0;
+    gs.player.pingMs = 0;
     gs.currentPingMs = 0;
 
     if (impl_->playitActive && !gs.playitInviteAddr.empty()) {
@@ -2433,8 +2944,18 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     impl_->joinRetryTimer = 0.0f;
     impl_->lastServerRecvTime = monotonicSeconds();
     impl_->inputSeq = 0;
+    impl_->lastSentInputSeq = 0;
     impl_->inputSendTimer = 0.0f;
     impl_->clientAccumInput = PlayerInput{};
+    impl_->pendingInputs.clear();
+    impl_->predAccum = 0.0f;
+    impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+    impl_->predOffsetApplied = false;
+    impl_->predJumpPressed = false;
+    impl_->predCrouchPressed = false;
+    impl_->localSlideSoundCooldown = 0.0f;
+    impl_->prevLocalSpectator = false;
+    impl_->pendingSpectateToggle = false;
     impl_->hasReceivedSnap = false;
     impl_->lastSnapSeq = 0;
     impl_->pingMs = 0;
@@ -2444,6 +2965,7 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     impl_->clientLastKillSeq = 0;
     impl_->clientLastTauntSeq = 0;
     impl_->prevLocalDamageDealt = 0;
+    impl_->prevLocalHeadshots = 0;
     impl_->prevLocalHealth = 100;
     impl_->prevLocalArmor = 50;
     impl_->prevLocalFrags = 0;
@@ -2462,6 +2984,7 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     impl_->netRole = NetRole::Client;
     gs.netRole = NetRole::Client;
     gs.currentPingMs = 0;
+    gs.clientPredErr = 0.0f;
 
     impl_->sendJoinRequest(gs);
 
@@ -2472,6 +2995,11 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
 
 void NetManager::disconnect(GameState& gs) {
     if (!impl_) return;
+
+    if (impl_->predOffsetApplied) {
+        gs.player.pos -= impl_->predSmoothOffset;
+        impl_->predOffsetApplied = false;
+    }
 
     if (impl_->netRole == NetRole::Client && impl_->gameSock != INVALID_SOCK) {
         impl_->sendDisconnectPkt(impl_->serverAddr, 0);
@@ -2490,6 +3018,13 @@ void NetManager::disconnect(GameState& gs) {
 
     closeSocket(impl_->gameSock);
     impl_->clients.clear();
+    impl_->pendingInputs.clear();
+    impl_->predAccum = 0.0f;
+    impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+    impl_->predOffsetApplied = false;
+    impl_->predJumpPressed = false;
+    impl_->predCrouchPressed = false;
+    impl_->pendingSpectateToggle = false;
     impl_->netRole = NetRole::Offline;
     impl_->connecting = false;
     impl_->connected = false;
@@ -2501,7 +3036,9 @@ void NetManager::disconnect(GameState& gs) {
     gs.netRole = NetRole::Offline;
     gs.localPlayerId = 0;
     gs.player.id = 0;
+    gs.player.isSpectator = false;
     gs.currentPingMs = 0;
+    gs.clientPredErr = 0.0f;
     gs.netStatusMsg = impl_->status;
 }
 
@@ -2550,6 +3087,8 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
             PktLanBeacon beacon{};
             std::memcpy(&beacon, buf, sizeof(beacon));
             std::string senderIp = sockaddrToIp(from);
+            std::string ver = trimString(readStrFixed(beacon.version, sizeof(beacon.version)));
+            if (ver.empty()) ver = "?";
             std::string name = readStrFixed(beacon.serverName, sizeof(beacon.serverName));
             if (name.empty()) name = "RIFTFRAG ARENA";
             MapId mid = static_cast<MapId>(std::clamp<int>(beacon.mapId, 0, static_cast<int>(MapId::COUNT) - 1));
@@ -2562,6 +3101,7 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
                     srv.playerCount = std::clamp<int>(beacon.playerCount, 1, MAX_NET_FIGHTERS);
                     srv.maxPlayers = std::clamp<int>(beacon.maxPlayers, 1, MAX_NET_FIGHTERS);
                     srv.lastSeenTime = impl_->discoveryClock;
+                    srv.version = ver;
                     found = true;
                     break;
                 }
@@ -2577,6 +3117,7 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
                 info.pingMs = 1;
                 info.isLan = true;
                 info.lastSeenTime = impl_->discoveryClock;
+                info.version = ver;
                 gs.discoveredServers.push_back(info);
             }
         }
@@ -2601,6 +3142,7 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
     if (impl_->netRole != NetRole::Host || impl_->gameSock == INVALID_SOCK) return;
 
     double now = monotonicSeconds();
+    gs.player.pingMs = 0;
 
     // Ensure every connected client has a live fighter slot (even after host restarts match)
     for (auto& peer : impl_->clients) {
@@ -2617,7 +3159,18 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
 
         uint8_t msgType = buf[4];
 
-        if (msgType == PKT_JOIN_REQ && n >= static_cast<int>(sizeof(PktJoinReq))) {
+        if (msgType == PKT_JOIN_REQ && n >= 5 + 12) {
+            // Check protocol version BEFORE parsing the rest of the join struct
+            std::string reqVer = trimString(readStrFixed(reinterpret_cast<const char*>(buf + 5), 12));
+            if (reqVer != NET_PROTOCOL_VERSION) {
+                std::string shownVer = reqVer.empty() ? "UNKNOWN" : reqVer;
+                std::string reason = std::string("VERSION MISMATCH: HOST IS ") + NET_PROTOCOL_VERSION +
+                                     " (YOU HAVE " + shownVer + ") - CLICK UPDATE!";
+                impl_->sendJoinReject(from, reason);
+                continue;
+            }
+            if (n < static_cast<int>(sizeof(PktJoinReq))) continue;
+
             PktJoinReq req{};
             std::memcpy(&req, buf, sizeof(req));
 
@@ -2677,6 +3230,10 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             peer.config.armorColorIdx = std::clamp<int>(req.armorColorIdx, 0, PALETTE_COUNT - 1);
             peer.config.visorColorIdx = std::clamp<int>(req.visorColorIdx, 0, PALETTE_COUNT - 1);
             peer.config.auraStyle = std::clamp<int>(req.auraStyle, 0, AURA_COUNT - 1);
+            peer.config.badgeId = std::clamp<int>(req.badgeId, 0, BADGE_COUNT - 1);
+            peer.config.killEffect = std::clamp<int>(req.killEffect, 0, KILL_FX_COUNT - 1);
+            peer.config.victoryPose = std::clamp<int>(req.victoryPose, 0, VICTORY_POSE_COUNT - 1);
+            unpackWeaponSkins(req.weaponSkins, peer.config.weaponSkins);
             peer.autoSwitch = (req.flags & 1) != 0;
 
             impl_->ensurePeerFighterInGameState(gs, peer);
@@ -2701,6 +3258,7 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     peer.hasInput = true;
                     peer.lastInputSeq = pkt.seq;
                     peer.lastClientTimeMs = pkt.clientTimeMs;
+                    peer.pingMs = std::clamp<int>(pkt.reportedPingMs, 0, 9999);
 
                     peer.pendingInput.moveForward = clampf(pkt.moveForward, -1.0f, 1.0f);
                     peer.pendingInput.moveRight = clampf(pkt.moveRight, -1.0f, 1.0f);
@@ -2710,16 +3268,18 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     peer.pendingInput.zoomHeld = (pkt.buttons & BTN_ZOOM_HELD) != 0;
 
                     // Accumulate edge-triggered inputs so rapid presses between ticks are never dropped
-                    if (pkt.buttons & BTN_JUMP_PRESSED)   peer.pendingInput.jumpPressed = true;
-                    if (pkt.buttons & BTN_CROUCH_PRESSED) peer.pendingInput.crouchPressed = true;
-                    if (pkt.buttons & BTN_FIRE_PRESSED)   peer.pendingInput.firePressed = true;
-                    if (pkt.buttons & BTN_BLINK_PRESSED)  peer.pendingInput.blinkPressed = true;
-                    if (pkt.buttons & BTN_ACTIVE_PRESSED) peer.pendingInput.activePressed = true;
-                    if (pkt.buttons & BTN_QUICK_SWAP)     peer.pendingInput.quickSwap = true;
-                    if (pkt.buttons & BTN_TAUNT_PRESSED)  peer.pendingInput.tauntPressed = true;
-                    if (pkt.buttons & BTN_MELEE_PRESSED)  peer.pendingInput.meleePressed = true;
+                    if (pkt.buttons & BTN_JUMP_PRESSED)    peer.pendingInput.jumpPressed = true;
+                    if (pkt.buttons & BTN_CROUCH_PRESSED)  peer.pendingInput.crouchPressed = true;
+                    if (pkt.buttons & BTN_FIRE_PRESSED)    peer.pendingInput.firePressed = true;
+                    if (pkt.buttons & BTN_BLINK_PRESSED)   peer.pendingInput.blinkPressed = true;
+                    if (pkt.buttons & BTN_ACTIVE_PRESSED)  peer.pendingInput.activePressed = true;
+                    if (pkt.buttons & BTN_QUICK_SWAP)      peer.pendingInput.quickSwap = true;
+                    if (pkt.buttons & BTN_TAUNT_PRESSED)   peer.pendingInput.tauntPressed = true;
+                    if (pkt.buttons & BTN_MELEE_PRESSED)   peer.pendingInput.meleePressed = true;
+                    if (pkt.buttons & BTN_INSPECT_PRESSED) peer.pendingInput.inspectPressed = true;
+                    if (pkt.buttons & BTN_TOGGLE_SPECTATE) peer.toggleSpectateQueued = true;
 
-                    if (pkt.weaponSelect >= 0 && pkt.weaponSelect < static_cast<int>(WeaponType::COUNT)) {
+                    if (pkt.weaponSelect >= 0 && pkt.weaponSelect < WEAPON_COUNT) {
                         peer.pendingInput.weaponSelect = pkt.weaponSelect;
                     }
                     if (pkt.weaponWheel != 0) {
@@ -2779,10 +3339,32 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
         for (size_t idx = 0; idx < gs.bots.size(); ++idx) {
             if (gs.bots[idx].id != peer.fighterId) continue;
 
+            Fighter& pf = gs.bots[idx];
+            pf.pingMs = peer.pingMs;
+
+            // Handle client spectator toggle request (respecting LMS elimination rules)
+            if (peer.toggleSpectateQueued) {
+                peer.toggleSpectateQueued = false;
+                if (gs.battleMode != BattleMode::LastManStanding || pf.livesLeft > 0) {
+                    pf.isSpectator = !pf.isSpectator;
+                    if (pf.isSpectator) {
+                        for (int fi = 0; fi < 2; ++fi) {
+                            if (gs.flags[fi].carrierId == pf.id) {
+                                gs.flags[fi].carrierId = -1;
+                                gs.flags[fi].dropReturnTimer = 20.0f;
+                            }
+                        }
+                        pf.alive = false;
+                    } else {
+                        respawnFighter(gs, pf);
+                    }
+                }
+            }
+
             PlayerInput applied = peer.pendingInput;
             if (peer.hasTargetAngles) {
-                applied.yawDelta = wrapAngle(peer.targetYaw - gs.bots[idx].yaw);
-                applied.pitchDelta = peer.targetPitch - gs.bots[idx].pitch;
+                applied.yawDelta = wrapAngle(peer.targetYaw - pf.yaw);
+                applied.pitchDelta = peer.targetPitch - pf.pitch;
             } else {
                 applied.yawDelta = 0.0f;
                 applied.pitchDelta = 0.0f;
@@ -2797,6 +3379,8 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             peer.pendingInput.activePressed = false;
             peer.pendingInput.quickSwap = false;
             peer.pendingInput.tauntPressed = false;
+            peer.pendingInput.meleePressed = false;
+            peer.pendingInput.inspectPressed = false;
             peer.pendingInput.weaponSelect = -1;
             peer.pendingInput.weaponWheel = 0;
             break;
@@ -2812,7 +3396,7 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
         pollPlayitTunnel(gs);
     }
 
-    impl_->observeHostEvents(gs);
+    impl_->observeHostEvents(gs, dt);
 
     // Chat: host's own typed lines, then relay every new chat line (players + bot banter) to all clients
     for (const auto& line : gs.outgoingChat) {
@@ -2868,19 +3452,20 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
 }
 
 // ============================================================================
-// Client Update Loop
+// Client Update Loop (120 Hz Client-Side Prediction + Quiet Reconciliation!)
 // ============================================================================
 
 bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, float dt) {
     if (impl_->netRole != NetRole::Client || impl_->gameSock == INVALID_SOCK) return false;
 
     bool mapChanged = false;
+    float frameDt = clampf(dt, 0.0f, 0.05f);
     double now = monotonicSeconds();
 
     // 1. Connection handshake retries
     if (impl_->connecting && !impl_->connected) {
-        impl_->connectElapsed += dt;
-        impl_->joinRetryTimer += dt;
+        impl_->connectElapsed += frameDt;
+        impl_->joinRetryTimer += frameDt;
         if (impl_->joinRetryTimer >= CONNECT_RETRY_INTERVAL) {
             impl_->joinRetryTimer = 0.0f;
             impl_->sendJoinRequest(gs);
@@ -2893,42 +3478,117 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         }
     }
 
-    // 2. Apply local mouse look immediately for 100% lag-free aiming & send 60Hz PKT_INPUT
+    // 2. Local prediction (120 Hz) + zero-latency mouse look + 60 Hz PKT_INPUT
     if (impl_->connected) {
-        if (gs.screen == GameScreen::Playing && gs.player.alive) {
-            gs.player.yaw = wrapAngle(gs.player.yaw + localInput.yawDelta);
-            gs.player.pitch = clampf(gs.player.pitch + localInput.pitchDelta, -1.48f, 1.48f);
+        // Recover clean simulation position before running prediction or reconciliation
+        if (impl_->predOffsetApplied) {
+            gs.player.pos -= impl_->predSmoothOffset;
+            impl_->predOffsetApplied = false;
         }
 
-        // Accumulate continuous + edge-triggered inputs between 60Hz sends
+        // Detect local UI spectator toggle requests and forward to Host
+        if (impl_->hasAppliedLocal && gs.player.isSpectator != impl_->prevLocalSpectator) {
+            impl_->pendingSpectateToggle = true;
+            impl_->prevLocalSpectator = gs.player.isSpectator;
+        }
+
+        // Apply local yaw/pitch immediately for zero-latency mouse look
+        if (gs.screen == GameScreen::Playing && gs.player.alive && !gs.player.isSpectator) {
+            gs.player.yaw = wrapAngle(gs.player.yaw + localInput.yawDelta);
+            gs.player.pitch = clampf(gs.player.pitch + localInput.pitchDelta, -1.48f, 1.48f);
+
+            if (localInput.inspectPressed && gs.player.inspectAnim <= 0.05f) {
+                gs.player.inspectAnim = 1.0f;
+            }
+            if (localInput.meleePressed && gs.player.meleeCooldown <= 0.0f) {
+                gs.player.meleeAnim = 1.0f;
+            }
+        }
+
+        // Run fixed 120 Hz client-side movement prediction locally!
+        impl_->localSlideSoundCooldown = std::max(0.0f, impl_->localSlideSoundCooldown - frameDt);
+        if (impl_->hasAppliedLocal && gs.screen == GameScreen::Playing &&
+            gs.player.alive && !gs.player.isSpectator && !gs.map.brushes.empty()) {
+            impl_->predJumpPressed |= localInput.jumpPressed;
+            impl_->predCrouchPressed |= localInput.crouchPressed;
+            impl_->predAccum += frameDt;
+            float gravScale = computeGravScale(gs);
+            float speedMult = computeSpeedMult(gs);
+
+            int steps = 0;
+            while (impl_->predAccum >= FIXED_SIM_DT && steps < 8) {
+                impl_->predAccum -= FIXED_SIM_DT;
+                ++steps;
+
+                PlayerInput stepIn = localInput;
+                stepIn.yawDelta = 0.0f;
+                stepIn.pitchDelta = 0.0f;
+                stepIn.jumpPressed = impl_->predJumpPressed;
+                stepIn.crouchPressed = impl_->predCrouchPressed;
+                impl_->predJumpPressed = false;
+                impl_->predCrouchPressed = false;
+
+                float stepDt = gs.playerInsideEnemyChrono ? (FIXED_SIM_DT * 0.55f) : FIXED_SIM_DT;
+                bool wasSliding = gs.player.isSliding;
+                simulateFighterMovementOnly(gs.map, gs.player, stepIn, stepDt, gravScale, speedMult);
+                if (!wasSliding && gs.player.isSliding && impl_->localSlideSoundCooldown <= 0.0f) {
+                    gs.pushSound(SoundId::SlideStart, 0.72f);
+                    impl_->localSlideSoundCooldown = 0.35f;
+                }
+
+                uint32_t seq = ++impl_->inputSeq;
+                impl_->pendingInputs.push({seq, stepDt, stepIn, gs.player.yaw, gs.player.pitch});
+            }
+            if (impl_->predAccum > FIXED_SIM_DT * 4.0f) {
+                impl_->predAccum = 0.0f;
+            }
+        } else {
+            impl_->predAccum = 0.0f;
+            impl_->predJumpPressed = false;
+            impl_->predCrouchPressed = false;
+            if (!gs.player.alive || gs.player.isSpectator || gs.screen != GameScreen::Playing) {
+                impl_->pendingInputs.clear();
+                impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+                gs.clientPredErr = 0.0f;
+            }
+        }
+
+        // Accumulate continuous + edge-triggered inputs between 60 Hz sends
         impl_->clientAccumInput.moveForward = localInput.moveForward;
         impl_->clientAccumInput.moveRight = localInput.moveRight;
         impl_->clientAccumInput.jumpHeld = localInput.jumpHeld;
         impl_->clientAccumInput.crouchHeld = localInput.crouchHeld;
         impl_->clientAccumInput.fireHeld = localInput.fireHeld;
         impl_->clientAccumInput.zoomHeld = localInput.zoomHeld;
-        if (localInput.jumpPressed)   impl_->clientAccumInput.jumpPressed = true;
-        if (localInput.crouchPressed) impl_->clientAccumInput.crouchPressed = true;
-        if (localInput.firePressed)   impl_->clientAccumInput.firePressed = true;
-        if (localInput.blinkPressed)  impl_->clientAccumInput.blinkPressed = true;
-        if (localInput.activePressed) impl_->clientAccumInput.activePressed = true;
-        if (localInput.quickSwap)     impl_->clientAccumInput.quickSwap = true;
-        if (localInput.tauntPressed)  impl_->clientAccumInput.tauntPressed = true;
-        if (localInput.meleePressed)  impl_->clientAccumInput.meleePressed = true;
+        if (localInput.jumpPressed)    impl_->clientAccumInput.jumpPressed = true;
+        if (localInput.crouchPressed)  impl_->clientAccumInput.crouchPressed = true;
+        if (localInput.firePressed)    impl_->clientAccumInput.firePressed = true;
+        if (localInput.blinkPressed)   impl_->clientAccumInput.blinkPressed = true;
+        if (localInput.activePressed)  impl_->clientAccumInput.activePressed = true;
+        if (localInput.quickSwap)      impl_->clientAccumInput.quickSwap = true;
+        if (localInput.tauntPressed)   impl_->clientAccumInput.tauntPressed = true;
+        if (localInput.meleePressed)   impl_->clientAccumInput.meleePressed = true;
+        if (localInput.inspectPressed) impl_->clientAccumInput.inspectPressed = true;
         if (localInput.weaponSelect >= 0) impl_->clientAccumInput.weaponSelect = localInput.weaponSelect;
         if (localInput.weaponWheel != 0)  impl_->clientAccumInput.weaponWheel = localInput.weaponWheel;
 
-        impl_->inputSendTimer += dt;
+        impl_->inputSendTimer += frameDt;
         if (impl_->inputSendTimer >= INPUT_INTERVAL) {
             impl_->inputSendTimer = std::fmod(impl_->inputSendTimer, INPUT_INTERVAL);
+
+            if (impl_->inputSeq == impl_->lastSentInputSeq) {
+                ++impl_->inputSeq;
+            }
+            impl_->lastSentInputSeq = impl_->inputSeq;
 
             PktInput pkt{};
             fillMagic(pkt.magic);
             pkt.msgType = PKT_INPUT;
-            pkt.seq = ++impl_->inputSeq;
+            pkt.seq = impl_->inputSeq;
             pkt.clientTimeMs = monotonicMs();
+            pkt.reportedPingMs = static_cast<uint16_t>(std::clamp(impl_->pingMs, 0, 9999));
 
-            bool canAct = (gs.screen == GameScreen::Playing);
+            bool canAct = (gs.screen == GameScreen::Playing && !gs.player.isSpectator);
             pkt.moveForward = canAct ? impl_->clientAccumInput.moveForward : 0.0f;
             pkt.moveRight = canAct ? impl_->clientAccumInput.moveRight : 0.0f;
             pkt.yaw = gs.player.yaw;
@@ -2936,18 +3596,23 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
 
             uint16_t btns = 0;
             if (canAct) {
-                if (impl_->clientAccumInput.jumpHeld)      btns |= BTN_JUMP_HELD;
-                if (impl_->clientAccumInput.jumpPressed)   btns |= BTN_JUMP_PRESSED;
-                if (impl_->clientAccumInput.crouchHeld)    btns |= BTN_CROUCH_HELD;
-                if (impl_->clientAccumInput.crouchPressed) btns |= BTN_CROUCH_PRESSED;
-                if (impl_->clientAccumInput.fireHeld)      btns |= BTN_FIRE_HELD;
-                if (impl_->clientAccumInput.firePressed)   btns |= BTN_FIRE_PRESSED;
-                if (impl_->clientAccumInput.blinkPressed)  btns |= BTN_BLINK_PRESSED;
-                if (impl_->clientAccumInput.activePressed) btns |= BTN_ACTIVE_PRESSED;
-                if (impl_->clientAccumInput.quickSwap)     btns |= BTN_QUICK_SWAP;
-                if (impl_->clientAccumInput.zoomHeld)      btns |= BTN_ZOOM_HELD;
-                if (impl_->clientAccumInput.tauntPressed)  btns |= BTN_TAUNT_PRESSED;
-                if (impl_->clientAccumInput.meleePressed)  btns |= BTN_MELEE_PRESSED;
+                if (impl_->clientAccumInput.jumpHeld)       btns |= BTN_JUMP_HELD;
+                if (impl_->clientAccumInput.jumpPressed)    btns |= BTN_JUMP_PRESSED;
+                if (impl_->clientAccumInput.crouchHeld)     btns |= BTN_CROUCH_HELD;
+                if (impl_->clientAccumInput.crouchPressed)  btns |= BTN_CROUCH_PRESSED;
+                if (impl_->clientAccumInput.fireHeld)       btns |= BTN_FIRE_HELD;
+                if (impl_->clientAccumInput.firePressed)    btns |= BTN_FIRE_PRESSED;
+                if (impl_->clientAccumInput.blinkPressed)   btns |= BTN_BLINK_PRESSED;
+                if (impl_->clientAccumInput.activePressed)  btns |= BTN_ACTIVE_PRESSED;
+                if (impl_->clientAccumInput.quickSwap)      btns |= BTN_QUICK_SWAP;
+                if (impl_->clientAccumInput.zoomHeld)       btns |= BTN_ZOOM_HELD;
+                if (impl_->clientAccumInput.tauntPressed)   btns |= BTN_TAUNT_PRESSED;
+                if (impl_->clientAccumInput.meleePressed)   btns |= BTN_MELEE_PRESSED;
+                if (impl_->clientAccumInput.inspectPressed) btns |= BTN_INSPECT_PRESSED;
+            }
+            if (impl_->pendingSpectateToggle) {
+                btns |= BTN_TOGGLE_SPECTATE;
+                impl_->pendingSpectateToggle = false;
             }
             pkt.buttons = btns;
             pkt.weaponSelect = canAct ? static_cast<int8_t>(impl_->clientAccumInput.weaponSelect) : -1;
@@ -2964,6 +3629,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             impl_->clientAccumInput.quickSwap = false;
             impl_->clientAccumInput.tauntPressed = false;
             impl_->clientAccumInput.meleePressed = false;
+            impl_->clientAccumInput.inspectPressed = false;
             impl_->clientAccumInput.weaponSelect = -1;
             impl_->clientAccumInput.weaponWheel = 0;
         }
@@ -2983,7 +3649,6 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
     gs.outgoingChat.clear();
 
     // 3. Drain incoming UDP packets from the authoritative Host
-    bool gotSnapThisFrame = false;
     uint8_t buf[4096];
     sockaddr_in from{};
     for (int iter = 0; iter < 128; ++iter) {
@@ -2993,14 +3658,36 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         if (!sockaddrEqual(from, impl_->serverAddr)) continue;
 
         uint8_t msgType = buf[4];
-        if (msgType == PKT_JOIN_ACK && n >= static_cast<int>(sizeof(PktJoinAck))) {
+        if (msgType == PKT_JOIN_REJECT && n >= 6) {
+            size_t reasonLen = std::min<size_t>(static_cast<size_t>(n - 5), sizeof(PktJoinReject::reason));
+            std::string reason = trimString(readStrFixed(reinterpret_cast<const char*>(buf + 5), reasonLen));
+            if (reason.empty()) reason = "CONNECTION REJECTED BY HOST";
+            disconnect(gs);
+            impl_->status = reason;
+            gs.netStatusMsg = reason;
+            gs.screen = GameScreen::Servers;
+            return mapChanged;
+        } else if (msgType == PKT_JOIN_ACK && n >= static_cast<int>(sizeof(PktJoinAck))) {
             PktJoinAck ack{};
             std::memcpy(&ack, buf, sizeof(ack));
+
+            std::string ackVer = trimString(readStrFixed(ack.version, sizeof(ack.version)));
+            if (ackVer != NET_PROTOCOL_VERSION) {
+                std::string shown = ackVer.empty() ? "OLD" : ackVer;
+                std::string reason = std::string("VERSION MISMATCH: HOST IS ") + shown +
+                                     " (YOU HAVE " + NET_PROTOCOL_VERSION + ") - CLICK UPDATE!";
+                disconnect(gs);
+                impl_->status = reason;
+                gs.netStatusMsg = reason;
+                gs.screen = GameScreen::Servers;
+                return mapChanged;
+            }
 
             if (ack.playerId < 0) {
                 disconnect(gs);
                 impl_->status = "SERVER FULL (MAX 8 PLAYERS)";
                 gs.netStatusMsg = impl_->status;
+                gs.screen = GameScreen::Servers;
                 return false;
             }
 
@@ -3010,7 +3697,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             gs.netRole = NetRole::Client;
             gs.localPlayerId = ack.playerId;
             gs.player.id = ack.playerId;
-            gs.battleMode = static_cast<BattleMode>(std::clamp<int>(ack.battleMode, 0, static_cast<int>(BattleMode::CaptureTheFlag)));
+            gs.battleMode = static_cast<BattleMode>(std::clamp<int>(ack.battleMode, 0, static_cast<int>(BattleMode::COUNT) - 1));
             gs.mutatorMode = static_cast<MutatorMode>(std::clamp<int>(ack.mutatorMode, 0, static_cast<int>(MutatorMode::COUNT) - 1));
             gs.fragLimit = std::max<int>(1, static_cast<int>(ack.fragLimit));
             gs.ctfCaptureLimit = std::max<int>(1, static_cast<int>(ack.ctfCaptureLimit));
@@ -3037,7 +3724,6 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             gs.pushSound(SoundId::MenuClick, 0.80f, 1.20f);
         } else if (msgType == PKT_SNAPSHOT) {
             if (impl_->connected) {
-                gotSnapThisFrame = true;
                 if (impl_->applySnapshotOnClient(gs, buf, n)) {
                     mapChanged = true;
                 }
@@ -3070,9 +3756,23 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         return mapChanged;
     }
 
-    // 5. Smooth frame-rate visual interpolation & VFX decay between 30Hz snapshots
+    // 5. Smooth exponential decay of quiet reconciliation offset & VFX tick
     if (impl_->connected) {
-        impl_->tickClientVisuals(gs, localInput, dt, gotSnapThisFrame);
+        if (impl_->hasAppliedLocal && gs.screen == GameScreen::Playing &&
+            gs.player.alive && !gs.player.isSpectator) {
+            float decay = std::exp(-18.0f * frameDt);
+            impl_->predSmoothOffset *= decay;
+            if (lengthSq(impl_->predSmoothOffset) < 1e-6f) {
+                impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+            }
+            gs.player.pos += impl_->predSmoothOffset;
+            impl_->predOffsetApplied = true;
+        } else {
+            impl_->predSmoothOffset = {0.0f, 0.0f, 0.0f};
+            impl_->predOffsetApplied = false;
+        }
+
+        impl_->tickClientVisuals(gs, localInput, frameDt);
         gs.currentPingMs = estimatedPingMs();
         impl_->status = "ONLINE // PING " + std::to_string(impl_->pingMs) + "MS";
         gs.netStatusMsg = impl_->status;

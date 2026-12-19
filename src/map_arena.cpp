@@ -253,7 +253,7 @@ void addShippingContainer(ArenaMap& map,
 } // namespace
 
 // ============================================================================
-// MAP DISPATCHER (7 V4 Arenas: 5 Huge Classic + 2 Dedicated CTF Maps!)
+// MAP DISPATCHER (9 V6 Arenas: 5 Classic + 2 CTF + 1v1 Duel + Outdoor Canyon!)
 // ============================================================================
 
 ArenaMap buildArenaMap(MapId id) {
@@ -265,6 +265,8 @@ ArenaMap buildArenaMap(MapId id) {
         case MapId::NeonDockyard:   return buildNeonDockyardArena();
         case MapId::TwinBastions:   return buildTwinBastionsArena();
         case MapId::ReactorRiftCTF: return buildReactorRiftCTFArena();
+        case MapId::CrucibleDuel:   return buildCrucibleDuelArena();
+        case MapId::SolarCanyon:    return buildSolarCanyonArena();
         default:                    return buildFoundryArena();
     }
 }
@@ -560,23 +562,25 @@ ArenaMap buildFoundryArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 9. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional Objectives!)
+    // 9. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (Shotgun is now a tactical map pickup!)
-    addPickupItem(map, PickupType::WeaponShotgun,   {0.0f, 5.45f, 28.0f},   14.0f); // South Reactor Balcony Center
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 0.90f, 0.0f},    28.0f); // Center Magma Island!
-    addPickupItem(map, PickupType::WeaponRailgun,   {0.0f, 5.45f, -28.0f},  14.0f); // North Foundry Balcony
-    addPickupItem(map, PickupType::WeaponRocket,    {-18.0f, 5.45f, 28.5f}, 14.0f); // SW Reactor Balcony Wing
-    addPickupItem(map, PickupType::WeaponPlasma,    {24.5f, 7.65f, 0.0f},   14.0f); // East Upper Catwalk
-    addPickupItem(map, PickupType::WeaponLightning, {-24.5f, 7.65f, 0.0f},  14.0f); // West Upper Catwalk
-    addPickupItem(map, PickupType::WeaponFlak,      {-25.0f, 0.85f, 19.0f}, 14.0f); // SW Lower Flank Hall
-    addPickupItem(map, PickupType::WeaponGrenade,   {25.0f, 0.85f, -19.0f}, 14.0f); // NE Lower Flank Hall
-    addPickupItem(map, PickupType::WeaponIonLance,  {-25.0f, 0.85f, -19.0f},14.0f); // NW Lower Flank Hall
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {0.0f, 5.45f, 28.0f},   14.0f); // South Reactor Balcony Center
+    addPickupItem(map, PickupType::WeaponDesertEagle, {0.0f, 0.85f, -14.5f},  14.0f); // North Courtyard Approach
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, 14.5f},   14.0f); // South Courtyard Approach
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 0.90f, 0.0f},    28.0f); // Center Magma Island!
+    addPickupItem(map, PickupType::WeaponRailgun,     {0.0f, 5.45f, -28.0f},  14.0f); // North Foundry Balcony
+    addPickupItem(map, PickupType::WeaponRocket,      {-18.0f, 5.45f, 28.5f}, 14.0f); // SW Reactor Balcony Wing
+    addPickupItem(map, PickupType::WeaponPlasma,      {24.5f, 7.65f, 0.0f},   14.0f); // East Upper Catwalk
+    addPickupItem(map, PickupType::WeaponLightning,   {-24.5f, 7.65f, 0.0f},  14.0f); // West Upper Catwalk
+    addPickupItem(map, PickupType::WeaponFlak,        {-25.0f, 0.85f, 19.0f}, 14.0f); // SW Lower Flank Hall
+    addPickupItem(map, PickupType::WeaponGrenade,     {25.0f, 0.85f, -19.0f}, 14.0f); // NE Lower Flank Hall
+    addPickupItem(map, PickupType::WeaponIonLance,    {-25.0f, 0.85f, -19.0f},14.0f); // NW Lower Flank Hall
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveRepulsor,  {25.0f, 0.85f, 19.0f},  22.0f); // SE Lower Flank Hall
-    addPickupItem(map, PickupType::ActiveGravSlam,  {-18.0f, 5.45f, -28.5f},24.0f); // NW Balcony Wing
-    addPickupItem(map, PickupType::ActiveShield,    {18.0f, 5.45f, 28.5f},  24.0f); // SE Balcony Wing
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Repulsor)
+    addPickupItem(map, PickupType::ActiveRepulsor,    {25.0f, 0.85f, 19.0f},  22.0f); // SE Lower Flank Hall
+    addPickupItem(map, PickupType::ActiveGrapple,     {-18.0f, 5.45f, -28.5f},22.0f); // NW Balcony Wing
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {18.0f, 5.45f, 28.5f},  22.0f); // SE Balcony Wing
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::MegaHealth,      {0.0f, 1.20f, 29.0f},   30.0f); // South Reactor Vault Pedestal
@@ -1029,23 +1033,25 @@ ArenaMap buildSkylineArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 8. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional Objectives!)
+    // 8. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (Shotgun is now a tactical map pickup!)
-    addPickupItem(map, PickupType::WeaponShotgun,   {-8.5f, 0.85f, 1.2f},   14.0f); // Central Citadel West Flank
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 8.90f, 32.0f},   28.0f); // High Sovereign Spire!
-    addPickupItem(map, PickupType::WeaponRailgun,   {0.0f, 5.65f, -28.0f},  14.0f); // North Railgun Tower
-    addPickupItem(map, PickupType::WeaponRocket,    {0.0f, 0.85f, 0.0f},    14.0f); // Central Citadel Ground Hub
-    addPickupItem(map, PickupType::WeaponPlasma,    {-29.0f, 3.85f, 9.5f},  14.0f); // West Wing South
-    addPickupItem(map, PickupType::WeaponIonLance,  {29.0f, 3.85f, 9.5f},   14.0f); // East Wing South
-    addPickupItem(map, PickupType::WeaponLightning, {9.5f, 2.85f, 30.5f},   14.0f); // South Platform SE
-    addPickupItem(map, PickupType::WeaponFlak,      {-9.5f, 2.85f, 30.5f},  14.0f); // South Platform SW
-    addPickupItem(map, PickupType::WeaponGrenade,   {-29.0f, 3.85f, -9.5f}, 14.0f); // West Wing North
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {-8.5f, 0.85f, 1.2f},   14.0f); // Central Citadel West Flank
+    addPickupItem(map, PickupType::WeaponDesertEagle, {8.5f, 0.85f, 1.2f},    14.0f); // Central Citadel East Flank
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 6.25f, 2.8f},    14.0f); // Center Overpass South Deck
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 8.90f, 32.0f},   28.0f); // High Sovereign Spire!
+    addPickupItem(map, PickupType::WeaponRailgun,     {0.0f, 5.65f, -28.0f},  14.0f); // North Railgun Tower
+    addPickupItem(map, PickupType::WeaponRocket,      {0.0f, 0.85f, 0.0f},    14.0f); // Central Citadel Ground Hub
+    addPickupItem(map, PickupType::WeaponPlasma,      {-29.0f, 3.85f, 9.5f},  14.0f); // West Wing South
+    addPickupItem(map, PickupType::WeaponIonLance,    {29.0f, 3.85f, 9.5f},   14.0f); // East Wing South
+    addPickupItem(map, PickupType::WeaponLightning,   {9.5f, 2.85f, 30.5f},   14.0f); // South Platform SE
+    addPickupItem(map, PickupType::WeaponFlak,        {-9.5f, 2.85f, 30.5f},  14.0f); // South Platform SW
+    addPickupItem(map, PickupType::WeaponGrenade,     {-29.0f, 3.85f, -9.5f}, 14.0f); // West Wing North
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveGravSlam,  {29.0f, 3.85f, -9.5f},  22.0f); // East Wing North
-    addPickupItem(map, PickupType::ActiveChrono,    {-7.5f, 5.65f, -31.0f}, 26.0f); // North Tower NW
-    addPickupItem(map, PickupType::ActiveRepulsor,  {7.5f, 5.65f, -31.0f},  24.0f); // North Tower NE
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Chrono)
+    addPickupItem(map, PickupType::ActiveGrapple,     {29.0f, 3.85f, -9.5f},  22.0f); // East Wing North
+    addPickupItem(map, PickupType::ActiveChrono,      {-7.5f, 5.65f, -31.0f}, 26.0f); // North Tower NW
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {7.5f, 5.65f, -31.0f},  22.0f); // North Tower NE
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::MegaArmor,       {0.0f, 6.25f, -2.4f},   28.0f); // Center Overpass Deck
@@ -1457,23 +1463,25 @@ ArenaMap buildCryoLabArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 9. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional Objectives!)
+    // 9. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (Shotgun is now a tactical map pickup!)
-    addPickupItem(map, PickupType::WeaponShotgun,   {15.0f, 0.85f, 0.0f},   14.0f); // East Inner Slide-Track
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 9.30f, -2.5f},   28.0f); // Upper Cross-Bridge Hub!
-    addPickupItem(map, PickupType::WeaponRailgun,   {0.0f, 5.65f, -29.0f},  14.0f); // North Upper Deck
-    addPickupItem(map, PickupType::WeaponPlasma,    {29.0f, 5.65f, 0.0f},   14.0f); // East Upper Deck
-    addPickupItem(map, PickupType::WeaponLightning, {0.0f, 5.65f, 29.0f},   14.0f); // South Upper Deck
-    addPickupItem(map, PickupType::WeaponFlak,      {-29.0f, 5.65f, 0.0f},  14.0f); // West Upper Deck
-    addPickupItem(map, PickupType::WeaponRocket,    {-17.5f, 0.85f, -29.5f},14.0f); // NW Lower Perimeter Bay
-    addPickupItem(map, PickupType::WeaponGrenade,   {17.5f, 0.85f, 29.5f},  14.0f); // SE Lower Perimeter Bay
-    addPickupItem(map, PickupType::WeaponIonLance,  {20.5f, 9.25f, 0.0f},   14.0f); // East Cross-Bridge Tip
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {15.0f, 0.85f, 0.0f},   14.0f); // East Inner Slide-Track
+    addPickupItem(map, PickupType::WeaponDesertEagle, {-15.0f, 0.85f, 0.0f},  14.0f); // West Inner Slide-Track
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, 15.0f},   14.0f); // South Inner Slide-Track
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 9.30f, -2.5f},   28.0f); // Upper Cross-Bridge Hub!
+    addPickupItem(map, PickupType::WeaponRailgun,     {0.0f, 5.65f, -29.0f},  14.0f); // North Upper Deck
+    addPickupItem(map, PickupType::WeaponPlasma,      {29.0f, 5.65f, 0.0f},   14.0f); // East Upper Deck
+    addPickupItem(map, PickupType::WeaponLightning,   {0.0f, 5.65f, 29.0f},   14.0f); // South Upper Deck
+    addPickupItem(map, PickupType::WeaponFlak,        {-29.0f, 5.65f, 0.0f},  14.0f); // West Upper Deck
+    addPickupItem(map, PickupType::WeaponRocket,      {-17.5f, 0.85f, -29.5f},14.0f); // NW Lower Perimeter Bay
+    addPickupItem(map, PickupType::WeaponGrenade,     {17.5f, 0.85f, 29.5f},  14.0f); // SE Lower Perimeter Bay
+    addPickupItem(map, PickupType::WeaponIonLance,    {20.5f, 9.25f, 0.0f},   14.0f); // East Cross-Bridge Tip
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveChrono,    {-20.5f, 9.25f, 0.0f},  26.0f); // West Cross-Bridge Tip
-    addPickupItem(map, PickupType::ActiveShield,    {-29.5f, 0.85f, 17.5f}, 24.0f); // SW Lower Perimeter Bay
-    addPickupItem(map, PickupType::ActiveRepulsor,  {29.5f, 0.85f, -17.5f}, 22.0f); // NE Lower Perimeter Bay
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Repulsor)
+    addPickupItem(map, PickupType::ActiveGrapple,     {-20.5f, 9.25f, 0.0f},  22.0f); // West Cross-Bridge Tip
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {-29.5f, 0.85f, 17.5f}, 22.0f); // SW Lower Perimeter Bay
+    addPickupItem(map, PickupType::ActiveRepulsor,    {29.5f, 0.85f, -17.5f}, 22.0f); // NE Lower Perimeter Bay
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::QuadDamage,      {0.0f, 9.40f, 0.0f},    30.0f, true); // Cross-Bridge Surge!
@@ -1917,23 +1925,25 @@ ArenaMap buildObsidianTempleArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 6. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional Objectives!)
+    // 6. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (Shotgun is now a tactical map pickup!)
-    addPickupItem(map, PickupType::WeaponShotgun,   {-17.5f, 6.85f, 0.0f},  14.0f); // West High Stone Aqueduct Bridge
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 6.90f, -2.8f},   28.0f); // Central Ziggurat Altar Top!
-    addPickupItem(map, PickupType::WeaponRailgun,   {-31.0f, 6.85f, -31.0f},14.0f); // NW Monolith Tower Deck
-    addPickupItem(map, PickupType::WeaponIonLance,  {31.0f, 6.85f, 31.0f},  14.0f); // SE Monolith Tower Deck
-    addPickupItem(map, PickupType::WeaponRocket,    {31.0f, 6.85f, -31.0f}, 14.0f); // NE Monolith Tower Deck
-    addPickupItem(map, PickupType::WeaponLightning, {-31.0f, 6.85f, 31.0f}, 14.0f); // SW Monolith Tower Deck
-    addPickupItem(map, PickupType::WeaponPlasma,    {-10.5f, 3.85f, 10.5f}, 14.0f); // Ziggurat Tier 1 SW Terrace
-    addPickupItem(map, PickupType::WeaponFlak,      {10.5f, 3.85f, -10.5f}, 14.0f); // Ziggurat Tier 1 NE Terrace
-    addPickupItem(map, PickupType::WeaponGrenade,   {-31.5f, 0.85f, 0.0f},  14.0f); // West Catacomb Brazier Alcove
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {-17.5f, 6.85f, 0.0f},  14.0f); // West High Stone Aqueduct Bridge
+    addPickupItem(map, PickupType::WeaponDesertEagle, {17.5f, 6.85f, 0.0f},   14.0f); // East High Stone Aqueduct Bridge
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 6.85f, 3.0f},    14.0f); // Central Ziggurat Altar South
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 6.90f, -2.8f},   28.0f); // Central Ziggurat Altar North!
+    addPickupItem(map, PickupType::WeaponRailgun,     {-31.0f, 6.85f, -31.0f},14.0f); // NW Monolith Tower Deck
+    addPickupItem(map, PickupType::WeaponIonLance,    {31.0f, 6.85f, 31.0f},  14.0f); // SE Monolith Tower Deck
+    addPickupItem(map, PickupType::WeaponRocket,      {31.0f, 6.85f, -31.0f}, 14.0f); // NE Monolith Tower Deck
+    addPickupItem(map, PickupType::WeaponLightning,   {-31.0f, 6.85f, 31.0f}, 14.0f); // SW Monolith Tower Deck
+    addPickupItem(map, PickupType::WeaponPlasma,      {-10.5f, 3.85f, 10.5f}, 14.0f); // Ziggurat Tier 1 SW Terrace
+    addPickupItem(map, PickupType::WeaponFlak,        {10.5f, 3.85f, -10.5f}, 14.0f); // Ziggurat Tier 1 NE Terrace
+    addPickupItem(map, PickupType::WeaponGrenade,     {-31.5f, 0.85f, 0.0f},  14.0f); // West Catacomb Brazier Alcove
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveGravSlam,  {31.5f, 0.85f, 0.0f},   22.0f); // East Catacomb Brazier Alcove
-    addPickupItem(map, PickupType::ActiveShield,    {-10.5f, 3.85f, -10.5f},24.0f); // Ziggurat Tier 1 NW Terrace
-    addPickupItem(map, PickupType::ActiveChrono,    {10.5f, 3.85f, 10.5f},  26.0f); // Ziggurat Tier 1 SE Terrace
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + GravSlam)
+    addPickupItem(map, PickupType::ActiveGravSlam,    {31.5f, 0.85f, 0.0f},   22.0f); // East Catacomb Brazier Alcove
+    addPickupItem(map, PickupType::ActiveGrapple,     {-10.5f, 3.85f, -10.5f},22.0f); // Ziggurat Tier 1 NW Terrace
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {10.5f, 3.85f, 10.5f},  22.0f); // Ziggurat Tier 1 SE Terrace
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::QuadDamage,      {0.0f, 7.00f, 0.0f},    30.0f, true); // Ziggurat Altar Center
@@ -2415,23 +2425,25 @@ ArenaMap buildNeonDockyardArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 7. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional Objectives!)
+    // 7. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (Shotgun is now a tactical map pickup!)
-    addPickupItem(map, PickupType::WeaponShotgun,   {0.0f, 0.85f, 9.75f},   14.0f); // South Drydock Freight Bridge
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 8.10f, -2.5f},   28.0f); // Central Gantry Cross-Walk!
-    addPickupItem(map, PickupType::WeaponRailgun,   {-24.0f, 8.05f, -9.5f}, 14.0f); // North Gantry Crane West
-    addPickupItem(map, PickupType::WeaponIonLance,  {24.0f, 8.05f, 9.5f},   14.0f); // South Gantry Crane East
-    addPickupItem(map, PickupType::WeaponRocket,    {0.0f, 0.85f, 0.0f},    14.0f); // Central Drydock Freight Deck
-    addPickupItem(map, PickupType::WeaponPlasma,    {-18.5f, 4.05f, -21.0f},14.0f); // NW Container Deck (y=3.2)
-    addPickupItem(map, PickupType::WeaponLightning, {18.5f, 4.05f, 21.0f},  14.0f); // SE Container Deck (y=3.2)
-    addPickupItem(map, PickupType::WeaponFlak,      {-18.5f, 4.05f, 21.0f}, 14.0f); // SW Container Deck (y=3.2)
-    addPickupItem(map, PickupType::WeaponGrenade,   {18.5f, 4.05f, -21.0f}, 14.0f); // NE Container Deck (y=3.2)
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {0.0f, 0.85f, 9.75f},   14.0f); // South Drydock Freight Bridge
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, -9.75f},  14.0f); // North Drydock Freight Bridge
+    addPickupItem(map, PickupType::WeaponDesertEagle, {0.0f, 8.05f, 9.5f},    14.0f); // South Gantry Crane Center
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 8.10f, -2.5f},   28.0f); // Central Gantry Cross-Walk!
+    addPickupItem(map, PickupType::WeaponRailgun,     {-24.0f, 8.05f, -9.5f}, 14.0f); // North Gantry Crane West
+    addPickupItem(map, PickupType::WeaponIonLance,    {24.0f, 8.05f, 9.5f},   14.0f); // South Gantry Crane East
+    addPickupItem(map, PickupType::WeaponRocket,      {0.0f, 0.85f, 0.0f},    14.0f); // Central Drydock Freight Deck
+    addPickupItem(map, PickupType::WeaponPlasma,      {-18.5f, 4.05f, -21.0f},14.0f); // NW Container Deck (y=3.2)
+    addPickupItem(map, PickupType::WeaponLightning,   {18.5f, 4.05f, 21.0f},  14.0f); // SE Container Deck (y=3.2)
+    addPickupItem(map, PickupType::WeaponFlak,        {-18.5f, 4.05f, 21.0f}, 14.0f); // SW Container Deck (y=3.2)
+    addPickupItem(map, PickupType::WeaponGrenade,     {18.5f, 4.05f, -21.0f}, 14.0f); // NE Container Deck (y=3.2)
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveRepulsor,  {-26.0f, 4.05f, 0.0f},  22.0f); // West Mid-Flank Container Top
-    addPickupItem(map, PickupType::ActiveGravSlam,  {26.0f, 4.05f, 0.0f},   24.0f); // East Mid-Flank Container Top
-    addPickupItem(map, PickupType::ActiveShield,    {0.0f, 0.85f, -25.0f},  24.0f); // North Quay Yard
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Shield)
+    addPickupItem(map, PickupType::ActiveGrapple,     {-26.0f, 4.05f, 0.0f},  22.0f); // West Mid-Flank Container Top
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {26.0f, 4.05f, 0.0f},   22.0f); // East Mid-Flank Container Top
+    addPickupItem(map, PickupType::ActiveShield,      {0.0f, 0.85f, -25.0f},  24.0f); // North Quay Yard
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::QuadDamage,      {0.0f, 8.20f, 0.0f},    30.0f, true); // Gantry Cross-Walk Center
@@ -2963,23 +2975,25 @@ ArenaMap buildTwinBastionsArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 6. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional CTF Objectives!)
+    // 6. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (including WeaponShotgun!)
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 6.10f, 4.5f},    28.0f); // Upper Overpass South
-    addPickupItem(map, PickupType::WeaponRailgun,   {0.0f, 9.85f, -36.0f},  14.0f); // RED Upper Sniper Spire
-    addPickupItem(map, PickupType::WeaponIonLance,  {0.0f, 9.85f, 36.0f},   14.0f); // BLUE Upper Sniper Spire
-    addPickupItem(map, PickupType::WeaponShotgun,   {-13.5f, 5.45f, -23.5f},14.0f); // RED West Battlement Wing
-    addPickupItem(map, PickupType::WeaponGrenade,   {13.5f, 5.45f, 23.5f},  14.0f); // BLUE East Battlement Wing
-    addPickupItem(map, PickupType::WeaponRocket,    {-14.5f, 3.25f, -4.5f}, 14.0f); // West Flank Catwalk North
-    addPickupItem(map, PickupType::WeaponPlasma,    {14.5f, 3.25f, 4.5f},   14.0f); // East Flank Catwalk South
-    addPickupItem(map, PickupType::WeaponLightning, {0.0f, 5.45f, -36.0f},  14.0f); // RED Rear Mid Battlement
-    addPickupItem(map, PickupType::WeaponFlak,      {0.0f, 5.45f, 36.0f},   14.0f); // BLUE Rear Mid Battlement
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 6.10f, 4.5f},    28.0f); // Upper Overpass South
+    addPickupItem(map, PickupType::WeaponRailgun,     {0.0f, 9.85f, -36.0f},  14.0f); // RED Upper Sniper Spire
+    addPickupItem(map, PickupType::WeaponIonLance,    {0.0f, 9.85f, 36.0f},   14.0f); // BLUE Upper Sniper Spire
+    addPickupItem(map, PickupType::WeaponShotgun,     {-13.5f, 5.45f, -23.5f},14.0f); // RED West Battlement Wing
+    addPickupItem(map, PickupType::WeaponDesertEagle, {13.5f, 5.45f, -23.5f}, 14.0f); // RED East Battlement Wing
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, 8.8f},    14.0f); // Main Lower Bridge South-Mid
+    addPickupItem(map, PickupType::WeaponGrenade,     {13.5f, 5.45f, 23.5f},  14.0f); // BLUE East Battlement Wing
+    addPickupItem(map, PickupType::WeaponRocket,      {-14.5f, 3.25f, -4.5f}, 14.0f); // West Flank Catwalk North
+    addPickupItem(map, PickupType::WeaponPlasma,      {14.5f, 3.25f, 4.5f},   14.0f); // East Flank Catwalk South
+    addPickupItem(map, PickupType::WeaponLightning,   {0.0f, 5.45f, -36.0f},  14.0f); // RED Rear Mid Battlement
+    addPickupItem(map, PickupType::WeaponFlak,        {0.0f, 5.45f, 36.0f},   14.0f); // BLUE Rear Mid Battlement
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveRepulsor,  {-13.5f, 5.45f, 24.0f}, 22.0f); // BLUE West Battlement Wing
-    addPickupItem(map, PickupType::ActiveChrono,    {-14.5f, 3.25f, 4.5f},  26.0f); // West Flank Catwalk South
-    addPickupItem(map, PickupType::ActiveShield,    {14.5f, 3.25f, -4.5f},  24.0f); // East Flank Catwalk North
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Repulsor)
+    addPickupItem(map, PickupType::ActiveRepulsor,    {-13.5f, 5.45f, 24.0f}, 22.0f); // BLUE West Battlement Wing
+    addPickupItem(map, PickupType::ActiveGrapple,     {-14.5f, 3.25f, 4.5f},  22.0f); // West Flank Catwalk South
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {14.5f, 3.25f, -4.5f},  22.0f); // East Flank Catwalk North
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::MegaArmor,       {0.0f, 6.05f, -4.5f},   28.0f); // Upper Overpass North
@@ -3030,9 +3044,9 @@ ArenaMap buildTwinBastionsArena() {
     int nR_FlkW    = addNavNode(map, {-14.5f, 0.0f, -19.2f});
     int nR_FlkE    = addNavNode(map, {14.5f, 0.0f, -19.2f});
     int nR_StBW    = addNavNode(map, {-8.6f, 0.0f, -20.8f});
-    int nR_StMW    = addNavNode(map, {-8.6f, 2.50f, -27.2f});
+    int nR_StMW    = addNavNode(map, {-8.6f, 2.85f, -27.2f});
     int nR_StBE    = addNavNode(map, {8.6f, 0.0f, -20.8f});
-    int nR_StME    = addNavNode(map, {8.6f, 2.50f, -27.2f});
+    int nR_StME    = addNavNode(map, {8.6f, 2.85f, -27.2f});
 
     // RED Mid Battlement (y = 4.6) & Upper Sniper Spire (y = 9.0)
     int nR_MidC    = addNavNode(map, {0.0f, 4.6f, -36.0f});    // WeaponLightning
@@ -3058,9 +3072,9 @@ ArenaMap buildTwinBastionsArena() {
     int nB_FlkW    = addNavNode(map, {-14.5f, 0.0f, 19.2f});
     int nB_FlkE    = addNavNode(map, {14.5f, 0.0f, 19.2f});
     int nB_StBW    = addNavNode(map, {-8.6f, 0.0f, 20.8f});
-    int nB_StMW    = addNavNode(map, {-8.6f, 2.50f, 27.2f});
+    int nB_StMW    = addNavNode(map, {-8.6f, 2.85f, 27.2f});
     int nB_StBE    = addNavNode(map, {8.6f, 0.0f, 20.8f});
-    int nB_StME    = addNavNode(map, {8.6f, 2.50f, 27.2f});
+    int nB_StME    = addNavNode(map, {8.6f, 2.85f, 27.2f});
 
     // BLUE Mid Battlement (y = 4.6) & Upper Sniper Spire (y = 9.0)
     int nB_MidC    = addNavNode(map, {0.0f, 4.6f, 36.0f});     // WeaponFlak
@@ -3434,23 +3448,25 @@ ArenaMap buildReactorRiftCTFArena() {
     }
 
     // ------------------------------------------------------------------------
-    // 8. CLEAN, SPREAD-OUT V4 PICKUPS (19 Intentional CTF Objectives!)
+    // 8. CLEAN, SPREAD-OUT V6 PICKUPS (All 11 Weapons + Grapple & Double-Jump!)
     // ------------------------------------------------------------------------
-    // 9 Spread-Out Weapons (including WeaponShotgun!)
-    addPickupItem(map, PickupType::WeaponNova,      {0.0f, 5.90f, -7.2f},   28.0f); // North Coolant Shaft Overlook!
-    addPickupItem(map, PickupType::WeaponShotgun,   {0.0f, 0.85f, -11.5f},  14.0f); // North Turbine Hall Entry
-    addPickupItem(map, PickupType::WeaponFlak,      {0.0f, 0.85f, 11.5f},   14.0f); // South Turbine Hall Entry
-    addPickupItem(map, PickupType::WeaponRailgun,   {-9.0f, 5.85f, 0.0f},   14.0f); // West Upper Gantry Catwalk
-    addPickupItem(map, PickupType::WeaponIonLance,  {9.0f, 5.85f, 0.0f},    14.0f); // East Upper Gantry Catwalk
-    addPickupItem(map, PickupType::WeaponRocket,    {-26.2f, 0.85f, -21.0f},14.0f); // West Plasma Duct North
-    addPickupItem(map, PickupType::WeaponPlasma,    {26.2f, 0.85f, 21.0f},  14.0f); // East Plasma Duct South
-    addPickupItem(map, PickupType::WeaponLightning, {26.2f, 0.85f, -21.0f}, 14.0f); // East Plasma Duct North
-    addPickupItem(map, PickupType::WeaponGrenade,   {-26.2f, 0.85f, 21.0f}, 14.0f); // West Plasma Duct South
+    // 11 Spread-Out Weapons (Shotgun, Desert Eagle & Rift Katana are ALL pickups!)
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 5.90f, -7.2f},   28.0f); // North Coolant Shaft Overlook!
+    addPickupItem(map, PickupType::WeaponShotgun,     {0.0f, 0.85f, -11.5f},  14.0f); // North Turbine Hall Entry
+    addPickupItem(map, PickupType::WeaponFlak,        {0.0f, 0.85f, 11.5f},   14.0f); // South Turbine Hall Entry
+    addPickupItem(map, PickupType::WeaponDesertEagle, {-19.5f, 0.85f, 0.0f},  14.0f); // West Mid Cross-Tunnel
+    addPickupItem(map, PickupType::WeaponSword,       {19.5f, 0.85f, 0.0f},   14.0f); // East Mid Cross-Tunnel
+    addPickupItem(map, PickupType::WeaponRailgun,     {-9.0f, 5.85f, 0.0f},   14.0f); // West Upper Gantry Catwalk
+    addPickupItem(map, PickupType::WeaponIonLance,    {9.0f, 5.85f, 0.0f},    14.0f); // East Upper Gantry Catwalk
+    addPickupItem(map, PickupType::WeaponRocket,      {-26.2f, 0.85f, -21.0f},14.0f); // West Plasma Duct North
+    addPickupItem(map, PickupType::WeaponPlasma,      {26.2f, 0.85f, 21.0f},  14.0f); // East Plasma Duct South
+    addPickupItem(map, PickupType::WeaponLightning,   {26.2f, 0.85f, -21.0f}, 14.0f); // East Plasma Duct North
+    addPickupItem(map, PickupType::WeaponGrenade,     {-26.2f, 0.85f, 21.0f}, 14.0f); // West Plasma Duct South
 
-    // 3 Spread-Out Active Ability Pickups
-    addPickupItem(map, PickupType::ActiveRepulsor,  {0.0f, 5.85f, -19.0f},  22.0f); // RED Upper Vault Overlook
-    addPickupItem(map, PickupType::ActiveShield,    {0.0f, 5.85f, 19.0f},   24.0f); // BLUE Upper Vault Overlook
-    addPickupItem(map, PickupType::ActiveChrono,    {0.0f, 5.85f, 7.2f},    26.0f); // South Coolant Shaft Overlook
+    // 3 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Chrono)
+    addPickupItem(map, PickupType::ActiveGrapple,     {0.0f, 5.85f, -19.0f},  22.0f); // RED Upper Vault Overlook
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {0.0f, 5.85f, 19.0f},   22.0f); // BLUE Upper Vault Overlook
+    addPickupItem(map, PickupType::ActiveChrono,      {0.0f, 5.85f, 7.2f},    26.0f); // South Coolant Shaft Overlook
 
     // 7 Sparse Essential Sustains & Major Powerups
     addPickupItem(map, PickupType::MegaArmor,       {-8.5f, 0.85f, 0.0f},   28.0f); // West Coolant Shaft Floor
@@ -3709,6 +3725,883 @@ ArenaMap buildReactorRiftCTFArena() {
     addNavLink(map, nG_BN_C, nB_MidC, false, false, false, 0.85f);
     addNavLink(map, nG_W, nT_W, false, false, false, 0.85f);
     addNavLink(map, nG_E, nT_E, false, false, false, 0.85f);
+
+    return map;
+}
+
+// ============================================================================
+// MAP 8: THE CRUCIBLE [1v1] (Ultra-Tight Aerowalk/Blood Run Quake Duel Arena!)
+// ============================================================================
+
+ArenaMap buildCrucibleDuelArena() {
+    ArenaMap map;
+    map.id = MapId::CrucibleDuel;
+    map.name = "THE CRUCIBLE [1v1]";
+    map.openSky = false;
+    map.voidKillY = -12.0f;
+    map.isCtfMap = false;
+    map.redFlagPos = {0.0f, 0.0f, -13.0f};
+    map.blueFlagPos = {0.0f, 0.0f, 13.0f};
+    map.ambientColor = {0.36f, 0.34f, 0.40f};
+    map.fogColor = {0.07f, 0.055f, 0.09f};
+    map.fogStart = 20.0f;
+    map.fogEnd = 78.0f;
+    map.mapMin = {-21.0f, -2.5f, -21.0f};
+    map.mapMax = {21.0f, 13.5f, 21.0f};
+
+    map.brushes.reserve(180);
+
+    const Vec3 wallNorth = {0.96f, 0.90f, 0.88f};
+    const Vec3 wallSouth = {0.88f, 0.94f, 0.98f};
+
+    // ------------------------------------------------------------------------
+    // 1. TIGHT OUTER ENCLOSURE (x, z ∈ [-20, 20], y ∈ [-1.5, 13.0])
+    // ------------------------------------------------------------------------
+    addBox(map, {-21.0f, -1.5f, -21.0f}, {21.0f, 13.0f, -20.0f}, TexId::ConcreteDark, wallNorth, 0.28f);
+    addBox(map, {-21.0f, -1.5f, 20.0f},  {21.0f, 13.0f, 21.0f},  TexId::ConcreteDark, wallSouth, 0.28f);
+    addBox(map, {-21.0f, -1.5f, -20.0f}, {-20.0f, 13.0f, 20.0f}, TexId::ObsidianRune, wallNorth, 0.28f);
+    addBox(map, {20.0f, -1.5f, -20.0f},  {21.0f, 13.0f, 20.0f},  TexId::ObsidianRune, wallSouth, 0.28f);
+
+    // High-visibility directional wall trim bands (great Wall-Ride guides along East/West walls!)
+    addGlowTrim(map, {-19.6f, 1.8f, -20.00f}, {19.6f, 2.30f, -19.92f}, TexId::TrimOrange);
+    addGlowTrim(map, {-19.6f, 6.2f, -20.00f}, {19.6f, 6.75f, -19.92f}, TexId::TrimOrange);
+    addGlowTrim(map, {-20.00f, 5.8f, -19.6f}, {-19.92f, 6.35f, 19.6f}, TexId::TrimOrange);
+
+    addGlowTrim(map, {-19.6f, 1.8f, 19.92f},  {19.6f, 2.30f, 20.00f},  TexId::TrimCyan);
+    addGlowTrim(map, {-19.6f, 6.2f, 19.92f},  {19.6f, 6.75f, 20.00f},  TexId::TrimCyan);
+    addGlowTrim(map, {19.92f, 5.8f, -19.6f},  {20.00f, 6.35f, 19.6f},  TexId::TrimCyan);
+
+    // High Ceiling (y = 12.4..13.0) + Overhead Steel Cross-Beams (y = 11.7..12.4)
+    addBrush(map, {-21.0f, 12.4f, -21.0f}, {21.0f, 13.0f, 21.0f},
+             TexId::ConcreteDark, TexId::ConcreteDark, TexId::CeilingPanel, {0.86f, 0.86f, 0.92f}, 0.24f);
+    for (float bz : {-10.0f, 0.0f, 10.0f}) {
+        addBox(map, {-20.0f, 11.7f, bz - 0.55f}, {20.0f, 12.4f, bz + 0.55f}, TexId::RustPlate, {0.84f, 0.82f, 0.88f}, 0.36f);
+    }
+    addGlowTrim(map, {-9.5f, 12.32f, -9.8f}, {9.5f, 12.40f, -9.2f}, TexId::TrimOrange, {1.0f, 0.72f, 0.42f});
+    addGlowTrim(map, {-9.5f, 12.32f, 9.2f},  {9.5f, 12.40f, 9.8f},  TexId::TrimCyan,   {0.48f, 0.92f, 1.0f});
+
+    // ------------------------------------------------------------------------
+    // 2. CENTRAL SUNKEN COURTYARD FLOOR (y = 0.0) & GLOWING MAGMA GRATE VENT
+    // ------------------------------------------------------------------------
+    // Split main floor cleanly around central glowing magma grate chamber [-2.6, 2.6]
+    addBrush(map, {-20.0f, -1.5f, -20.0f}, {20.0f, 0.0f, -2.6f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, {0.95f, 0.93f, 0.96f}, 0.34f);
+    addBrush(map, {-20.0f, -1.5f, 2.6f},   {20.0f, 0.0f, 20.0f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, {0.93f, 0.95f, 0.98f}, 0.34f);
+    addBrush(map, {-20.0f, -1.5f, -2.6f},  {-2.6f, 0.0f, 2.6f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, {0.95f, 0.93f, 0.96f}, 0.34f);
+    addBrush(map, {2.6f, -1.5f, -2.6f},    {20.0f, 0.0f, 2.6f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, {0.93f, 0.95f, 0.98f}, 0.34f);
+
+    // Recessed glowing magma grate chamber (walkable flush MetalGrate deck at y = 0.0, zero snag!)
+    addBrush(map, {-2.6f, -1.5f, -2.6f}, {2.6f, -0.55f, 2.6f},
+             TexId::MagmaGlow, TexId::MagmaGlow, TexId::MagmaGlow, {1.0f, 0.88f, 0.65f}, 0.35f, true, true, false);
+    addBrush(map, {-2.6f, -0.14f, -2.6f}, {2.6f, 0.0f, 2.6f},
+             TexId::MetalGrate, TexId::HazardStripe, TexId::RustPlate, {0.98f, 0.92f, 0.88f}, 0.50f);
+    // Glowing magma grate vent strips (non-solid visual hearth)
+    addGlowTrim(map, {-2.45f, 0.005f, -2.45f}, {2.45f, 0.03f, -2.15f}, TexId::MagmaGlow, {1.0f, 0.48f, 0.16f});
+    addGlowTrim(map, {-2.45f, 0.005f, 2.15f},  {2.45f, 0.03f, 2.45f},  TexId::MagmaGlow, {1.0f, 0.48f, 0.16f});
+    addGlowTrim(map, {-2.45f, 0.005f, -2.15f}, {-2.15f, 0.03f, 2.15f}, TexId::MagmaGlow, {1.0f, 0.48f, 0.16f});
+    addGlowTrim(map, {2.15f, 0.005f, -2.15f},  {2.45f, 0.03f, 2.15f},  TexId::MagmaGlow, {1.0f, 0.48f, 0.16f});
+    addGlowTrim(map, {-0.85f, 0.005f, -0.85f}, {0.85f, 0.03f, 0.85f},  TexId::MagmaGlow, {1.0f, 0.55f, 0.18f});
+
+    // ------------------------------------------------------------------------
+    // 3. 360° UPPER TIER: NORTH ARMOR LEDGE, SOUTH HEALTH BALCONY & E/W CATWALKS (y = 4.2)
+    // ------------------------------------------------------------------------
+    // North Mega Armor Ledge (z ∈ [-20, -12], y = 3.6..4.2, Orange Trim)
+    addBrush(map, {-20.0f, 3.6f, -20.0f}, {20.0f, 4.2f, -12.0f},
+             TexId::FloorTile, TexId::RustPlate, TexId::CeilingPanel, {0.96f, 0.91f, 0.90f}, 0.34f);
+    addGlowTrim(map, {-13.5f, 3.70f, -12.06f}, {13.5f, 4.02f, -11.96f}, TexId::TrimOrange);
+
+    // South Mega Health Balcony (z ∈ [12, 20], y = 3.6..4.2, Cyan Trim)
+    addBrush(map, {-20.0f, 3.6f, 12.0f}, {20.0f, 4.2f, 20.0f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::CeilingPanel, {0.90f, 0.95f, 0.98f}, 0.34f);
+    addGlowTrim(map, {-13.5f, 3.70f, 11.96f}, {13.5f, 4.02f, 12.06f}, TexId::TrimCyan);
+
+    // West & East High-Speed Wrap-Around Catwalks (x ∈ [±13.5, ±20.0], z ∈ [-12, 12], y = 3.6..4.2)
+    addBrush(map, {-20.0f, 3.6f, -12.0f}, {-13.5f, 4.2f, 12.0f},
+             TexId::MetalGrate, TexId::RustPlate, TexId::CeilingPanel, {0.95f, 0.92f, 0.94f}, 0.38f);
+    addGlowTrim(map, {-13.56f, 3.70f, -11.8f}, {-13.46f, 4.02f, 11.8f}, TexId::TrimOrange);
+
+    addBrush(map, {13.5f, 3.6f, -12.0f}, {20.0f, 4.2f, 12.0f},
+             TexId::MetalGrate, TexId::RustPlate, TexId::CeilingPanel, {0.92f, 0.95f, 0.98f}, 0.38f);
+    addGlowTrim(map, {13.46f, 3.70f, -11.8f}, {13.56f, 4.02f, 11.8f}, TexId::TrimCyan);
+
+    // Low tactical peek parapets on N/S balconies (leaving wide center drop-down & side lanes!)
+    addBox(map, {-3.4f, 4.2f, -12.45f}, {3.4f, 5.05f, -12.0f}, TexId::RustPlate, {0.96f, 0.90f, 0.88f}, 0.50f);
+    addBox(map, {-3.4f, 4.2f, 12.0f},   {3.4f, 5.05f, 12.45f}, TexId::ConcreteDark, {0.88f, 0.94f, 0.98f}, 0.50f);
+
+    // 4 Corner Support Columns under Catwalk/Balcony Junctions (y = 0.0..3.6)
+    for (float sx : {-1.0f, 1.0f}) {
+        for (float sz : {-1.0f, 1.0f}) {
+            addBrush(map,
+                     {sx * 13.8f - 0.50f, 0.0f, sz * 12.3f - 0.50f},
+                     {sx * 13.8f + 0.50f, 3.6f, sz * 12.3f + 0.50f},
+                     TexId::ConcreteDark, TexId::ObsidianRune, TexId::ConcreteDark, {0.88f, 0.88f, 0.92f}, 0.42f);
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. UPPER CENTRAL SNIPER ARCH (y = 7.4, slab 6.9..7.4) — TELEPORTER PERCH!
+    // ------------------------------------------------------------------------
+    addBrush(map, {-5.8f, 6.9f, -2.1f}, {5.8f, 7.4f, 2.1f},
+             TexId::MetalGrate, TexId::HazardStripe, TexId::CeilingPanel, {0.96f, 0.94f, 0.98f}, 0.42f);
+    addGlowTrim(map, {-5.86f, 7.00f, -2.16f}, {5.86f, 7.30f, -2.06f}, TexId::TrimOrange);
+    addGlowTrim(map, {-5.86f, 7.00f, 2.06f},  {5.86f, 7.30f, 2.16f},  TexId::TrimCyan);
+
+    // Twin sleek courtyard arch piers supporting Sniper Arch (y = 0.0..6.9, tactical rocket cover!)
+    addBrush(map, {-6.6f, 0.0f, -1.5f}, {-5.6f, 6.9f, 1.5f},
+             TexId::ObsidianRune, TexId::ObsidianRune, TexId::ConcreteDark, {0.90f, 0.88f, 0.94f}, 0.38f);
+    addBrush(map, {5.6f, 0.0f, -1.5f},  {6.6f, 6.9f, 1.5f},
+             TexId::ObsidianRune, TexId::ObsidianRune, TexId::ConcreteDark, {0.88f, 0.90f, 0.96f}, 0.38f);
+    addGlowTrim(map, {-6.66f, 0.5f, -0.35f}, {-6.56f, 6.5f, 0.35f}, TexId::TrimOrange);
+    addGlowTrim(map, {6.56f, 0.5f, -0.35f},  {6.66f, 6.5f, 0.35f},  TexId::TrimCyan);
+
+    // ------------------------------------------------------------------------
+    // 5. 2 SNAPPY CLIMBABLE STAIRWAYS (y = 0.0 -> 4.2, recording map.stairs!)
+    // ------------------------------------------------------------------------
+    // NW Stairway: Courtyard -> North Mega Armor Ledge (14 steps: rise 0.30m, depth 0.643m)
+    addStairZ(map, -11.5f, -7.8f, -3.0f, -12.0f, 0.0f, 4.2f, 14, true, 0.55f,
+              TexId::MetalGrate, TexId::ConcreteDark, {0.95f, 0.92f, 0.94f});
+    // SE Stairway: Courtyard -> South Mega Health Balcony (14 steps: rise 0.30m, depth 0.643m)
+    addStairZ(map, 7.8f, 11.5f, 3.0f, 12.0f, 0.0f, 4.2f, 14, true, 0.55f,
+              TexId::MetalGrate, TexId::ConcreteDark, {0.92f, 0.95f, 0.98f});
+
+    // ------------------------------------------------------------------------
+    // 6. 2 CRISP JUMP PADS (Lower Corners -> East/West Catwalks y = 4.2)
+    // ------------------------------------------------------------------------
+    // Apex = 4.2 + 2.6 = 6.8m -> head = 8.65m << ceiling beams (11.7m)!
+    addVerifiedJumpPad(map, {-10.2f, 0.0f, 7.8f}, {-16.5f, 4.2f, 0.0f}, 2.6f, {1.0f, 0.68f, 0.22f});
+    addVerifiedJumpPad(map, {10.2f, 0.0f, -7.8f}, {16.5f, 4.2f, 0.0f},  2.6f, {0.22f, 0.94f, 1.0f});
+
+    // ------------------------------------------------------------------------
+    // 7. 1 STRATEGIC TELEPORTER (NW Lower Corner -> Upper Sniper Arch!)
+    // ------------------------------------------------------------------------
+    {
+        Teleporter tArch;
+        tArch.entryPos = {-17.0f, 0.0f, -16.8f};
+        tArch.radius = 1.30f;
+        tArch.exitPos = {-3.5f, 7.4f, 0.0f};
+        tArch.exitYaw = yawToward(tArch.exitPos.x, tArch.exitPos.z, 3.5f, 0.0f);
+        tArch.color = {0.20f, 0.96f, 1.0f};
+        addTeleporterArch(map, tArch.entryPos, tArch.exitPos, tArch.color, true);
+        map.teleporters.push_back(tArch);
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. CLEAN 1v1 DUEL PICKUPS (16 Tight Competitive Objectives!)
+    // ------------------------------------------------------------------------
+    // 7 Duel Weapons
+    addPickupItem(map, PickupType::WeaponShotgun,     {-16.5f, 5.05f, 6.5f},  14.0f); // West Catwalk South
+    addPickupItem(map, PickupType::WeaponDesertEagle, {16.5f, 5.05f, -6.5f},  14.0f); // East Catwalk North
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, 0.0f},    14.0f); // Center Courtyard Magma Vent!
+    addPickupItem(map, PickupType::WeaponRocket,      {16.5f, 5.05f, 6.5f},   14.0f); // East Catwalk South
+    addPickupItem(map, PickupType::WeaponRailgun,     {3.5f, 8.25f, 0.0f},    14.0f); // Upper Sniper Arch East!
+    addPickupItem(map, PickupType::WeaponLightning,   {-16.5f, 5.05f, -6.5f}, 14.0f); // West Catwalk North
+    addPickupItem(map, PickupType::WeaponPlasma,      {16.5f, 0.85f, 16.5f},  14.0f); // SE Lower Underpass
+
+    // 2 Active Ability Pickups (Grapple & Double-Jump!)
+    addPickupItem(map, PickupType::ActiveGrapple,     {0.0f, 0.85f, -16.5f},  22.0f); // North Lower Underpass
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {0.0f, 0.85f, 16.5f},   22.0f); // South Lower Underpass
+
+    // Major Duel Timers & Sustains
+    addPickupItem(map, PickupType::MegaArmor,         {0.0f, 5.05f, -16.0f},  28.0f); // North Mega Armor Ledge!
+    addPickupItem(map, PickupType::MegaHealth,        {0.0f, 5.05f, 16.0f},   30.0f); // South Mega Health Balcony!
+    addPickupItem(map, PickupType::HealthSmall,       {-16.8f, 0.85f, 0.0f},  16.0f); // West Lower Underpass
+    addPickupItem(map, PickupType::HealthSmall,       {16.8f, 0.85f, 0.0f},   16.0f); // East Lower Underpass
+    addPickupItem(map, PickupType::AmmoPack,          {-16.5f, 0.85f, 16.5f}, 14.0f); // SW Lower Underpass
+    addPickupItem(map, PickupType::AmmoPack,          {16.5f, 0.85f, -16.5f}, 14.0f); // NE Lower Underpass
+    addPickupItem(map, PickupType::QuadDamage,        {0.0f, 8.40f, 0.0f},    30.0f, true); // Upper Sniper Arch Surge!
+
+    // ------------------------------------------------------------------------
+    // 9. 8 UNOBSTRUCTED DUEL SPAWNS (4 RED, 4 BLUE)
+    // ------------------------------------------------------------------------
+    auto addSpawn = [&](float x, float y, float z, int team) {
+        map.spawns.push_back({{x, y, z}, yawToward(x, z, 0.0f, 0.0f), team});
+    };
+
+    // 4 RED spawns (North half)
+    addSpawn(-15.5f, 4.25f, -15.5f, 1); // NW Balcony
+    addSpawn(15.5f, 4.25f, -15.5f, 1);  // NE Balcony
+    addSpawn(-8.0f, 0.05f, -16.5f, 1);  // North Lower West
+    addSpawn(8.0f, 0.05f, -16.5f, 1);   // North Lower East
+
+    // 4 BLUE spawns (South half)
+    addSpawn(-15.5f, 4.25f, 15.5f, 2);  // SW Balcony
+    addSpawn(15.5f, 4.25f, 15.5f, 2);   // SE Balcony
+    addSpawn(-8.0f, 0.05f, 16.5f, 2);   // South Lower West
+    addSpawn(8.0f, 0.05f, 16.5f, 2);    // South Lower East
+
+    // ------------------------------------------------------------------------
+    // 10. 100% STRONGLY CONNECTED 3D DUEL NAV GRAPH (36 nodes!)
+    // ------------------------------------------------------------------------
+    // Lower Courtyard & Underpass Perimeter (y = 0.0)
+    int nC_Mid    = addNavNode(map, {0.0f, 0.0f, 0.0f});       // WeaponSword (Magma Vent)
+    int nC_N      = addNavNode(map, {0.0f, 0.0f, -6.5f});
+    int nC_S      = addNavNode(map, {0.0f, 0.0f, 6.5f});
+    int nC_NW     = addNavNode(map, {-9.65f, 0.0f, -1.5f});    // NW Stair base
+    int nC_SE     = addNavNode(map, {9.65f, 0.0f, 1.5f});      // SE Stair base
+    int nJP_SW    = addNavNode(map, {-10.2f, 0.10f, 7.8f});    // SW Jump Pad -> West Catwalk
+    int nJP_NE    = addNavNode(map, {10.2f, 0.10f, -7.8f});    // NE Jump Pad -> East Catwalk
+
+    int nUn_N     = addNavNode(map, {0.0f, 0.0f, -16.5f});     // ActiveGrapple
+    int nUn_S     = addNavNode(map, {0.0f, 0.0f, 16.5f});      // ActiveDoubleJump
+    int nUn_NW_Ap = addNavNode(map, {-17.0f, 0.0f, -12.5f});   // Teleporter approach along Z
+    int nUn_Tele  = addNavNode(map, {-17.0f, 0.0f, -16.8f});   // Teleporter -> Sniper Arch
+    int nUn_NE    = addNavNode(map, {16.5f, 0.0f, -16.5f});    // AmmoPack
+    int nUn_SW    = addNavNode(map, {-16.5f, 0.0f, 16.5f});    // AmmoPack
+    int nUn_SE    = addNavNode(map, {16.5f, 0.0f, 16.5f});     // WeaponPlasma
+    int nUn_W     = addNavNode(map, {-16.8f, 0.0f, 0.0f});     // HealthSmall
+    int nUn_E     = addNavNode(map, {16.8f, 0.0f, 0.0f});      // HealthSmall
+    int nUn_NW_E  = addNavNode(map, {-8.0f, 0.0f, -16.5f});
+    int nUn_NE_W  = addNavNode(map, {8.0f, 0.0f, -16.5f});
+    int nUn_SW_E  = addNavNode(map, {-8.0f, 0.0f, 16.5f});
+    int nUn_SE_W  = addNavNode(map, {8.0f, 0.0f, 16.5f});
+
+    // Stairway Midpoints (y = 0 -> 4.2)
+    int nSt_NW_M  = addNavNode(map, {-9.65f, 2.40f, -7.5f});
+    int nSt_SE_M  = addNavNode(map, {9.65f, 2.40f, 7.5f});
+
+    // Upper 360° Balcony & Catwalk Ring (y = 4.2)
+    int nUp_N     = addNavNode(map, {0.0f, 4.2f, -16.0f});     // MegaArmor
+    int nUp_NW_T  = addNavNode(map, {-9.65f, 4.2f, -14.8f});   // NW Stair top
+    int nUp_NE    = addNavNode(map, {15.5f, 4.2f, -15.5f});
+    int nUp_NW    = addNavNode(map, {-15.5f, 4.2f, -15.5f});
+    int nUp_S     = addNavNode(map, {0.0f, 4.2f, 16.0f});      // MegaHealth
+    int nUp_SE_T  = addNavNode(map, {9.65f, 4.2f, 14.8f});     // SE Stair top
+    int nUp_SW    = addNavNode(map, {-15.5f, 4.2f, 15.5f});
+    int nUp_SE    = addNavNode(map, {15.5f, 4.2f, 15.5f});
+    int nCat_WN   = addNavNode(map, {-16.5f, 4.2f, -6.5f});    // WeaponLightning
+    int nCat_WC   = addNavNode(map, {-16.5f, 4.2f, 0.0f});     // SW JP landing
+    int nCat_WS   = addNavNode(map, {-16.5f, 4.2f, 6.5f});     // WeaponShotgun
+    int nCat_EN   = addNavNode(map, {16.5f, 4.2f, -6.5f});     // WeaponDesertEagle
+    int nCat_EC   = addNavNode(map, {16.5f, 4.2f, 0.0f});      // NE JP landing
+    int nCat_ES   = addNavNode(map, {16.5f, 4.2f, 6.5f});      // WeaponRocket
+
+    // Upper Sniper Arch (y = 7.4)
+    int nArch_W   = addNavNode(map, {-3.5f, 7.4f, 0.0f});      // Teleporter exit
+    int nArch_C   = addNavNode(map, {0.0f, 7.4f, 0.0f});       // QuadDamage
+    int nArch_E   = addNavNode(map, {3.5f, 7.4f, 0.0f});       // WeaponRailgun
+
+    // Lower Courtyard Links (routed cleanly around Sniper Arch piers at x=±6.1, z∈[-1.5,1.5])
+    addBiLink(map, nC_Mid, nC_N);
+    addBiLink(map, nC_Mid, nC_S);
+    addBiLink(map, nC_N, nC_NW);
+    addBiLink(map, nC_N, nJP_NE);
+    addBiLink(map, nC_N, nUn_N);
+    addBiLink(map, nC_S, nC_SE);
+    addBiLink(map, nC_S, nJP_SW);
+    addBiLink(map, nC_S, nUn_S);
+    addBiLink(map, nC_NW, nJP_SW);
+    addBiLink(map, nC_NW, nUn_W);
+    addBiLink(map, nC_SE, nJP_NE);
+    addBiLink(map, nC_SE, nUn_E);
+
+    // Lower Underpass Perimeter Ring
+    addBiLink(map, nUn_N, nUn_NW_E);
+    addBiLink(map, nUn_N, nUn_NE_W);
+    addBiLink(map, nUn_NE_W, nUn_NE);
+    addBiLink(map, nUn_NE_W, nJP_NE);
+    addBiLink(map, nUn_NE, nUn_E);
+    addBiLink(map, nUn_E, nJP_NE);
+    addBiLink(map, nUn_E, nUn_SE);
+    addBiLink(map, nUn_SE, nUn_SE_W);
+    addBiLink(map, nUn_SE_W, nUn_S);
+    addBiLink(map, nUn_S, nUn_SW_E);
+    addBiLink(map, nUn_SW_E, nUn_SW);
+    addBiLink(map, nUn_SW_E, nJP_SW);
+    addBiLink(map, nUn_SW, nUn_W);
+    addBiLink(map, nUn_W, nJP_SW);
+    addBiLink(map, nUn_W, nUn_NW_Ap);
+    addBiLink(map, nUn_NW_Ap, nUn_Tele);
+    addBiLink(map, nUn_NW_E, nUn_NW_Ap);
+
+    // 2 Snappy Stairways (Courtyard <-> Upper Decks)
+    addBiLink(map, nC_NW, nSt_NW_M);
+    addBiLink(map, nSt_NW_M, nUp_NW_T);
+    addBiLink(map, nC_SE, nSt_SE_M);
+    addBiLink(map, nSt_SE_M, nUp_SE_T);
+
+    // Upper 360° Balcony & Catwalk Loop
+    addBiLink(map, nUp_NW, nUp_NW_T);
+    addBiLink(map, nUp_NW_T, nUp_N);
+    addBiLink(map, nUp_N, nUp_NE);
+    addBiLink(map, nUp_NE, nCat_EN);
+    addBiLink(map, nCat_EN, nCat_EC);
+    addBiLink(map, nCat_EC, nCat_ES);
+    addBiLink(map, nCat_ES, nUp_SE);
+    addBiLink(map, nUp_SE, nUp_SE_T);
+    addBiLink(map, nUp_SE_T, nUp_S);
+    addBiLink(map, nUp_S, nUp_SW);
+    addBiLink(map, nUp_SW, nCat_WS);
+    addBiLink(map, nCat_WS, nCat_WC);
+    addBiLink(map, nCat_WC, nCat_WN);
+    addBiLink(map, nCat_WN, nUp_NW);
+
+    // Upper Sniper Arch Links
+    addBiLink(map, nArch_W, nArch_C);
+    addBiLink(map, nArch_C, nArch_E);
+
+    // 2 Jump Pad Arcs
+    addNavLink(map, nJP_SW, nCat_WC, true, false, false);
+    addNavLink(map, nJP_NE, nCat_EC, true, false, false);
+
+    // 1 Strategic Teleporter Warp (NW Lower Corner -> Upper Sniper Arch)
+    addNavLink(map, nUn_Tele, nArch_W, false, true, false);
+
+    // Crisp Duel Drop-Downs (Sniper Arch & Upper Loop -> Lower Courtyard)
+    addNavLink(map, nArch_C, nC_N, false, false, false, 0.85f);
+    addNavLink(map, nArch_C, nC_S, false, false, false, 0.85f);
+    addNavLink(map, nArch_E, nC_N, false, false, false, 0.85f);
+    addNavLink(map, nArch_W, nC_S, false, false, false, 0.85f);
+    addNavLink(map, nCat_WC, nJP_SW, false, false, false, 0.85f);
+    addNavLink(map, nCat_EC, nJP_NE, false, false, false, 0.85f);
+    addNavLink(map, nUp_N, nC_N, false, false, false, 0.90f);
+    addNavLink(map, nUp_S, nC_S, false, false, false, 0.90f);
+
+    return map;
+}
+
+// ============================================================================
+// MAP 9: SOLAR CANYON [OUTDOOR] (Sprawling Open-Air Desert Mesa & Canyon!)
+// ============================================================================
+
+ArenaMap buildSolarCanyonArena() {
+    ArenaMap map;
+    map.id = MapId::SolarCanyon;
+    map.name = "SOLAR CANYON [OUTDOOR]";
+    map.openSky = true;
+    map.voidKillY = -12.0f;
+    map.isCtfMap = false;
+    map.redFlagPos = {0.0f, 6.0f, -42.0f};
+    map.blueFlagPos = {0.0f, 6.0f, 42.0f};
+    map.skyHorizonColor = {0.72f, 0.54f, 0.34f};
+    map.skyZenithColor = {0.16f, 0.38f, 0.72f};
+    map.ambientColor = {0.46f, 0.42f, 0.36f};
+    map.fogColor = {0.42f, 0.36f, 0.30f};
+    map.fogStart = 55.0f;
+    map.fogEnd = 165.0f;
+    map.mapMin = {-56.0f, -4.0f, -56.0f};
+    map.mapMax = {56.0f, 28.0f, 56.0f};
+
+    map.brushes.reserve(300);
+
+    // Rich sunlit desert sandstone, red-rock terracotta, sun-steel & turquoise oasis palette
+    const Vec3 sandFloor   = {1.00f, 0.84f, 0.62f};
+    const Vec3 redRock     = {0.94f, 0.52f, 0.34f};
+    const Vec3 deepCanyon  = {0.84f, 0.42f, 0.28f};
+    const Vec3 sandstone   = {0.98f, 0.70f, 0.46f};
+    const Vec3 sunSteel    = {0.94f, 0.90f, 0.84f};
+    const Vec3 solarAmber  = {1.00f, 0.68f, 0.22f};
+    const Vec3 oasisTeal   = {0.18f, 0.96f, 0.88f};
+
+    // ------------------------------------------------------------------------
+    // 1. SUN-BAKED CANYON FLOOR (y = 0.0) & TOWERING RED-ROCK CANYON RIM (±54m)
+    // ------------------------------------------------------------------------
+    addBrush(map, {-54.0f, -2.0f, -54.0f}, {54.0f, 0.0f, 54.0f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, sandFloor, 0.22f);
+
+    // Solid Towering Red-Rock Canyon Rim Walls enclosing ±54m (y = -2..22)
+    addBox(map, {-56.0f, -2.0f, -56.0f}, {56.0f, 22.0f, -54.0f}, TexId::ConcreteDark, redRock, 0.18f);
+    addBox(map, {-56.0f, -2.0f, 54.0f},  {56.0f, 22.0f, 56.0f},  TexId::ConcreteDark, redRock, 0.18f);
+    addBox(map, {-56.0f, -2.0f, -54.0f}, {-54.0f, 22.0f, 54.0f}, TexId::RustPlate,    deepCanyon, 0.18f);
+    addBox(map, {54.0f, -2.0f, -54.0f},  {56.0f, 22.0f, 54.0f},  TexId::RustPlate,    deepCanyon, 0.18f);
+
+    // Dramatic Stepped Red-Rock Mesa Skyline Strata high along canyon rim (y = 16.5..26.0)
+    for (float c = -42.0f; c <= 42.0f; c += 21.0f) {
+        addBox(map, {c - 7.5f, 18.0f, -56.0f}, {c + 7.5f, 25.5f, -52.5f}, TexId::ConcreteDark, sandstone, 0.22f);
+        addBox(map, {c - 7.5f, 18.0f, 52.5f},  {c + 7.5f, 25.5f, 56.0f},  TexId::ConcreteDark, sandstone, 0.22f);
+        addBox(map, {-56.0f, 18.0f, c - 7.5f}, {-52.5f, 25.5f, c + 7.5f}, TexId::ConcreteDark, redRock,   0.22f);
+        addBox(map, {52.5f, 18.0f, c - 7.5f},  {56.0f, 25.5f, c + 7.5f},  TexId::ConcreteDark, redRock,   0.22f);
+    }
+
+    // Dry Riverbed Turquoise Oasis Guide Strips along central floor valley
+    addGlowTrim(map, {-1.1f, 0.01f, -19.5f}, {1.1f, 0.04f, -3.5f}, TexId::TrimCyan, oasisTeal);
+    addGlowTrim(map, {-1.1f, 0.01f, 3.5f},   {1.1f, 0.04f, 19.5f}, TexId::TrimCyan, oasisTeal);
+    addGlowTrim(map, {-28.0f, 0.01f, -0.8f}, {-3.5f, 0.04f, 0.8f}, TexId::TrimOrange, solarAmber);
+    addGlowTrim(map, {3.5f, 0.01f, -0.8f},   {28.0f, 0.04f, 0.8f}, TexId::TrimOrange, solarAmber);
+
+    // ------------------------------------------------------------------------
+    // 2. NORTH & SOUTH SANDSTONE-STEEL CANYON MESAS (y = 6.0) + WATCHTOWERS (y = 11.5)
+    // ------------------------------------------------------------------------
+    for (int side : {-1, 1}) {
+        const float s = static_cast<float>(side);
+        const bool isNorth = (side < 0);
+        const TexId trimTex = isNorth ? TexId::TrimOrange : TexId::TrimCyan;
+        const Vec3 trimCol  = isNorth ? solarAmber : oasisTeal;
+
+        auto zSpan = [s](float a, float b) -> std::pair<float, float> {
+            float za = s * a;
+            float zb = s * b;
+            return {std::min(za, zb), std::max(za, zb)};
+        };
+
+        // Main Mesa Plateau (x ∈ [-24, 24], z ∈ [±32, ±52], y = 0.0..6.0)
+        auto [mZ0, mZ1] = zSpan(32.0f, 52.0f);
+        addBrush(map, {-24.0f, 0.0f, mZ0}, {24.0f, 6.0f, mZ1},
+                 TexId::FloorTile, TexId::RustPlate, TexId::ConcreteDark, sandstone, 0.24f);
+        auto [mfZ0, mfZ1] = zSpan(31.92f, 32.08f);
+        addGlowTrim(map, {-23.6f, 5.55f, mfZ0}, {23.6f, 5.90f, mfZ1}, trimTex, trimCol);
+
+        // Mesa Courtyard Flag Dais marker at (0, 6.0, s*42.0)
+        addGlowTrim(map, {-2.2f, 6.01f, s * 42.0f - 2.2f}, {2.2f, 6.05f, s * 42.0f + 2.2f}, trimTex, trimCol);
+
+        // Mesa Front Sandstone Parapet Walls (wide central & side stair gaps left open!)
+        auto [pZ0, pZ1] = zSpan(32.0f, 32.65f);
+        addBox(map, {-8.2f, 6.0f, pZ0}, {-3.2f, 7.15f, pZ1}, TexId::ConcreteDark, redRock, 0.42f);
+        addBox(map, {3.2f, 6.0f, pZ0},  {8.2f, 7.15f, pZ1},  TexId::ConcreteDark, redRock, 0.42f);
+
+        // Twin Wide Climbable Switchback Rock/Steel Stairs (y = 0.0 -> 3.0 -> 6.0, map.stairs recorded!)
+        auto [lsZ0, lsZ1] = zSpan(20.0f, 24.0f);
+        // West Switchback
+        addStairX(map, -24.0f, -14.0f, lsZ0, lsZ1, 0.0f, 3.0f, 10, true, 0.55f,
+                  TexId::MetalGrate, TexId::RustPlate, sandstone);
+        addBrush(map, {-14.0f, 0.0f, lsZ0}, {-9.5f, 3.0f, lsZ1},
+                 TexId::FloorTile, TexId::RustPlate, TexId::ConcreteDark, sandstone, 0.34f);
+        addStairZ(map, -14.0f, -9.5f, s * 24.0f, s * 32.0f, 3.0f, 6.0f, 10, true, 0.55f,
+                  TexId::MetalGrate, TexId::RustPlate, sandstone);
+        // East Switchback
+        addStairX(map, 24.0f, 14.0f, lsZ0, lsZ1, 0.0f, 3.0f, 10, true, 0.55f,
+                  TexId::MetalGrate, TexId::RustPlate, sandstone);
+        addBrush(map, {9.5f, 0.0f, lsZ0}, {14.0f, 3.0f, lsZ1},
+                 TexId::FloorTile, TexId::RustPlate, TexId::ConcreteDark, sandstone, 0.34f);
+        addStairZ(map, 9.5f, 14.0f, s * 24.0f, s * 32.0f, 3.0f, 6.0f, 10, true, 0.55f,
+                  TexId::MetalGrate, TexId::RustPlate, sandstone);
+
+        // Towering Rear Mesa Watchtower (y = 11.5, slab 10.9..11.5, x ∈ [-6.5, 6.5], z ∈ [±45.5, ±51.5])
+        auto [wZ0, wZ1] = zSpan(45.5f, 51.5f);
+        addBrush(map, {-6.5f, 10.9f, wZ0}, {6.5f, 11.5f, wZ1},
+                 TexId::MetalGrate, TexId::HazardStripe, TexId::CeilingPanel, sunSteel, 0.38f);
+        auto [wtZ0, wtZ1] = zSpan(45.44f, 45.56f);
+        addGlowTrim(map, {-6.4f, 11.00f, wtZ0}, {6.4f, 11.35f, wtZ1}, trimTex, trimCol);
+
+        // 4 Watchtower Support Legs (y = 6.0..10.9, open underneath!)
+        auto [laZ0, laZ1] = zSpan(45.5f, 46.7f);
+        auto [lbZ0, lbZ1] = zSpan(50.3f, 51.5f);
+        for (float sx : {-1.0f, 1.0f}) {
+            float lx0 = (sx < 0) ? -6.5f : 5.3f;
+            float lx1 = (sx < 0) ? -5.3f : 6.5f;
+            addBox(map, {lx0, 6.0f, laZ0}, {lx1, 10.9f, laZ1}, TexId::ObsidianRune, redRock, 0.38f);
+            addBox(map, {lx0, 6.0f, lbZ0}, {lx1, 10.9f, lbZ1}, TexId::ObsidianRune, redRock, 0.38f);
+            // Solar Beacon Masts rising from rear corners to y = 16.5
+            addBox(map, {lx0, 11.5f, lbZ0}, {lx1, 16.2f, lbZ1}, TexId::RustPlate, sunSteel, 0.40f);
+            addGlowTrim(map, {lx0 + 0.15f, 16.2f, lbZ0 + 0.15f}, {lx1 - 0.15f, 17.1f, lbZ1 - 0.15f}, trimTex, trimCol);
+        }
+
+        // Front Watchtower Sniper Parapets (center drop-down gap x ∈ [-2.0, 2.0])
+        auto [wpZ0, wpZ1] = zSpan(45.5f, 46.0f);
+        addBox(map, {-6.5f, 11.5f, wpZ0}, {-2.0f, 12.40f, wpZ1}, TexId::RustPlate, sunSteel, 0.50f);
+        addBox(map, {2.0f, 11.5f, wpZ0},  {6.5f, 12.40f, wpZ1},  TexId::RustPlate, sunSteel, 0.50f);
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. EAST & WEST CANYON RIDGE CLIFFS (y = 6.0) + CENTRAL SUSPENSION SKY-BRIDGE (y = 6.0)
+    // ------------------------------------------------------------------------
+    // West Canyon Ridge Cliff (x ∈ [-52, -34], z ∈ [-24, 24], y = 0.0..6.0)
+    addBrush(map, {-52.0f, 0.0f, -24.0f}, {-34.0f, 6.0f, 24.0f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, sandstone, 0.24f);
+    addGlowTrim(map, {-34.08f, 5.55f, -23.5f}, {-33.94f, 5.90f, 23.5f}, TexId::TrimOrange, solarAmber);
+    // Climbable Rock Stairway on North Face of West Ridge (z: -36 -> -24, 20 steps: rise 0.30m, depth 0.60m)
+    addStairZ(map, -44.0f, -39.0f, -36.0f, -24.0f, 0.0f, 6.0f, 20, true, 0.55f,
+              TexId::FloorTile, TexId::RustPlate, sandstone);
+
+    // East Canyon Ridge Cliff (x ∈ [34, 52], z ∈ [-24, 24], y = 0.0..6.0)
+    addBrush(map, {34.0f, 0.0f, -24.0f}, {52.0f, 6.0f, 24.0f},
+             TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, sandstone, 0.24f);
+    addGlowTrim(map, {33.94f, 5.55f, -23.5f}, {34.08f, 5.90f, 23.5f}, TexId::TrimCyan, oasisTeal);
+    // Climbable Rock Stairway on South Face of East Ridge (z: 36 -> 24, 20 steps: rise 0.30m, depth 0.60m)
+    addStairZ(map, 39.0f, 44.0f, 36.0f, 24.0f, 0.0f, 6.0f, 20, true, 0.55f,
+              TexId::FloorTile, TexId::RustPlate, sandstone);
+
+    // Long Central Suspension Sky-Bridge spanning 68m from West Ridge to East Ridge (y = 6.0, slab 5.3..6.0)
+    addBrush(map, {-34.0f, 5.3f, -3.2f}, {34.0f, 6.0f, 3.2f},
+             TexId::MetalGrate, TexId::HazardStripe, TexId::RustPlate, sunSteel, 0.36f);
+    // Widened Central Sky-Bridge Dais (x ∈ [-6.5, 6.5], z ∈ [-5.2, 5.2])
+    addBrush(map, {-6.5f, 5.3f, -5.2f}, {6.5f, 6.0f, -3.2f},
+             TexId::MetalGrate, TexId::TrimOrange, TexId::RustPlate, sunSteel, 0.38f);
+    addBrush(map, {-6.5f, 5.3f, 3.2f},  {6.5f, 6.0f, 5.2f},
+             TexId::MetalGrate, TexId::TrimCyan, TexId::RustPlate, sunSteel, 0.38f);
+    addGlowTrim(map, {-33.5f, 5.42f, -3.26f}, {-6.5f, 5.76f, -3.16f}, TexId::TrimOrange, solarAmber);
+    addGlowTrim(map, {6.5f, 5.42f, -3.26f},   {33.5f, 5.76f, -3.16f}, TexId::TrimOrange, solarAmber);
+    addGlowTrim(map, {-33.5f, 5.42f, 3.16f},  {-6.5f, 5.76f, 3.26f},  TexId::TrimCyan, oasisTeal);
+    addGlowTrim(map, {6.5f, 5.42f, 3.16f},    {33.5f, 5.76f, 3.26f},  TexId::TrimCyan, oasisTeal);
+
+    // Towering Suspension Bridge Steel Pylons (x = ±14.0, y = 0..17.5) — Awesome Grapple Anchor Points!
+    for (float sx : {-1.0f, 1.0f}) {
+        float px0 = sx * 14.0f - 0.70f;
+        float px1 = sx * 14.0f + 0.70f;
+        addBox(map, {px0, 0.0f, -4.4f}, {px1, 17.5f, -3.2f}, TexId::RustPlate, sunSteel, 0.34f);
+        addBox(map, {px0, 0.0f, 3.2f},  {px1, 17.5f, 4.4f},  TexId::RustPlate, sunSteel, 0.34f);
+        // High overhead suspension yoke (y = 15.5..16.5 -> 9.5m clear above bridge deck!)
+        addBox(map, {px0 - 0.1f, 15.5f, -4.5f}, {px1 + 0.1f, 16.5f, 4.5f}, TexId::HazardStripe, solarAmber, 0.42f);
+        addGlowTrim(map, {px0 + 0.15f, 17.5f, -4.2f}, {px1 - 0.15f, 18.2f, -3.4f}, TexId::TrimOrange, solarAmber);
+        addGlowTrim(map, {px0 + 0.15f, 17.5f, 3.4f},  {px1 - 0.15f, 18.2f, 4.2f},  TexId::TrimCyan, oasisTeal);
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. 2 NATURAL RED-ROCK STONE ARCHWAYS (Grapple Swings & Wall-Riding!)
+    // ------------------------------------------------------------------------
+    for (float sz : {-1.0f, 1.0f}) {
+        float az0 = (sz < 0) ? -14.0f : 10.0f;
+        float az1 = (sz < 0) ? -10.0f : 14.0f;
+        // Massive sandstone arch legs (x ∈ [±19.5, ±24.0], y = 0..11.6)
+        addBrush(map, {-24.0f, 0.0f, az0}, {-19.5f, 11.6f, az1},
+                 TexId::ConcreteDark, TexId::RustPlate, TexId::ConcreteDark, redRock, 0.24f);
+        addBrush(map, {19.5f, 0.0f, az0},  {24.0f, 11.6f, az1},
+                 TexId::ConcreteDark, TexId::RustPlate, TexId::ConcreteDark, redRock, 0.24f);
+        // Soaring overhead natural stone arch span (y = 11.4..13.8 -> 11.4m tall open canyon arch!)
+        addBrush(map, {-24.0f, 11.4f, az0 + 0.2f}, {24.0f, 13.8f, az1 - 0.2f},
+                 TexId::FloorTile, TexId::ConcreteDark, TexId::ConcreteDark, sandstone, 0.24f);
+        // Tapered upper rock keystone crest (y = 13.8..15.2)
+        addBrush(map, {-11.0f, 13.8f, az0 + 0.5f}, {11.0f, 15.2f, az1 - 0.5f},
+                 TexId::FloorTile, TexId::RustPlate, TexId::ConcreteDark, redRock, 0.26f);
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. DRY RIVERBED BOULDERS & CANYON FLOOR COVER (Clear of Slide Lanes!)
+    // ------------------------------------------------------------------------
+    // 4 sculpted multi-tier desert sandstone boulders
+    addBox(map, {-30.5f, 0.0f, -8.0f},  {-27.5f, 2.5f, -5.0f},  TexId::ConcreteDark, redRock,   0.34f);
+    addBox(map, {-29.8f, 2.5f, -7.3f},  {-28.2f, 3.4f, -5.7f},  TexId::RustPlate,    sandstone, 0.38f);
+    addBox(map, {27.5f, 0.0f, 5.0f},    {30.5f, 2.5f, 8.0f},    TexId::ConcreteDark, redRock,   0.34f);
+    addBox(map, {28.2f, 2.5f, 5.7f},    {29.8f, 3.4f, 7.3f},    TexId::RustPlate,    sandstone, 0.38f);
+
+    addBox(map, {-8.0f, 0.0f, -29.0f},  {-5.0f, 2.4f, -26.0f},  TexId::ConcreteDark, sandstone, 0.34f);
+    addBox(map, {5.0f, 0.0f, 26.0f},    {8.0f, 2.4f, 29.0f},    TexId::ConcreteDark, sandstone, 0.34f);
+
+    // 2 low canyon slide-cover sandstone outcrops
+    addBox(map, {-30.2f, 0.0f, 5.5f},   {-27.8f, 1.7f, 7.8f},   TexId::RustPlate,    sandstone, 0.38f);
+    addBox(map, {27.8f, 0.0f, -7.8f},   {30.2f, 1.7f, -5.5f},   TexId::RustPlate,    sandstone, 0.38f);
+
+    // Ridge Cliff Cover Boulders (far back along ridges, clear of lanes & landings)
+    addBox(map, {-49.0f, 6.0f, -6.5f},  {-46.2f, 9.2f, -4.0f},  TexId::ConcreteDark, redRock,   0.34f);
+    addBox(map, {46.2f, 6.0f, 4.0f},    {49.0f, 9.2f, 6.5f},    TexId::ConcreteDark, redRock,   0.34f);
+
+    // ------------------------------------------------------------------------
+    // 6. 6 HIGH-LAUNCH CANYON JUMP PADS (100% Open-Sky Verified Arcs!)
+    // ------------------------------------------------------------------------
+    // 2x Mesa -> Watchtower High Launches (y = 6.0 -> 11.5)
+    addVerifiedJumpPad(map, {-17.0f, 6.0f, -39.0f}, {-2.5f, 11.5f, -48.5f}, 3.0f, solarAmber);
+    addVerifiedJumpPad(map, {17.0f, 6.0f, 39.0f},   {2.5f, 11.5f, 48.5f},   3.0f, oasisTeal);
+    // 2x Canyon Floor -> East/West Ridge Cliffs (y = 0.0 -> 6.0)
+    addVerifiedJumpPad(map, {-25.0f, 0.0f, -18.0f}, {-39.0f, 6.0f, -14.0f}, 3.8f, solarAmber);
+    addVerifiedJumpPad(map, {25.0f, 0.0f, 18.0f},   {39.0f, 6.0f, 14.0f},   3.8f, oasisTeal);
+    // 2x Canyon Floor -> Central Suspension Sky-Bridge (y = 0.0 -> 6.0, inside stone arches!)
+    addVerifiedJumpPad(map, {-11.0f, 0.0f, 8.2f},   {-9.0f, 6.0f, 0.0f},    3.6f, oasisTeal);
+    addVerifiedJumpPad(map, {11.0f, 0.0f, -8.2f},   {9.0f, 6.0f, 0.0f},     3.6f, solarAmber);
+
+    // ------------------------------------------------------------------------
+    // 7. TWIN OASIS PORTALS (SW/NE Floor Oasis -> Opposite Ridge Overlooks!)
+    // ------------------------------------------------------------------------
+    {
+        Teleporter tSW;
+        tSW.entryPos = {-44.0f, 0.0f, 36.0f};
+        tSW.radius = 1.30f;
+        tSW.exitPos = {42.0f, 6.0f, -15.0f};
+        tSW.exitYaw = yawToward(tSW.exitPos.x, tSW.exitPos.z, 0.0f, 0.0f);
+        tSW.color = oasisTeal;
+        addTeleporterArch(map, tSW.entryPos, tSW.exitPos, tSW.color, true);
+        map.teleporters.push_back(tSW);
+
+        Teleporter tNE;
+        tNE.entryPos = {44.0f, 0.0f, -36.0f};
+        tNE.radius = 1.30f;
+        tNE.exitPos = {-42.0f, 6.0f, 15.0f};
+        tNE.exitYaw = yawToward(tNE.exitPos.x, tNE.exitPos.z, 0.0f, 0.0f);
+        tNE.color = solarAmber;
+        addTeleporterArch(map, tNE.entryPos, tNE.exitPos, tNE.color, true);
+        map.teleporters.push_back(tNE);
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. ALL 11 SPREAD-OUT WEAPONS + 4 ACTIVES + SPARSE SUSTAINS!
+    // ------------------------------------------------------------------------
+    // All 11 Weapons (including Desert Eagle & Rift Katana!)
+    addPickupItem(map, PickupType::WeaponShotgun,     {0.0f, 0.85f, -16.5f},  14.0f); // North Canyon Floor
+    addPickupItem(map, PickupType::WeaponDesertEagle, {0.0f, 0.85f, 16.5f},   14.0f); // South Canyon Floor
+    addPickupItem(map, PickupType::WeaponSword,       {0.0f, 0.85f, 0.0f},    14.0f); // Under Central Sky-Bridge!
+    addPickupItem(map, PickupType::WeaponRailgun,     {0.0f, 12.35f, -48.5f}, 14.0f); // North Mesa Watchtower!
+    addPickupItem(map, PickupType::WeaponIonLance,    {0.0f, 12.35f, 48.5f},  14.0f); // South Mesa Watchtower!
+    addPickupItem(map, PickupType::WeaponRocket,      {-42.0f, 6.85f, 0.0f},  14.0f); // West Ridge Cliff Center
+    addPickupItem(map, PickupType::WeaponPlasma,      {42.0f, 6.85f, 0.0f},   14.0f); // East Ridge Cliff Center
+    addPickupItem(map, PickupType::WeaponLightning,   {-16.0f, 6.85f, -35.5f},14.0f); // North Mesa West Overlook
+    addPickupItem(map, PickupType::WeaponFlak,        {16.0f, 6.85f, 35.5f},  14.0f); // South Mesa East Overlook
+    addPickupItem(map, PickupType::WeaponGrenade,     {-32.0f, 0.85f, 36.0f}, 14.0f); // SW Canyon Floor
+    addPickupItem(map, PickupType::WeaponNova,        {0.0f, 6.90f, 3.2f},    28.0f); // Central Sky-Bridge South!
+
+    // 4 Spread-Out Active Ability Pickups (Grapple + Double-Jump + Shield + Repulsor!)
+    addPickupItem(map, PickupType::ActiveGrapple,     {-22.0f, 6.85f, 0.0f},  22.0f); // Sky-Bridge West Span!
+    addPickupItem(map, PickupType::ActiveDoubleJump,  {22.0f, 6.85f, 0.0f},   22.0f); // Sky-Bridge East Span!
+    addPickupItem(map, PickupType::ActiveShield,      {16.0f, 6.85f, -35.5f}, 24.0f); // North Mesa East Overlook
+    addPickupItem(map, PickupType::ActiveRepulsor,    {-16.0f, 6.85f, 35.5f}, 22.0f); // South Mesa West Overlook
+
+    // Sparse Major Powerups & Sustains
+    addPickupItem(map, PickupType::MegaArmor,         {0.0f, 6.85f, -3.2f},   28.0f); // Sky-Bridge Center North
+    addPickupItem(map, PickupType::QuadDamage,        {0.0f, 7.00f, 0.0f},    30.0f, true); // Sky-Bridge Surge Center!
+    addPickupItem(map, PickupType::MegaHealth,        {-27.0f, 0.85f, 0.0f},  30.0f); // West Canyon Oasis Floor
+    addPickupItem(map, PickupType::HealthSmall,       {27.0f, 0.85f, 0.0f},   16.0f); // East Canyon Floor
+    addPickupItem(map, PickupType::HealthSmall,       {0.0f, 6.85f, -35.0f},  16.0f); // North Mesa Front
+    addPickupItem(map, PickupType::HealthSmall,       {0.0f, 6.85f, 35.0f},   16.0f); // South Mesa Front
+    addPickupItem(map, PickupType::AmmoPack,          {32.0f, 0.85f, -36.0f}, 14.0f); // NE Canyon Floor
+    addPickupItem(map, PickupType::AmmoPack,          {-32.0f, 0.85f, -36.0f},14.0f); // NW Canyon Floor
+    addPickupItem(map, PickupType::AmmoPack,          {32.0f, 0.85f, 36.0f},  14.0f); // SE Canyon Floor
+
+    // ------------------------------------------------------------------------
+    // 9. 12 TEAM-TAGGED OUTDOOR CANYON SPAWNS (6 RED, 6 BLUE)
+    // ------------------------------------------------------------------------
+    auto addSpawn = [&](float x, float y, float z, int team) {
+        map.spawns.push_back({{x, y, z}, yawToward(x, z, 0.0f, 0.0f), team});
+    };
+
+    // 6 RED Spawns (North Mesa, West Ridge & NE Floor)
+    addSpawn(-10.0f, 6.05f, -44.0f, 1);
+    addSpawn(10.0f, 6.05f, -44.0f, 1);
+    addSpawn(-20.0f, 6.05f, -46.0f, 1);
+    addSpawn(20.0f, 6.05f, -46.0f, 1);
+    addSpawn(-42.0f, 6.05f, -18.0f, 1);
+    addSpawn(30.0f, 0.05f, -26.0f, 1);
+
+    // 6 BLUE Spawns (South Mesa, East Ridge & SW Floor)
+    addSpawn(-10.0f, 6.05f, 44.0f, 2);
+    addSpawn(10.0f, 6.05f, 44.0f, 2);
+    addSpawn(-20.0f, 6.05f, 46.0f, 2);
+    addSpawn(20.0f, 6.05f, 46.0f, 2);
+    addSpawn(42.0f, 6.05f, 18.0f, 2);
+    addSpawn(-30.0f, 0.05f, 26.0f, 2);
+
+    // ------------------------------------------------------------------------
+    // 10. 100% STRONGLY CONNECTED 3D CANYON NAV GRAPH (70 nodes!)
+    // ------------------------------------------------------------------------
+    // Canyon Floor Network (y = 0.0)
+    int nF_Center  = addNavNode(map, {0.0f, 0.0f, 0.0f});       // WeaponSword
+    int nF_N       = addNavNode(map, {0.0f, 0.0f, -16.5f});     // WeaponShotgun
+    int nF_S       = addNavNode(map, {0.0f, 0.0f, 16.5f});      // WeaponDesertEagle
+    int nF_W       = addNavNode(map, {-27.0f, 0.0f, 0.0f});     // MegaHealth
+    int nF_E       = addNavNode(map, {27.0f, 0.0f, 0.0f});      // HealthSmall
+    int nF_MidW    = addNavNode(map, {-14.0f, 0.0f, 0.0f});
+    int nF_MidE    = addNavNode(map, {14.0f, 0.0f, 0.0f});
+
+    int nJP_BrSW   = addNavNode(map, {-11.0f, 0.10f, 8.2f});    // JP -> Sky-Bridge W
+    int nJP_BrNE   = addNavNode(map, {11.0f, 0.10f, -8.2f});    // JP -> Sky-Bridge E
+    int nJP_NW     = addNavNode(map, {-25.0f, 0.10f, -18.0f});  // JP -> West Ridge N
+    int nJP_SE     = addNavNode(map, {25.0f, 0.10f, 18.0f});    // JP -> East Ridge S
+
+    int nF_NW_Pass = addNavNode(map, {-27.5f, 0.0f, -12.0f});   // West of North Arch leg
+    int nF_NE_Pass = addNavNode(map, {27.5f, 0.0f, -12.0f});    // East of North Arch leg
+    int nF_SW_Pass = addNavNode(map, {-27.5f, 0.0f, 12.0f});    // West of South Arch leg
+    int nF_SE_Pass = addNavNode(map, {27.5f, 0.0f, 12.0f});     // East of South Arch leg
+    int nF_NE_Mid  = addNavNode(map, {25.5f, 0.0f, -17.5f});    // Clear corridor between North Arch & NE Switchback
+    int nF_SW_Mid  = addNavNode(map, {-25.5f, 0.0f, 17.5f});    // Clear corridor between South Arch & SW Switchback
+
+    int nF_NW_C    = addNavNode(map, {-32.0f, 0.0f, -36.0f});   // AmmoPack NW
+    int nF_NE_C    = addNavNode(map, {32.0f, 0.0f, -36.0f});    // AmmoPack NE
+    int nF_SW_C    = addNavNode(map, {-32.0f, 0.0f, 36.0f});    // WeaponGrenade
+    int nF_SE_C    = addNavNode(map, {32.0f, 0.0f, 36.0f});     // AmmoPack SE
+    int nF_NE_Sp   = addNavNode(map, {30.0f, 0.0f, -26.0f});
+    int nF_SW_Sp   = addNavNode(map, {-30.0f, 0.0f, 26.0f});
+    int nF_NW_App  = addNavNode(map, {-30.0f, 0.0f, -26.0f});
+    int nF_SE_App  = addNavNode(map, {30.0f, 0.0f, 26.0f});
+
+    // Twin Oasis Portals (y = 0.0)
+    int nPre_SW    = addNavNode(map, {-44.0f, 0.0f, 31.5f});    // Approach SW portal along Z
+    int nTele_SW   = addNavNode(map, {-44.0f, 0.0f, 36.0f});    // SW Oasis Portal -> East Ridge N
+    int nPre_NE    = addNavNode(map, {44.0f, 0.0f, -31.5f});    // Approach NE portal along Z
+    int nTele_NE   = addNavNode(map, {44.0f, 0.0f, -36.0f});    // NE Oasis Portal -> West Ridge S
+
+    // Switchback Mesa Stairs (y = 0 -> 3 -> 6)
+    int nSW_NW_B   = addNavNode(map, {-25.5f, 0.0f, -22.0f});
+    int nSW_NW_M   = addNavNode(map, {-11.75f, 3.0f, -22.0f});
+    int nSW_NE_B   = addNavNode(map, {25.5f, 0.0f, -22.0f});
+    int nSW_NE_M   = addNavNode(map, {11.75f, 3.0f, -22.0f});
+    int nSW_SW_B   = addNavNode(map, {-25.5f, 0.0f, 22.0f});
+    int nSW_SW_M   = addNavNode(map, {-11.75f, 3.0f, 22.0f});
+    int nSW_SE_B   = addNavNode(map, {25.5f, 0.0f, 22.0f});
+    int nSW_SE_M   = addNavNode(map, {11.75f, 3.0f, 22.0f});
+
+    // Ridge Cliff Rock Stairs (y = 0 -> 6)
+    int nRS_W_B    = addNavNode(map, {-41.5f, 0.0f, -37.5f});
+    int nRS_W_M    = addNavNode(map, {-41.5f, 3.65f, -30.0f});
+    int nRS_E_B    = addNavNode(map, {41.5f, 0.0f, 37.5f});
+    int nRS_E_M    = addNavNode(map, {41.5f, 3.65f, 30.0f});
+
+    // North Mesa Courtyard & Watchtower (y = 6.0 & y = 11.5)
+    int nNM_WTop   = addNavNode(map, {-11.75f, 6.0f, -33.5f});
+    int nNM_ETop   = addNavNode(map, {11.75f, 6.0f, -33.5f});
+    int nNM_Front  = addNavNode(map, {0.0f, 6.0f, -35.0f});     // HealthSmall
+    int nNM_Flag   = addNavNode(map, {0.0f, 6.0f, -42.0f});     // RED Flag
+    int nNM_W      = addNavNode(map, {-16.0f, 6.0f, -35.5f});   // WeaponLightning
+    int nNM_E      = addNavNode(map, {16.0f, 6.0f, -35.5f});    // ActiveShield
+    int nNM_JP     = addNavNode(map, {-17.0f, 6.10f, -39.0f});  // JP -> North Watchtower
+    int nNM_BackW  = addNavNode(map, {-14.0f, 6.0f, -44.0f});
+    int nNM_BackE  = addNavNode(map, {14.0f, 6.0f, -44.0f});
+    int nNW_Land   = addNavNode(map, {-2.5f, 11.5f, -48.5f});   // North Watchtower JP landing
+    int nNW_Rail   = addNavNode(map, {0.0f, 11.5f, -48.5f});    // WeaponRailgun
+
+    // South Mesa Courtyard & Watchtower (y = 6.0 & y = 11.5)
+    int nSM_WTop   = addNavNode(map, {-11.75f, 6.0f, 33.5f});
+    int nSM_ETop   = addNavNode(map, {11.75f, 6.0f, 33.5f});
+    int nSM_Front  = addNavNode(map, {0.0f, 6.0f, 35.0f});      // HealthSmall
+    int nSM_Flag   = addNavNode(map, {0.0f, 6.0f, 42.0f});      // BLUE Flag
+    int nSM_W      = addNavNode(map, {-16.0f, 6.0f, 35.5f});    // ActiveRepulsor
+    int nSM_E      = addNavNode(map, {16.0f, 6.0f, 35.5f});     // WeaponFlak
+    int nSM_JP     = addNavNode(map, {17.0f, 6.10f, 39.0f});    // JP -> South Watchtower
+    int nSM_BackW  = addNavNode(map, {-14.0f, 6.0f, 44.0f});
+    int nSM_BackE  = addNavNode(map, {14.0f, 6.0f, 44.0f});
+    int nSW_Land   = addNavNode(map, {2.5f, 11.5f, 48.5f});     // South Watchtower JP landing
+    int nSW_Ion    = addNavNode(map, {0.0f, 11.5f, 48.5f});     // WeaponIonLance
+
+    // West & East Canyon Ridge Cliffs + Central Suspension Sky-Bridge (y = 6.0)
+    int nWR_N      = addNavNode(map, {-41.5f, 6.0f, -21.0f});   // West Ridge Stair top
+    int nWR_JP     = addNavNode(map, {-39.0f, 6.0f, -14.0f});   // NW JP landing
+    int nWR_Mid    = addNavNode(map, {-42.0f, 6.0f, 0.0f});     // WeaponRocket
+    int nWR_S      = addNavNode(map, {-42.0f, 6.0f, 15.0f});    // NE Portal exit
+    int nER_N      = addNavNode(map, {42.0f, 6.0f, -15.0f});    // SW Portal exit
+    int nER_Mid    = addNavNode(map, {42.0f, 6.0f, 0.0f});      // WeaponPlasma
+    int nER_JP     = addNavNode(map, {39.0f, 6.0f, 14.0f});     // SE JP landing
+    int nER_S      = addNavNode(map, {41.5f, 6.0f, 21.0f});     // East Ridge Stair top
+
+    int nBr_W      = addNavNode(map, {-22.0f, 6.0f, 0.0f});     // ActiveGrapple
+    int nBr_JW     = addNavNode(map, {-9.0f, 6.0f, 0.0f});      // SW Bridge JP landing
+    int nBr_C      = addNavNode(map, {0.0f, 6.0f, 0.0f});       // Quad / MegaArmor / Nova
+    int nBr_JE     = addNavNode(map, {9.0f, 6.0f, 0.0f});       // NE Bridge JP landing
+    int nBr_E      = addNavNode(map, {22.0f, 6.0f, 0.0f});      // ActiveDoubleJump
+
+    // Canyon Floor Links (routed cleanly around arch legs, bridge pylons & boulders)
+    addBiLink(map, nF_Center, nF_N);
+    addBiLink(map, nF_Center, nF_S);
+    addBiLink(map, nF_Center, nF_MidW);
+    addBiLink(map, nF_Center, nF_MidE);
+    addBiLink(map, nF_Center, nJP_BrSW);
+    addBiLink(map, nF_Center, nJP_BrNE);
+    addBiLink(map, nF_MidW, nF_W);
+    addBiLink(map, nF_MidW, nJP_BrSW);
+    addBiLink(map, nF_MidE, nF_E);
+    addBiLink(map, nF_MidE, nJP_BrNE);
+    addBiLink(map, nF_N, nJP_BrNE);
+    addBiLink(map, nF_S, nJP_BrSW);
+
+    addBiLink(map, nF_W, nF_NW_Pass);
+    addBiLink(map, nF_W, nF_SW_Pass);
+    addBiLink(map, nF_E, nF_NE_Pass);
+    addBiLink(map, nF_E, nF_SE_Pass);
+
+    addBiLink(map, nF_NW_Pass, nJP_NW);
+    addBiLink(map, nJP_NW, nSW_NW_B);
+    addBiLink(map, nSW_NW_B, nF_NW_App);
+    addBiLink(map, nF_NW_App, nF_NW_C);
+    addBiLink(map, nF_NW_C, nRS_W_B);
+
+    addBiLink(map, nF_NE_Pass, nSW_NE_B);
+    addBiLink(map, nSW_NE_B, nF_NE_Sp);
+    addBiLink(map, nF_NE_Sp, nF_NE_C);
+    addBiLink(map, nF_NE_C, nPre_NE);
+    addBiLink(map, nPre_NE, nTele_NE);
+    addBiLink(map, nF_NE_Sp, nPre_NE);
+
+    addBiLink(map, nF_SW_Pass, nSW_SW_B);
+    addBiLink(map, nSW_SW_B, nF_SW_Sp);
+    addBiLink(map, nF_SW_Sp, nF_SW_C);
+    addBiLink(map, nF_SW_C, nPre_SW);
+    addBiLink(map, nPre_SW, nTele_SW);
+    addBiLink(map, nF_SW_Sp, nPre_SW);
+
+    addBiLink(map, nF_SE_Pass, nJP_SE);
+    addBiLink(map, nJP_SE, nSW_SE_B);
+    addBiLink(map, nSW_SE_B, nF_SE_App);
+    addBiLink(map, nF_SE_App, nF_SE_C);
+    addBiLink(map, nF_SE_C, nRS_E_B);
+
+    addBiLink(map, nF_N, nJP_NW);
+    addBiLink(map, nF_N, nF_NE_Mid);
+    addBiLink(map, nF_NE_Mid, nSW_NE_B);
+    addBiLink(map, nF_NE_Mid, nF_NE_Pass);
+    addBiLink(map, nF_S, nJP_SE);
+    addBiLink(map, nF_S, nF_SW_Mid);
+    addBiLink(map, nF_SW_Mid, nSW_SW_B);
+    addBiLink(map, nF_SW_Mid, nF_SW_Pass);
+
+    // Switchback Mesa Stairs & Ridge Rock Stairs
+    addBiLink(map, nSW_NW_B, nSW_NW_M);
+    addBiLink(map, nSW_NW_M, nNM_WTop);
+    addBiLink(map, nSW_NE_B, nSW_NE_M);
+    addBiLink(map, nSW_NE_M, nNM_ETop);
+    addBiLink(map, nSW_SW_B, nSW_SW_M);
+    addBiLink(map, nSW_SW_M, nSM_WTop);
+    addBiLink(map, nSW_SE_B, nSW_SE_M);
+    addBiLink(map, nSW_SE_M, nSM_ETop);
+
+    addBiLink(map, nRS_W_B, nRS_W_M);
+    addBiLink(map, nRS_W_M, nWR_N);
+    addBiLink(map, nRS_E_B, nRS_E_M);
+    addBiLink(map, nRS_E_M, nER_S);
+
+    // North Mesa Courtyard & Watchtower Links
+    addBiLink(map, nNM_WTop, nNM_Front);
+    addBiLink(map, nNM_ETop, nNM_Front);
+    addBiLink(map, nNM_WTop, nNM_W);
+    addBiLink(map, nNM_ETop, nNM_E);
+    addBiLink(map, nNM_W, nNM_JP);
+    addBiLink(map, nNM_JP, nNM_BackW);
+    addBiLink(map, nNM_E, nNM_BackE);
+    addBiLink(map, nNM_Front, nNM_Flag);
+    addBiLink(map, nNM_BackW, nNM_Flag);
+    addBiLink(map, nNM_BackE, nNM_Flag);
+    addBiLink(map, nNW_Land, nNW_Rail);
+
+    // South Mesa Courtyard & Watchtower Links
+    addBiLink(map, nSM_WTop, nSM_Front);
+    addBiLink(map, nSM_ETop, nSM_Front);
+    addBiLink(map, nSM_WTop, nSM_W);
+    addBiLink(map, nSM_ETop, nSM_E);
+    addBiLink(map, nSM_E, nSM_JP);
+    addBiLink(map, nSM_JP, nSM_BackE);
+    addBiLink(map, nSM_W, nSM_BackW);
+    addBiLink(map, nSM_Front, nSM_Flag);
+    addBiLink(map, nSM_BackW, nSM_Flag);
+    addBiLink(map, nSM_BackE, nSM_Flag);
+    addBiLink(map, nSW_Land, nSW_Ion);
+
+    // East/West Canyon Ridges & Long Central Suspension Sky-Bridge Links
+    addBiLink(map, nWR_N, nWR_JP);
+    addBiLink(map, nWR_JP, nWR_Mid);
+    addBiLink(map, nWR_Mid, nWR_S);
+    addBiLink(map, nWR_Mid, nBr_W);
+    addBiLink(map, nWR_JP, nBr_W);
+    addBiLink(map, nWR_S, nBr_W);
+
+    addBiLink(map, nER_N, nER_Mid);
+    addBiLink(map, nER_Mid, nER_JP);
+    addBiLink(map, nER_JP, nER_S);
+    addBiLink(map, nER_Mid, nBr_E);
+    addBiLink(map, nER_N, nBr_E);
+    addBiLink(map, nER_JP, nBr_E);
+
+    addBiLink(map, nBr_W, nBr_JW);
+    addBiLink(map, nBr_JW, nBr_C);
+    addBiLink(map, nBr_C, nBr_JE);
+    addBiLink(map, nBr_JE, nBr_E);
+
+    // 6 High-Launch Canyon Jump Pad Arcs
+    addNavLink(map, nNM_JP, nNW_Land, true, false, false);
+    addNavLink(map, nSM_JP, nSW_Land, true, false, false);
+    addNavLink(map, nJP_NW, nWR_JP, true, false, false);
+    addNavLink(map, nJP_SE, nER_JP, true, false, false);
+    addNavLink(map, nJP_BrSW, nBr_JW, true, false, false);
+    addNavLink(map, nJP_BrNE, nBr_JE, true, false, false);
+
+    // 2 Twin Oasis Portal Warps
+    addNavLink(map, nTele_SW, nER_N, false, true, false);
+    addNavLink(map, nTele_NE, nWR_S, false, true, false);
+
+    // Fast Tactical Drop-Downs (Watchtowers -> Mesas, Mesas/Ridges/Sky-Bridge -> Canyon Floor)
+    addNavLink(map, nNW_Rail, nNM_Flag, false, false, false, 0.85f);
+    addNavLink(map, nSW_Ion, nSM_Flag, false, false, false, 0.85f);
+    addNavLink(map, nNM_Front, nF_N, false, false, false, 0.85f);
+    addNavLink(map, nSM_Front, nF_S, false, false, false, 0.85f);
+    addNavLink(map, nWR_Mid, nF_W, false, false, false, 0.85f);
+    addNavLink(map, nER_Mid, nF_E, false, false, false, 0.85f);
+    addNavLink(map, nBr_JW, nJP_BrSW, false, false, false, 0.85f);
+    addNavLink(map, nBr_JE, nJP_BrNE, false, false, false, 0.85f);
 
     return map;
 }

@@ -21,24 +21,25 @@ public:
     void startDiscovery();
     void pollDiscovery(GameState& gs, float dt);
 
-    // Built-in 1-click playit.gg tunnel integration for effortless Internet hosting!
     bool startPlayitTunnel(GameState& gs);
     void stopPlayitTunnel(GameState& gs);
     void pollPlayitTunnel(GameState& gs);
 
-    // Strip optional "riftfrag://" invite prefix and parse host:port cleanly
     static void parseInviteLink(const std::string& raw, std::string& outHost, uint16_t& outPort);
+
+    // Host admin helper: kick a connected client by callsign (returns true if kicked)
+    bool kickClientByName(GameState& gs, const std::string& name);
 
     void hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs, float dt);
     void hostPostSim(GameState& gs, float dt);
 
+    // Client tick: runs 120 Hz client-side movement prediction + quiet server reconciliation!
     bool clientUpdate(GameState& gs, const PlayerInput& localInput, float dt);
 
     NetRole role() const;
     int connectedClientCount() const;
     int estimatedPingMs() const;
     std::string statusText() const;
-    // Host only: this PC's LAN addresses with port, e.g. "192.168.0.33:27960" (refreshed on call)
     std::string hostAddressText() const;
 
 private:

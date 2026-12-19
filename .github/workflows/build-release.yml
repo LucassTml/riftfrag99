@@ -24,11 +24,11 @@ jobs:
           mkdir -p dist/riftfrag-linux
           echo "${GITHUB_REF_NAME}" > dist/riftfrag-linux/VERSION
           cp -r riftfrag play.sh host_24_7_server.sh open_firewall_linux.sh riftfrag-server.service setup_playit.sh setup_git_repo.sh update.sh README.md assets dist/riftfrag-linux/
-          cd dist && zip -r ../riftfrag-v4-linux-x86_64.zip riftfrag-linux
+          cd dist && zip -r ../riftfrag-${GITHUB_REF_NAME}-linux-x86_64.zip riftfrag-linux
       - uses: actions/upload-artifact@v4
         with:
-          name: riftfrag-v4-linux-x86_64
-          path: riftfrag-v4-linux-x86_64.zip
+          name: riftfrag-linux-x86_64
+          path: riftfrag-*-linux-x86_64.zip
 
   build-windows:
     runs-on: windows-latest
@@ -61,11 +61,11 @@ jobs:
           cp -r riftfrag.exe README.md assets allow_firewall_windows.bat setup_playit.bat dist/riftfrag-windows/
           printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" riftfrag.exe\r\n' > dist/riftfrag-windows/PLAY.bat
           ls -la dist/riftfrag-windows/
-          cd dist && zip -r ../riftfrag-v4-windows-x64.zip riftfrag-windows
+          cd dist && zip -r ../riftfrag-${GITHUB_REF_NAME}-windows-x64.zip riftfrag-windows
       - uses: actions/upload-artifact@v4
         with:
-          name: riftfrag-v4-windows-x64
-          path: riftfrag-v4-windows-x64.zip
+          name: riftfrag-windows-x64
+          path: riftfrag-*-windows-x64.zip
 
   publish-release:
     needs: [build-linux, build-windows]
@@ -75,11 +75,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: riftfrag-v4-linux-x86_64
+          name: riftfrag-linux-x86_64
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
-          name: riftfrag-v4-windows-x64
+          name: riftfrag-windows-x64
           path: release-assets
       - name: Create or update GitHub Release with Linux & Windows zips
         env:
@@ -91,5 +91,5 @@ jobs:
           else
             gh release create "$TAG" release-assets/*.zip \
               --title "RIFTFRAG '99 $TAG (Linux + Windows)" \
-              --notes "Native PS2-era Online Arena & CTF FPS. Includes ready-to-run Linux x86_64 zip and Windows x64 (.exe + SDL2.dll) zip with all 7 maps, 10 weapons, spoken English announcer/bot voices, 1-click Playit.gg multiplayer, and 24/7 dedicated server mode."
+              --notes "RIFTFRAG '99 $TAG: Fixed 120 Hz physics, Client-Side Prediction, Version Check, Admin Commands, TAB Scoreboard, Spectator Mode, TDM / Instagib CTF / Gun Game / Last Man Standing, 9 Maps (Crucible 1v1 + Solar Canyon Outdoor), Remodeled Desert Eagle & Rift Katana pickups, Unlockable Gun Skins, Kill Effects, 3D Victory Poses, Profile Badges, Grapple Hook & Double-Jump pickups, Wall-Riding, and Crosshair Editor. Includes standalone Linux x86_64 and static no-DLL Windows x64 (.exe) zips."
           fi

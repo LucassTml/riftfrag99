@@ -12,14 +12,10 @@ struct RayHit {
     int brushIndex = -1;
 };
 
-// Builds any of the 7 arenas:
-//   Foundry        -> "SHATTERED FOUNDRY"
-//   Skyline        -> "SKYLINE CITADEL"
-//   CryoLab        -> "CRYO-REACTOR LAB"
-//   ObsidianTemple -> "OBSIDIAN TEMPLE"
-//   NeonDockyard   -> "NEON DOCKYARD"
-//   TwinBastions   -> "TWIN BASTIONS [CTF]" (dedicated CTF map 1!)
-//   ReactorRiftCTF -> "REACTOR RIFT [CTF]"  (dedicated CTF map 2!)
+// Builds any of the 9 arenas:
+//   0 Foundry, 1 Skyline, 2 CryoLab, 3 ObsidianTemple, 4 NeonDockyard,
+//   5 TwinBastions [CTF], 6 ReactorRiftCTF [CTF],
+//   7 CrucibleDuel [1v1], 8 SolarCanyon [OUTDOOR]
 ArenaMap buildArenaMap(MapId id);
 ArenaMap buildFoundryArena();
 ArenaMap buildSkylineArena();
@@ -28,6 +24,8 @@ ArenaMap buildObsidianTempleArena();
 ArenaMap buildNeonDockyardArena();
 ArenaMap buildTwinBastionsArena();
 ArenaMap buildReactorRiftCTFArena();
+ArenaMap buildCrucibleDuelArena();
+ArenaMap buildSolarCanyonArena();
 
 RayHit raycastMap(const ArenaMap& map, const Vec3& origin, const Vec3& dir, float maxDist);
 bool hasLineOfSight(const ArenaMap& map, const Vec3& a, const Vec3& b);
