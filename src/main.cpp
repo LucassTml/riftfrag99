@@ -29,6 +29,14 @@
   #include <windows.h>
 #endif
 
+#ifdef _WIN32
+// Laptops with two graphics chips: ask NVIDIA/AMD drivers to run the game on the fast one
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 #ifndef RF_VERSION
   #define RF_VERSION "dev"
 #endif
@@ -1046,7 +1054,13 @@ int main(int argc, char** argv) {
     if (settings.fullscreen) SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
 
     // Uncapped MAX FPS by default unless user enables VSync in Options!
-    SDL_GL_SetSwapInterval(settings.vsyncEnabled ? 1 : 0);
+    auto applyFpsLimit = [&]() {
+        const int want = settings.vsyncEnabled ? 1 : 0;
+        if (SDL_GL_SetSwapInterval(want) != 0) {
+            std::fprintf(stderr, "FPS limit: driver refused swap interval %d (%s)\n", want, SDL_GetError());
+        }
+    };
+    applyFpsLimit();
 
     gs.selectedMap = MapId::Foundry;
     gs.botCount = 3;
@@ -1547,7 +1561,7 @@ int main(int argc, char** argv) {
                 return;
             case UIA_OPT_VSYNC:
                 settings.vsyncEnabled = !settings.vsyncEnabled;
-                SDL_GL_SetSwapInterval(settings.vsyncEnabled ? 1 : 0);
+                applyFpsLimit();
                 saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
                 return;
             case UIA_OPT_RES:
@@ -1651,6 +1665,7 @@ int main(int argc, char** argv) {
             case UIA_OPT_FULLSCREEN:
                 settings.fullscreen = !settings.fullscreen;
                 SDL_SetWindowFullscreen(window, settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                applyFpsLimit(); // Windows drivers can reset it on a mode change
                 return;
             case UIA_SRV_HOST:
                 if (gs.map.id != gs.selectedMap) {
@@ -2034,6 +2049,10 @@ int main(int argc, char** argv) {
         gs.spectateTargetId = aliveIds.front();
     };
 
+    int capFrames = 0;
+    double capSwapSec = 0.0;
+    uint64_t capStart = SDL_GetPerformanceCounter();
+
     while (running) {
         if (pollUpdate(gs, 0.016f)) { running = false; break; }
         uint64_t now = SDL_GetPerformanceCounter();
@@ -2051,6 +2070,10 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                 windowW = ev.window.data1;
                 windowH = ev.window.data2;
+                applyFpsLimit();
+            } else if (ev.type == SDL_WINDOWEVENT && (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
+                                                      ev.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED)) {
+                applyFpsLimit();
             } else if (ev.type == SDL_TEXTINPUT && chatJustOpened) {
                 chatJustOpened = false;   // swallow the chat key's own character
             } else if (ev.type == SDL_TEXTINPUT && gs.editingText && editTarget) {
@@ -2529,7 +2552,28 @@ int main(int argc, char** argv) {
 
         SDL_GetWindowSize(window, &windowW, &windowH);
         renderer.renderFrame(gs, settings, windowW, windowH, fpsSmooth);
+        uint64_t swapStart = SDL_GetPerformanceCounter();
         SDL_GL_SwapWindow(window);
+
+        // "Unlimited" is on, yet we sit exactly at the monitor's rate waiting in the swap: the driver caps us
+        ++capFrames;
+        capSwapSec += static_cast<double>(SDL_GetPerformanceCounter() - swapStart) / perfFreq;
+        double capElapsed = static_cast<double>(SDL_GetPerformanceCounter() - capStart) / perfFreq;
+        if (capElapsed >= 2.0) {
+            SDL_DisplayMode dm{};
+            int disp = SDL_GetWindowDisplayIndex(window);
+            bool haveHz = disp >= 0 && SDL_GetCurrentDisplayMode(disp, &dm) == 0 && dm.refresh_rate > 0;
+            double hz = static_cast<double>(capFrames) / capElapsed;
+            bool limited = !settings.vsyncEnabled && haveHz && std::fabs(hz - dm.refresh_rate) < dm.refresh_rate * 0.03 &&
+                           capSwapSec > capElapsed * 0.35;
+            if (limited && !gs.fpsDriverLimited) {
+                std::fprintf(stderr, "FPS limit: VSync is off in the game but the graphics driver still caps at %d Hz\n", dm.refresh_rate);
+            }
+            gs.fpsDriverLimited = limited;
+            capFrames = 0;
+            capSwapSec = 0.0;
+            capStart = SDL_GetPerformanceCounter();
+        }
     }
 
     saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);

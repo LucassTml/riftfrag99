@@ -6734,8 +6734,8 @@ struct Renderer::Impl {
 
             // Left Column (7 rows)
             drawCompactToggleRow(leftX, startY + vrS * 0, vrH, "RESOLUTION", resStr, UIA_OPT_RES, true, {0.28f, 0.92f, 1.0f});
-            drawCompactToggleRow(leftX, startY + vrS * 1, vrH, "VSYNC (MAX FPS)",
-                                 settings.vsyncEnabled ? "ON (LOCKED)" : "OFF (MAX FPS)", UIA_OPT_VSYNC, !settings.vsyncEnabled, {0.30f, 1.0f, 0.58f});
+            drawCompactToggleRow(leftX, startY + vrS * 1, vrH, "FPS LIMIT",
+                                 settings.vsyncEnabled ? "VSYNC" : (gs.fpsDriverLimited ? "DRIVER CAP" : "UNLIMITED"), UIA_OPT_VSYNC, !settings.vsyncEnabled, {0.30f, 1.0f, 0.58f});
             drawCompactToggleRow(leftX, startY + vrS * 2, vrH, "PS2 BLOOM / GLOW",
                                  settings.ps2Bloom ? "ON" : "OFF", UIA_OPT_BLOOM, settings.ps2Bloom, {1.0f, 0.72f, 0.20f});
             drawCompactToggleRow(leftX, startY + vrS * 3, vrH, "PS2 COLOR MODE", colStr, UIA_OPT_COLOR, true, {0.84f, 0.44f, 1.0f});
@@ -7556,7 +7556,7 @@ struct Renderer::Impl {
         drawRect(bx, by, bw, bh, 0.05f, 0.05f, 0.10f, 0.95f);
         drawRectOutline(bx, by, bw, bh, 2.5f * s, 0.22f, 0.85f, 1.0f, 0.92f);
 
-        drawTextCentered(cx, by + 20.0f * s, 2.75f * s, "MATCH PAUSED", 1.0f, 0.88f, 0.25f);
+        drawTextCentered(cx, by + 20.0f * s, 2.75f * s, gs.netRole == NetRole::Offline ? "MATCH PAUSED" : "GAME MENU", 1.0f, 0.88f, 0.25f);
         drawRect(bx + 24.0f * s, by + 54.0f * s, bw - 48.0f * s, 2.0f * s, 0.22f, 0.85f, 1.0f, 0.65f);
 
         float btnX = bx + 44.0f * s;
@@ -7575,16 +7575,22 @@ struct Renderer::Impl {
                    gs.player.isSpectator ? Vec3{0.32f, 0.95f, 1.0f}  : Vec3{0.46f, 0.68f, 0.88f},
                    gs.player.isSpectator ? Vec3{0.68f, 1.0f, 1.0f}   : Vec3{0.82f, 0.90f, 0.98f},
                    gs.player.isSpectator);
-        drawButton(btnX, btnY + step * 3, btnW, btnH, UIA_RESTART_MATCH, "[R]  RESTART MATCH", 1.44f * s,
-                   {0.24f, 0.18f, 0.05f}, {1.0f, 0.84f, 0.24f}, {1.0f, 0.94f, 0.45f});
-        drawButton(btnX, btnY + step * 4, btnW, btnH, UIA_BACK_TITLE, "[Q]  QUIT TO TITLE", 1.44f * s,
+        const bool joined = (gs.netRole == NetRole::Client);
+        if (joined) {
+            drawTextCentered(cx, btnY + step * 3 + 17.0f * s, 1.10f * s, "MATCH IS STILL RUNNING (ONLY THE HOST CAN RESTART)",
+                             0.64f, 0.72f, 0.82f);
+        } else {
+            drawButton(btnX, btnY + step * 3, btnW, btnH, UIA_RESTART_MATCH, "[R]  RESTART MATCH", 1.44f * s,
+                       {0.24f, 0.18f, 0.05f}, {1.0f, 0.84f, 0.24f}, {1.0f, 0.94f, 0.45f});
+        }
+        drawButton(btnX, btnY + step * 4, btnW, btnH, UIA_BACK_TITLE, joined ? "[Q]  LEAVE SERVER" : "[Q]  QUIT TO TITLE", 1.44f * s,
                    {0.24f, 0.06f, 0.08f}, {1.0f, 0.32f, 0.32f}, {1.0f, 0.68f, 0.70f});
 
         // Quick live settings footer
         char cfgBuf[96];
-        std::snprintf(cfgBuf, sizeof(cfgBuf), "FOV: %d  |  VSYNC: %s  |  BLOOM: %s",
+        std::snprintf(cfgBuf, sizeof(cfgBuf), "FOV: %d  |  FPS: %s  |  BLOOM: %s",
                       static_cast<int>(settings.baseFovDeg + 0.5f),
-                      settings.vsyncEnabled ? "ON" : "OFF (MAX FPS)",
+                      settings.vsyncEnabled ? "VSYNC" : (gs.fpsDriverLimited ? "CAPPED BY DRIVER" : "UNLIMITED"),
                       settings.ps2Bloom ? "ON" : "OFF");
         drawTextCentered(cx, by + bh - 26.0f * s, 1.00f * s, cfgBuf, 0.64f, 0.80f, 0.94f);
     }

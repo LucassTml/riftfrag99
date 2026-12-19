@@ -1495,6 +1495,7 @@ struct GameState {
     int currentPingMs = 0;
     float clientPredErr = 0.0f; // diagnostic for net graph
     std::string updateStatusMsg;
+    bool fpsDriverLimited = false; // VSync is off but the graphics driver still caps us to the monitor
     std::vector<ServerInfo> discoveredServers;
 
     // Team / CTF State

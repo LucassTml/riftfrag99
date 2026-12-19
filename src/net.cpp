@@ -177,6 +177,11 @@ bool isPrivateLan(uint32_t ip) {
     return (ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8;
 }
 
+// Virtual LANs: Radmin (26/8), Hamachi (25/8), Tailscale (100.64/10)
+bool isVpnLan(uint32_t ip) {
+    return (ip >> 24) == 26 || (ip >> 24) == 25 || (ip >> 22) == (0x64400000u >> 22);
+}
+
 // Human readable list of this machine's addresses, LAN addresses first (what a friend types to join).
 std::string localAddressSummary(SocketHandle probeSock, uint16_t port) {
     auto ifs = listLocalIfaces(probeSock);
@@ -2161,8 +2166,9 @@ struct NetManager::Impl {
         ++snapTick;
         // Customize per-client input ACK, RTT echo & combat counters and send
         for (const auto& peer : clients) {
-            // LAN peers get full 60 Hz snapshots; internet/tunnel peers get 30 Hz
-            if (!isPrivateLan(ntohl(peer.addr.sin_addr.s_addr)) && (snapTick & 1u)) continue;
+            // LAN and VPN (Radmin etc.) peers get full 60 Hz snapshots; other internet peers get 30 Hz
+            uint32_t peerIp = ntohl(peer.addr.sin_addr.s_addr);
+            if (!isPrivateLan(peerIp) && !isVpnLan(peerIp) && (snapTick & 1u)) continue;
             hdr.lastAckInputSeq = peer.lastInputSeq;
             hdr.echoClientTimeMs = peer.lastClientTimeMs;
             const Fighter* pf = gs.getFighterById(peer.fighterId);
@@ -2333,7 +2339,10 @@ struct NetManager::Impl {
         } else if (srvScreen == GameScreen::MatchOver) {
             gs.screen = GameScreen::MatchOver;
         } else if (srvScreen == GameScreen::IntroCinematic || srvScreen == GameScreen::Playing) {
-            if (gs.screen != GameScreen::Paused || srvScreen == GameScreen::IntroCinematic) {
+            // A joined player may sit in the menu (or its Options page) while the match goes on
+            bool inMenu = gs.screen == GameScreen::Paused ||
+                          (gs.screen == GameScreen::Options && gs.optionsReturnScreen == GameScreen::Paused);
+            if (!inMenu || srvScreen == GameScreen::IntroCinematic) {
                 gs.screen = srvScreen;
             }
         }
@@ -2574,7 +2583,11 @@ struct NetManager::Impl {
                         gs.pushSound(weaponFireSound(lp.weapon), 0.85f);
                     }
 
-                    if (nowAlive && (lp.health < prevLocalHealth || lp.armor < prevLocalArmor)) {
+                    // Health above 100 ticks down by 1 per second; that is not a hit, so no flash or sound
+                    bool overhealDecay = prevLocalHealth > 100 && lp.health == prevLocalHealth - 1 &&
+                                         lp.armor >= prevLocalArmor && !nowHitFlash;
+                    if (nowAlive && !overhealDecay &&
+                        (lp.health < prevLocalHealth || lp.armor < prevLocalArmor)) {
                         lp.hurtFlashTimer = 0.30f;
                         gs.screenShake = std::max(gs.screenShake, 0.16f);
                         gs.pushSound(SoundId::PlayerHurt, 0.85f);
