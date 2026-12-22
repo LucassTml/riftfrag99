@@ -1300,6 +1300,18 @@ int main(int argc, char** argv) {
     };
     setMouseCaptured(false);
 
+    // Changing the map never changes the game mode (it used to turn Gun Game into CTF and back).
+    // CTF modes step only through the CTF maps; every other mode can use every map.
+    auto stepMapForMode = [&](int dir) {
+        const int n = static_cast<int>(MapId::COUNT);
+        int m = static_cast<int>(gs.selectedMap);
+        for (int i = 0; i < n; ++i) {
+            m = (m + dir + n) % n;
+            if (!isCtfMode(gs.battleMode) || isCtfOnlyMap(static_cast<MapId>(m))) break;
+        }
+        gs.selectedMap = static_cast<MapId>(m);
+    };
+
     auto loadSelectedMap = [&]() {
         gs.map = buildArenaMap(gs.selectedMap);
         renderer.uploadMap(gs.map);
@@ -1439,18 +1451,9 @@ int main(int argc, char** argv) {
                 running = false;
                 return;
             case UIA_MAP_NEXT:
-                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + 1) % static_cast<int>(MapId::COUNT));
-                if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
-                    gs.battleMode = BattleMode::CaptureTheFlag;
-                }
-                loadSelectedMap();
-                gs.screen = GameScreen::Title;
-                return;
             case UIA_MAP_PREV:
-                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + static_cast<int>(MapId::COUNT) - 1) % static_cast<int>(MapId::COUNT));
-                if (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF) {
-                    gs.battleMode = BattleMode::CaptureTheFlag;
-                }
+                if (gs.battleMode == BattleMode::ArenaTour) return; // the tour picks its own maps
+                stepMapForMode(action == UIA_MAP_NEXT ? 1 : -1);
                 loadSelectedMap();
                 gs.screen = GameScreen::Title;
                 return;
@@ -1690,12 +1693,7 @@ int main(int argc, char** argv) {
             case UIA_LOBBY_MAP_NEXT:
             case UIA_LOBBY_MAP_PREV: {
                 if (net.role() != NetRole::Host || gs.battleMode == BattleMode::ArenaTour) return;
-                int n = static_cast<int>(MapId::COUNT);
-                int d = (action == UIA_LOBBY_MAP_NEXT) ? 1 : n - 1;
-                gs.selectedMap = static_cast<MapId>((static_cast<int>(gs.selectedMap) + d) % n);
-                bool ctfMap = (gs.selectedMap == MapId::TwinBastions || gs.selectedMap == MapId::ReactorRiftCTF);
-                if (ctfMap) { gs.battleMode = BattleMode::CaptureTheFlag; if (gs.botCount < 3) gs.botCount = 3; }
-                else if (gs.battleMode == BattleMode::CaptureTheFlag) gs.battleMode = BattleMode::FreeForAll;
+                stepMapForMode(action == UIA_LOBBY_MAP_NEXT ? 1 : -1);
                 loadSelectedMap();
                 return;
             }

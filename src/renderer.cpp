@@ -1093,6 +1093,7 @@ struct Renderer::Impl {
     }
     std::vector<UIButton> uiButtons;
     bool reducedFlashFx = true;   // Options > Game > Muzzle/Screen flash
+    bool hideWeaponPickups = false; // Gun Game / Instagib hand out weapons themselves
     float mouseX = -1.0f;
     float mouseY = -1.0f;
 
@@ -1542,7 +1543,7 @@ struct Renderer::Impl {
             if (pk.type == PickupType::QuadDamage) {
                 float pulse = 0.85f + 0.25f * std::sin(t * 6.0f);
                 addLight(pk.pos + Vec3{0, 0.8f, 0}, Vec3{1.3f, 0.95f, 0.18f} * pulse, 12.0f);
-            } else if (pk.type == PickupType::WeaponNova) {
+            } else if (pk.type == PickupType::WeaponNova && !hideWeaponPickups) {
                 float pulse = 0.85f + 0.22f * std::sin(t * 5.2f);
                 addLight(pk.pos + Vec3{0, 0.8f, 0}, Vec3{1.15f, 0.22f, 0.72f} * pulse, 10.5f);
             }
@@ -1938,6 +1939,7 @@ struct Renderer::Impl {
             bool isWep = isWeaponPickup(pk.type);
             bool isAct = isActivePickup(pk.type);
             if (!isWep && !isAct) continue;
+            if (isWep && hideWeaponPickups) continue;
 
             Vec3 pCol = isWep
                       ? WEAPON_TABLE[static_cast<int>(weaponFromPickup(pk.type))].accentColor
@@ -5515,7 +5517,7 @@ struct Renderer::Impl {
                     Vec3 ac = activeAbilityColor(activeFromPickup(pk.type));
                     drawRect(mp.x - 2.8f * s, mp.y - 2.8f * s, 5.6f * s, 5.6f * s, ac.x, ac.y, ac.z, 0.98f);
                     drawRectOutline(mp.x - 3.4f * s, mp.y - 3.4f * s, 6.8f * s, 6.8f * s, 1.0f * s, 1.0f, 1.0f, 1.0f, 0.75f);
-                } else if (isWeaponPickup(pk.type)) {
+                } else if (isWeaponPickup(pk.type) && !hideWeaponPickups) {
                     Vec3 wc = WEAPON_TABLE[static_cast<int>(weaponFromPickup(pk.type))].accentColor;
                     drawRect(mp.x - 2.2f * s, mp.y - 2.2f * s, 4.4f * s, 4.4f * s, wc.x, wc.y, wc.z, 0.90f);
                 }
@@ -7794,6 +7796,8 @@ struct Renderer::Impl {
         // Reset clickable UI hitboxes at the start of every frame!
         uiButtons.clear();
         reducedFlashFx = settings.reducedFlash;
+        hideWeaponPickups = gs.battleMode == BattleMode::GunGame || gs.battleMode == BattleMode::InstagibCTF ||
+                            gs.mutatorMode == MutatorMode::InstagibRail;
 
         animClock += 1.0f / std::max(fps, 30.0f);
         const bool isMenuOrbit = (gs.screen == GameScreen::Title ||

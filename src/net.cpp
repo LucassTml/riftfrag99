@@ -2735,7 +2735,7 @@ struct NetManager::Impl {
                 bool isNova = (oldP.type == WeaponType::Nova);
                 Vec3 col = isNova ? Vec3{1.0f, 0.22f, 0.70f} : Vec3{1.0f, 0.52f, 0.14f};
                 gs.shockwaves.push_back({oldP.pos, {0.0f, 1.0f, 0.0f}, col, 0.4f,
-                                         isNova ? 8.5f : 5.2f, 0.36f, 0.36f});
+                                         isNova ? 8.5f : WEAPON_TABLE[static_cast<int>(WeaponType::Rocket)].splashRadius, 0.36f, 0.36f});
                 float dist = length(oldP.pos - gs.player.pos);
                 if (dist < 56.0f) {
                     float vol = clampf(1.0f - dist / 56.0f, 0.12f, 0.90f);

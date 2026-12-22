@@ -97,7 +97,7 @@ DifficultyProfile getProfile(BotDifficulty diff) {
         true    // suppressCorners
     };
     // Level -> position on the soft..mid..max curve (0 = soft, 1 = mid, 2 = max)
-    static constexpr float POS[7] = {0.0f, 0.35f, 0.70f, 1.0f, 1.35f, 1.68f, 2.0f};
+    static constexpr float POS[7] = {0.0f, 0.15f, 0.30f, 0.45f, 0.80f, 1.30f, 2.0f};
     float t = POS[std::clamp(static_cast<int>(diff), 0, 6)];
     const DifficultyProfile& A = (t <= 1.0f) ? SOFT : MID;
     const DifficultyProfile& B = (t <= 1.0f) ? MID : MAX;
@@ -845,6 +845,9 @@ TargetEval selectBestTarget(const GameState& gs,
                 score += 26.0f;
             }
         }
+
+        // Tiny per-bot/per-target jitter: equal scores must not always resolve to the human (checked first)
+        score += static_cast<float>(((bot.id * 7 + cand.id * 13) % 11)) * 0.01f;
 
         // Slight preference for enemies already in our field of view
         Vec3 botFwd = forwardFlat(bot.yaw);

@@ -742,7 +742,7 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
 
     // Easier bot difficulties deal less damage to human players.
     if (attacker && attacker->isBot && !victim.isBot && attacker != &victim) {
-        static constexpr float BOT_DMG[7] = {0.40f, 0.55f, 0.70f, 0.82f, 0.92f, 1.0f, 1.0f};
+        static constexpr float BOT_DMG[7] = {0.32f, 0.42f, 0.50f, 0.60f, 0.72f, 0.86f, 1.0f};
         int di = std::clamp(static_cast<int>(gs.difficulty), 0, 6);
         rawDamage = std::max(1, static_cast<int>(std::lround(static_cast<float>(rawDamage) * BOT_DMG[di])));
     }
@@ -769,6 +769,8 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
 
     victim.armor -= armorAbsorb;
     victim.health -= healthDmg;
+    victim.timeSinceDamage = 0.0f;
+    victim.regenCarry = 0.0f;
 
     victim.hitFlashTimer = 0.14f;
     victim.hurtFlashTimer = std::min(1.0f, victim.hurtFlashTimer + clampf(rawDamage / 55.0f, 0.22f, 0.85f));
@@ -3428,6 +3430,19 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
         return;
     }
 
+    // Health regeneration after a while without taking damage (never into overheal)
+    f.timeSinceDamage += rawDt;
+    if (f.timeSinceDamage >= REGEN_DELAY && f.health < REGEN_CAP) {
+        f.regenCarry += REGEN_RATE * rawDt;
+        int heal = static_cast<int>(f.regenCarry);
+        if (heal > 0) {
+            f.regenCarry -= static_cast<float>(heal);
+            f.health = std::min(REGEN_CAP, f.health + heal);
+        }
+    } else if (f.health >= REGEN_CAP) {
+        f.regenCarry = 0.0f;
+    }
+
     // Non-movement cooldowns tick with fighter's effective dt
     f.fireCooldown      = std::max(0.0f, f.fireCooldown - fDt);
     f.meleeCooldown     = std::max(0.0f, f.meleeCooldown - fDt);
@@ -4686,6 +4701,8 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.timeOffGround = 0.0f;
     f.alive = true;
     f.respawnTimer = 0.0f;
+    f.timeSinceDamage = 0.0f;
+    f.regenCarry = 0.0f;
 
     // Reset Power-Slide, Wall-Ride, Wall-Kick, Grapple, Zoom & Camera Springs
     f.isSliding = false;

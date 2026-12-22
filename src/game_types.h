@@ -564,6 +564,14 @@ enum class BattleMode : int {
     COUNT = 8
 };
 
+// Health regeneration: after a few seconds without taking damage, slowly heal back up to 100
+constexpr float REGEN_DELAY = 5.0f;  // seconds without damage before healing starts
+constexpr float REGEN_RATE  = 10.0f; // health per second
+constexpr int   REGEN_CAP   = 100;   // never regenerates into overheal
+
+// CTF modes need a map with two bases
+inline bool isCtfOnlyMap(MapId m) { return m == MapId::TwinBastions || m == MapId::ReactorRiftCTF; }
+
 constexpr int TOUR_ROUNDS = 5;
 constexpr int TOUR_FRAG_LIMIT = 15;
 constexpr int LMS_START_LIVES = 3;
@@ -812,7 +820,7 @@ struct WeaponStats {
 inline const WeaponStats WEAPON_TABLE[static_cast<int>(WeaponType::COUNT)] = {
     {"VULCAN PULSE",    "SMG", 0.095f,12, 0.0f,   2.8f, 1, 160, 80,  0.0f, {0.88f, 0.92f, 0.45f}}, // [1] STARTER
     {"SCATTER-RIPPER",  "SHG", 0.68f, 11, 0.0f,  11.5f, 1,  36, 18,  0.0f, {1.00f, 0.65f, 0.25f}}, // [2] PICKUP
-    {"HELLBORE RKT",    "RKT", 0.80f, 90, 4.6f,  17.0f, 1,  28, 12, 32.0f, {1.00f, 0.36f, 0.10f}}, // [3] PICKUP
+    {"HELLBORE RKT",    "RKT", 0.80f,110, 5.3f,  17.0f, 1,  28, 12, 32.0f, {1.00f, 0.36f, 0.10f}}, // [3] PICKUP
     {"VOLT-RAIL",       "RLG", 1.24f, 85, 0.0f,  12.5f, 1,  18,  8,  0.0f, {0.76f, 0.28f, 1.00f}}, // [4] PICKUP
     {"CRYO-PLASMA",     "PLS", 0.12f, 19, 1.5f,   4.2f, 1, 100, 50, 40.0f, {0.15f, 0.92f, 1.00f}}, // [5] PICKUP
     {"ARC-LIGHTNING",   "ARC", 0.06f,  8, 0.0f,   4.8f, 1, 150, 75,  0.0f, {0.38f, 0.78f, 1.00f}}, // [6] PICKUP
@@ -1135,7 +1143,9 @@ struct Fighter {
     bool isBot = false;
     bool isRemoteHuman = false;
     bool isSpectator = false;
-    bool netDriven = false;  // host only: stepped from a joined player's command stream
+    bool netDriven = false;
+    float timeSinceDamage = 0.0f; // health regenerates after REGEN_DELAY seconds without taking damage
+    float regenCarry = 0.0f;  // host only: stepped from a joined player's command stream
     int team = 0; // 0 = FFA, 1 = RED, 2 = BLUE
     int livesLeft = LMS_START_LIVES; // Last Man Standing
     int gunGameTier = 0;             // 0..11 Gun Game progression
