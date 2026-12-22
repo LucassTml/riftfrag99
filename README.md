@@ -1,19 +1,59 @@
-# RIFTFRAG '99 — V6.0 (PS2 Online Arena & CTF Edition)
+<div align="center">
 
-A blazing-fast native C++20 / SDL2 / OpenGL 3.3 Core **PS2-era Online Arena FPS** built for Linux and Windows (fully static zero-DLL Windows `.exe`!).
+# RIFTFRAG '99
 
-## Highlights in V6.0
-- **Fixed 120 Hz Physics Simulation**: Identical stairs, bunnyhopping, wall-riding, and movement at 30 FPS or 500 FPS.
-- **120 Hz Client-Side Movement Prediction & Quiet Reconciliation**: Instant local-feeling online movement with zero rubber-banding.
-- **Version Check on Join**: Instant clear mismatch message instead of silent timeouts.
-- **Server Admin Slash Commands** (in chat when hosting or offline): `/help`, `/kick <name>`, `/map <0-8|name>`, `/mode <ffa|tdm|ctf|ictf|gg|lms|tour|1vbots>`, `/bots <0-5>`, `/mutator <0-5>`, `/fraglimit <n>`, `/restart`, `/say <msg>`.
-- **8 Game Modes**: *Free-For-All*, *1 vs Bots*, *Capture The Flag*, *Arena Tour*, **Team Deathmatch**, **Instagib CTF**, **Gun Game (all 12 weapons)**, and **Last Man Standing**.
-- **9 Arenas**: *Shattered Foundry*, *Skyline Citadel*, *Cryo-Reactor Lab*, *Obsidian Temple*, *Neon Dockyard*, *Twin Bastions [CTF]*, *Reactor Rift [CTF]*, **The Crucible [1v1 Duel]**, and **Solar Canyon [Outdoor]**.
-- **12 Rebalanced Weapons + Unlockable Gun Skins**: Start with `[1]` Vulcan Pulse SMG; pick up all other 11 weapons across the map — including the remodeled & buffed **.50 AE Desert Eagle** (52 body / 114 instant headshot + custom booming SFX + slide blowback) and **Cyber Rift Katana** (85 cleave + forward lunge + projectile parry + combo slashes). Earn kills per gun to unlock **Carbon Stealth (5)**, **Cyber Neon (15)**, **Solid Gold (30)**, and **Void Prism (50)** skins!
-- **Wall-Riding, Wall-Jumping, Grapple Hook & Jet Double-Jump**: Fluid wall-running with smooth tilt + explosive wall-jumps, plus map-pickup **Grapple Hook** and **Jet Double-Jump** actives!
-- **Live `TAB` Scoreboard, Spectator Mode (`F7`), Badges, Kill Effects, 3D Victory Poses & Crosshair Editor**: Hold `TAB` for full live scoreboard with Profile Badges, customize Crosshair live in `Options > Crosshair`, pick Kill Effects & 3D Victory Poses showcased live on Match Results, and default **1280×720 HD** (plus Native & expanded Video graphics options).
-- **Spoken English Narrator & CPU Personalities**, **Headshots shown ONLY on lethal headshot kills**, **Multiplayer Lobby**, **1-Click `playit.gg` Hosting**, **24/7 Headless Dedicated Server (`--dedicated`)**, and **In-Game Auto-Updater** (preserves `riftfrag_*.cfg` saves!).
+**A fast, loud arena shooter that looks like a lost PS2 disc.**<br>
+Slide, wall-ride and rocket your way through neon arenas, against bots or your friends.
 
-## Quick Play
-- **Linux**: `./play.sh` (or `./riftfrag`)
-- **Windows**: Unzip and double-click `PLAY.bat` or `riftfrag.exe` (zero external DLLs needed!)
+### [⬇ Download for Windows or Linux](https://github.com/LucassTml/riftfrag99/releases/latest)
+
+![Scoring First Blood with the Volt-Rail in Capture the Flag](docs/screenshots/ctf.jpg)
+
+</div>
+
+## What it's like
+
+You spawn with an SMG and a dash. Everything else, from the rocket launcher to the katana, is somewhere on the map, and so is everyone who wants it. Matches are short, movement is quick, and an announcer yells when you do something cool.
+
+- **Move:** bunnyhop, power-slide, wall-ride, wall-jump and dash. Find a grapple hook or jet double-jump to go further.
+- **Fight:** 12 weapons, including a railgun, a bouncing grenade lobber, a BFG and a katana that deflects projectiles.
+- **Play your way:** 9 arenas and 8 modes, including Free-For-All, Team Deathmatch, Capture the Flag, Gun Game and Last Man Standing.
+- **Change the rules:** low gravity, one-hit railguns, hyper speed or life-steal.
+- **Play solo or online:** bots with 7 skill levels, or up to 8 players.
+- **Show off:** level up and earn kills to unlock armor, gun skins, kill effects and victory poses.
+
+| | |
+|:---:|:---:|
+| ![Plasma fight on Skyline Citadel](docs/screenshots/skyline.jpg) | ![Rift Katana in the Obsidian Temple](docs/screenshots/katana.jpg) |
+| ![Lava pit in the Shattered Foundry](docs/screenshots/foundry.jpg) | ![Flak fight in the Neon Dockyard](docs/screenshots/dockyard.jpg) |
+
+## Install
+
+1. Get the zip for your system from the [latest release](https://github.com/LucassTml/riftfrag99/releases/latest) and unzip it.
+2. **Windows:** double-click `PLAY.bat`. **Linux:** install SDL2, then run `./play.sh`.
+
+Later, press **UPDATE** in the main menu to get new versions. Your progress is kept.
+
+## Controls
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| `WASD` | Move | `Left click` | Fire |
+| `Space` | Jump / wall-ride | `Right click` | Zoom |
+| `Ctrl` | Slide | `1`–`0`, `Z`, `X`, wheel | Switch weapon |
+| `Shift` | Dash | `Q` | Last weapon |
+| `E` | Use ability | `Tab` | Scoreboard |
+| `T` | Chat | `V` | Taunt |
+
+Most keys can be changed in **Options > Controls**.
+
+## Play with friends
+
+Open **SERVERS** in the main menu and host a game.
+
+- **Same network:** your game shows up in their server list.
+- **Over the internet:** use the built-in [playit.gg](https://playit.gg) tunnel and send them the invite link, with no port forwarding. The first time, run `setup_playit` from the game folder, start the tunnel in-game, then open the link it gives you and add a UDP tunnel to `127.0.0.1:27960`.
+
+Everyone needs the same game version. If friends can't connect, the host should run `allow_firewall_windows.bat` or `open_firewall_linux.sh`.
+
+![Customizing your fighter in the Armory](docs/screenshots/armory.jpg)
