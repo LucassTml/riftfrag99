@@ -1,4 +1,5 @@
 #include "net.h"
+#include "joincode.h"
 #include "map_arena.h"
 #include "physics.h"
 
@@ -13,7 +14,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -196,52 +199,184 @@ std::string localAddressSummary(SocketHandle probeSock, uint16_t port) {
     return out;
 }
 
-bool udpSendTo(SocketHandle sock, const void* data, size_t len, const sockaddr_in& dst) {
+// Game addresses are always kept in IPv6 form; IPv4 peers appear as ::ffff:a.b.c.d.
+using NetAddr = sockaddr_in6;
+
+// Set when the OS has no IPv6 at all and the game socket had to be opened as plain IPv4.
+std::atomic<bool> g_gameSocketIsV4{false};
+
+joincode::Endpoint toEndpoint(const NetAddr& a) {
+    joincode::Endpoint e;
+    std::memcpy(e.ip.data(), &a.sin6_addr, 16);
+    e.port = ntohs(a.sin6_port);
+    return e;
+}
+
+NetAddr toNetAddr(const joincode::Endpoint& e) {
+    NetAddr a{};
+    a.sin6_family = AF_INET6;
+    a.sin6_port = htons(e.port);
+    std::memcpy(&a.sin6_addr, e.ip.data(), 16);
+    return a;
+}
+
+NetAddr toNetAddr(const sockaddr_in& v4) {
+    return toNetAddr(joincode::makeV4(reinterpret_cast<const uint8_t*>(&v4.sin_addr), ntohs(v4.sin_port)));
+}
+
+bool rawSendTo(SocketHandle sock, const void* data, size_t len, const sockaddr* dst, size_t dstLen) {
     if (sock == INVALID_SOCK) return false;
 #ifdef _WIN32
     int sent = sendto(sock, reinterpret_cast<const char*>(data), static_cast<int>(len), 0,
-                      reinterpret_cast<const sockaddr*>(&dst), static_cast<int>(sizeof(dst)));
+                      dst, static_cast<int>(dstLen));
     return sent == static_cast<int>(len);
 #else
-    ssize_t sent = sendto(sock, data, len, 0,
-                          reinterpret_cast<const sockaddr*>(&dst), static_cast<socklen_t>(sizeof(dst)));
+    ssize_t sent = sendto(sock, data, len, 0, dst, static_cast<socklen_t>(dstLen));
     return sent == static_cast<ssize_t>(len);
 #endif
 }
 
-int udpRecvFrom(SocketHandle sock, void* buf, size_t maxLen, sockaddr_in& outFrom) {
+// For the IPv4-only LAN beacon sockets
+bool udpSendTo(SocketHandle sock, const void* data, size_t len, const sockaddr_in& dst) {
+    return rawSendTo(sock, data, len, reinterpret_cast<const sockaddr*>(&dst), sizeof(dst));
+}
+
+// For the game socket
+bool udpSendTo(SocketHandle sock, const void* data, size_t len, const NetAddr& dst) {
+    if (g_gameSocketIsV4) {
+        joincode::Endpoint e = toEndpoint(dst);
+        if (!e.isV4()) return false;
+        sockaddr_in v4{};
+        v4.sin_family = AF_INET;
+        v4.sin_port = dst.sin6_port;
+        std::memcpy(&v4.sin_addr, e.ip.data() + 12, 4);
+        return udpSendTo(sock, data, len, v4);
+    }
+    return rawSendTo(sock, data, len, reinterpret_cast<const sockaddr*>(&dst), sizeof(dst));
+}
+
+int udpRecvFrom(SocketHandle sock, void* buf, size_t maxLen, NetAddr& outFrom) {
     if (sock == INVALID_SOCK) return -1;
     std::memset(&outFrom, 0, sizeof(outFrom));
+    sockaddr_storage from{};
 #ifdef _WIN32
-    int fromLen = static_cast<int>(sizeof(outFrom));
+    int fromLen = static_cast<int>(sizeof(from));
     int n = recvfrom(sock, reinterpret_cast<char*>(buf), static_cast<int>(maxLen), 0,
-                     reinterpret_cast<sockaddr*>(&outFrom), &fromLen);
+                     reinterpret_cast<sockaddr*>(&from), &fromLen);
     if (n <= 0) {
         int err = WSAGetLastError();
         if (err == WSAEWOULDBLOCK || err == WSAECONNRESET) return 0;
         return -1;
     }
-    return n;
 #else
-    socklen_t fromLen = static_cast<socklen_t>(sizeof(outFrom));
-    ssize_t n = recvfrom(sock, buf, maxLen, 0,
-                         reinterpret_cast<sockaddr*>(&outFrom), &fromLen);
-    if (n < 0) {
+    socklen_t fromLen = static_cast<socklen_t>(sizeof(from));
+    ssize_t got = recvfrom(sock, buf, maxLen, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
+    if (got < 0) {
         if (errno == EWOULDBLOCK || errno == EAGAIN) return 0;
         return -1;
     }
-    return static_cast<int>(n);
+    int n = static_cast<int>(got);
 #endif
+    if (from.ss_family == AF_INET6) std::memcpy(&outFrom, &from, sizeof(outFrom));
+    else outFrom = toNetAddr(reinterpret_cast<const sockaddr_in&>(from));
+    return n;
 }
 
-bool sockaddrEqual(const sockaddr_in& a, const sockaddr_in& b) {
-    return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port;
+bool sockaddrEqual(const NetAddr& a, const NetAddr& b) {
+    return toEndpoint(a) == toEndpoint(b);
 }
 
-std::string sockaddrToIp(const sockaddr_in& addr) {
-    char buf[INET_ADDRSTRLEN] = {};
-    const char* res = inet_ntop(AF_INET, &addr.sin_addr, buf, sizeof(buf));
+std::string sockaddrToIp(const NetAddr& addr) {
+    char buf[INET6_ADDRSTRLEN] = {};
+    joincode::Endpoint e = toEndpoint(addr);
+    const char* res = e.isV4() ? inet_ntop(AF_INET, e.ip.data() + 12, buf, sizeof(buf))
+                               : inet_ntop(AF_INET6, e.ip.data(), buf, sizeof(buf));
     return res ? std::string(res) : std::string("0.0.0.0");
+}
+
+// True for home-network and VPN peers (IPv6: link-local fe80::/10 and unique-local fc00::/7).
+bool isNearbyPeer(const NetAddr& a) {
+    joincode::Endpoint e = toEndpoint(a);
+    if (e.isV4()) {
+        uint32_t ip = (static_cast<uint32_t>(e.ip[12]) << 24) | (static_cast<uint32_t>(e.ip[13]) << 16) |
+                      (static_cast<uint32_t>(e.ip[14]) << 8) | e.ip[15];
+        return isPrivateLan(ip) || isVpnLan(ip);
+    }
+    return (e.ip[0] & 0xFE) == 0xFC || (e.ip[0] == 0xFE && (e.ip[1] & 0xC0) == 0x80);
+}
+
+// UDP socket that talks both IPv4 and IPv6 (IPv4 only if the system has no IPv6).
+// port 0 picks any free port. Returns INVALID_SOCK on failure; bindFailed tells which step.
+SocketHandle openGameSocket(uint16_t port, bool& bindFailed) {
+    bindFailed = false;
+    SocketHandle sock = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock != INVALID_SOCK) {
+        int no = 0;
+        setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&no), sizeof(no));
+        sockaddr_in6 any{};
+        any.sin6_family = AF_INET6;
+        any.sin6_port = htons(port);
+        if (bind(sock, reinterpret_cast<const sockaddr*>(&any), sizeof(any)) == 0) {
+            g_gameSocketIsV4 = false;
+            return sock;
+        }
+        closeSocket(sock);
+    }
+    sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock == INVALID_SOCK) return INVALID_SOCK;
+    sockaddr_in any4{};
+    any4.sin_family = AF_INET;
+    any4.sin_port = htons(port);
+    any4.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(sock, reinterpret_cast<const sockaddr*>(&any4), sizeof(any4)) != 0) {
+        bindFailed = true;
+        closeSocket(sock);
+        return INVALID_SOCK;
+    }
+    g_gameSocketIsV4 = true;
+    return sock;
+}
+
+uint16_t localPortOf(SocketHandle sock) {
+    sockaddr_storage st{};
+#ifdef _WIN32
+    int len = static_cast<int>(sizeof(st));
+#else
+    socklen_t len = static_cast<socklen_t>(sizeof(st));
+#endif
+    if (getsockname(sock, reinterpret_cast<sockaddr*>(&st), &len) != 0) return 0;
+    if (st.ss_family == AF_INET6) return ntohs(reinterpret_cast<sockaddr_in6&>(st).sin6_port);
+    return ntohs(reinterpret_cast<sockaddr_in&>(st).sin_port);
+}
+
+// The STUN servers are looked up on a side thread so a slow DNS never freezes the menu.
+struct StunLookup {
+    std::mutex mutex;
+    std::vector<NetAddr> servers;
+};
+
+std::shared_ptr<StunLookup> startStunLookup() {
+    auto result = std::make_shared<StunLookup>();
+    std::thread([result] {
+        const std::pair<const char*, const char*> hosts[] = {
+            {"stun.l.google.com", "19302"}, {"stun.cloudflare.com", "3478"}};
+        for (const auto& h : hosts) {
+            for (int family : {AF_INET, AF_INET6}) {
+                addrinfo hints{};
+                hints.ai_family = family;
+                hints.ai_socktype = SOCK_DGRAM;
+                addrinfo* res = nullptr;
+                if (getaddrinfo(h.first, h.second, &hints, &res) != 0 || !res) continue;
+                NetAddr a{};
+                if (family == AF_INET6) std::memcpy(&a, res->ai_addr, sizeof(a));
+                else a = toNetAddr(*reinterpret_cast<sockaddr_in*>(res->ai_addr));
+                freeaddrinfo(res);
+                std::lock_guard<std::mutex> lock(result->mutex);
+                result->servers.push_back(a);
+            }
+        }
+    }).detach();
+    return result;
 }
 
 std::string trimString(const std::string& s) {
@@ -361,10 +496,10 @@ std::string extractPlayitClaimUrl(const std::string& cleanText) {
     return cleanText.substr(pos, end - pos);
 }
 
-// Supports IPv4 ("127.0.0.1"), hostnames ("myfriend.gl.at.ply.gg"),
+// Supports IPv4 ("127.0.0.1"), IPv6 ("[2001:db8::1]:27960"), hostnames ("myfriend.gl.at.ply.gg"),
 // optional "riftfrag://" invite links, and inline ":port" syntax.
-bool resolveHostIPv4(const std::string& rawHost, uint16_t defaultPort,
-                     sockaddr_in& outAddr, std::string& outCleanHost, uint16_t& outPort) {
+bool resolveHost(const std::string& rawHost, uint16_t defaultPort,
+                 NetAddr& outAddr, std::string& outCleanHost, uint16_t& outPort) {
     uint16_t fallbackPort = (defaultPort == 0) ? 27960 : defaultPort;
     std::string parsedHost;
     uint16_t parsedPort = fallbackPort;
@@ -381,7 +516,14 @@ bool resolveHostIPv4(const std::string& rawHost, uint16_t defaultPort,
     s = trimString(s);
 
     size_t firstColon = s.find(':');
-    if (firstColon != std::string::npos && s.find(':', firstColon + 1) == std::string::npos) {
+    size_t closeBracket = s.find(']');
+    if (!s.empty() && s[0] == '[' && closeBracket != std::string::npos) {
+        parsedHost = s.substr(1, closeBracket - 1);
+        if (closeBracket + 2 < s.size() && s[closeBracket + 1] == ':') {
+            long parsed = std::strtol(s.c_str() + closeBracket + 2, nullptr, 10);
+            if (parsed > 0 && parsed <= 65535) parsedPort = static_cast<uint16_t>(parsed);
+        }
+    } else if (firstColon != std::string::npos && s.find(':', firstColon + 1) == std::string::npos) {
         parsedHost = trimString(s.substr(0, firstColon));
         std::string portPart = trimString(s.substr(firstColon + 1));
         if (!portPart.empty()) {
@@ -395,19 +537,20 @@ bool resolveHostIPv4(const std::string& rawHost, uint16_t defaultPort,
     }
     if (parsedHost.empty()) parsedHost = "127.0.0.1";
 
-    addrinfo hints{};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    hints.ai_protocol = IPPROTO_UDP;
-
     std::string portStr = std::to_string(parsedPort);
     addrinfo* res = nullptr;
-    if (getaddrinfo(parsedHost.c_str(), portStr.c_str(), &hints, &res) != 0 || !res) {
-        return false;
+    for (int family : {AF_INET, AF_INET6}) {
+        addrinfo hints{};
+        hints.ai_family = family;
+        hints.ai_socktype = SOCK_DGRAM;
+        hints.ai_protocol = IPPROTO_UDP;
+        if (getaddrinfo(parsedHost.c_str(), portStr.c_str(), &hints, &res) == 0 && res) break;
+        res = nullptr;
     }
+    if (!res) return false;
 
-    std::memset(&outAddr, 0, sizeof(outAddr));
-    std::memcpy(&outAddr, res->ai_addr, sizeof(sockaddr_in));
+    if (res->ai_family == AF_INET6) std::memcpy(&outAddr, res->ai_addr, sizeof(outAddr));
+    else outAddr = toNetAddr(*reinterpret_cast<sockaddr_in*>(res->ai_addr));
     outCleanHost = parsedHost;
     outPort = parsedPort;
     freeaddrinfo(res);
@@ -583,11 +726,18 @@ constexpr double PEER_TIMEOUT_SEC = 6.0;
 constexpr double REJOIN_REPLACE_SEC = 2.5; // silent this long + same name rejoined = the old one is gone
 constexpr float CONNECT_RETRY_INTERVAL = 0.35f;
 constexpr float CONNECT_TIMEOUT_SEC = 4.0f;
+constexpr float CODE_WAIT_TIMEOUT_SEC = 300.0f;   // friend waits this long for the host to paste their code
+constexpr float PUNCH_INTERVAL = 0.25f;
+constexpr double HOST_PUNCH_SECONDS = 90.0;
+constexpr double STUN_KEEPALIVE_SECONDS = 15.0;   // keeps the router mapping behind our code alive
+constexpr size_t MAX_CANDIDATES = 8;
 constexpr float LAN_EXPIRE_SEC = 4.0f;
 
 enum MsgType : uint8_t {
     PKT_LAN_BEACON  = 1,
     PKT_JOIN_REQ    = 2,
+    PKT_PUNCH       = 200, // "can you hear me?" sent to open routers for join codes
+    PKT_PUNCH_ACK   = 201,
     PKT_JOIN_ACK    = 3,
     PKT_INPUT       = 4,
     PKT_SNAPSHOT    = 5,
@@ -1019,7 +1169,7 @@ struct PendingInputRing {
 // instead of both waiting for the next rendered frame.
 struct RxPacket {
     double time = 0.0;
-    sockaddr_in from{};
+    NetAddr from{};
     std::vector<uint8_t> data;
 };
 
@@ -1060,15 +1210,16 @@ private:
             tv.tv_usec = 20000;
             if (select(static_cast<int>(sock_) + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
             for (int i = 0; i < 64; ++i) {
-                sockaddr_in from{};
+                NetAddr from{};
                 int n = udpRecvFrom(sock_, buf.data(), buf.size(), from);
                 if (n <= 0) break;
-                if (!hasValidMagic(buf.data(), n)) continue;
+                const bool stun = joincode::isStunResponse(buf.data(), n);
+                if (!stun && !hasValidMagic(buf.data(), n)) continue;
                 RxPacket p;
                 p.time = monotonicSeconds();
                 p.from = from;
                 p.data.assign(buf.begin(), buf.begin() + n);
-                if (buf[4] == PKT_PING && n >= static_cast<int>(sizeof(PktPingPong))) {
+                if (!stun && buf[4] == PKT_PING && n >= static_cast<int>(sizeof(PktPingPong))) {
                     buf[4] = PKT_PONG;
                     udpSendTo(sock_, buf.data(), sizeof(PktPingPong), from);
                 }
@@ -1089,6 +1240,9 @@ private:
 void setLowLatency(SocketHandle sock) {
     int tos = 0xB8; // DSCP EF
     setsockopt(sock, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof(tos));
+#ifdef IPV6_TCLASS
+    setsockopt(sock, IPPROTO_IPV6, IPV6_TCLASS, reinterpret_cast<const char*>(&tos), sizeof(tos));
+#endif
 }
 
 struct QueuedCmd {
@@ -1115,7 +1269,7 @@ struct InterpTrack {
 };
 
 struct ClientPeer {
-    sockaddr_in addr{};
+    NetAddr addr{};
     bool autoSwitch = true;
     int fighterId = -1;
     int team = 0;
@@ -1212,8 +1366,112 @@ struct NetManager::Impl {
     std::string hostTauntText;
     std::unordered_map<int, float> hostPrevTauntTimer;
 
+    // Join codes (direct connections through home routers)
+    std::shared_ptr<StunLookup> stunLookup;   // non-null while a code is wanted
+    joincode::StunId stunId{};
+    std::vector<joincode::Endpoint> publicEndpoints; // what STUN servers see: at most one v4 and one v6
+    double codeStarted = 0.0;
+    double lastStunSend = 0.0;
+    struct PunchTarget { std::vector<NetAddr> addrs; double until = 0.0; bool reached = false; };
+    std::vector<PunchTarget> punchTargets;    // host: friends being let in
+    std::vector<NetAddr> candidates;          // friend: the host's possible addresses
+    bool probing = false;
+    double lastPunchSend = 0.0;
+    std::string notice;
+    double noticeUntil = 0.0;
+
+    void setNotice(const std::string& text, double seconds) {
+        notice = text;
+        noticeUntil = monotonicSeconds() + seconds;
+    }
+
+    void resetCodeState() {
+        stunLookup.reset();
+        publicEndpoints.clear();
+        punchTargets.clear();
+        candidates.clear();
+        probing = false;
+        notice.clear();
+    }
+
+    void beginCode() {
+        if (stunLookup) return;
+        std::random_device rd;
+        for (auto& b : stunId) b = static_cast<uint8_t>(rd());
+        stunLookup = startStunLookup();
+        codeStarted = monotonicSeconds();
+        lastStunSend = 0.0;
+    }
+
+    void tickStun() {
+        if (!stunLookup) return;
+        const double now = monotonicSeconds();
+        const bool gathering = now - codeStarted < 3.0;
+        if (now - lastStunSend < (gathering ? 0.4 : STUN_KEEPALIVE_SECONDS)) return;
+        std::vector<NetAddr> servers;
+        {
+            std::lock_guard<std::mutex> lock(stunLookup->mutex);
+            servers = stunLookup->servers;
+        }
+        if (servers.empty()) return;
+        lastStunSend = now;
+        const auto req = joincode::stunRequest(stunId);
+        for (const auto& server : servers) udpSendTo(gameSock, req.data(), req.size(), server);
+    }
+
+    void onStunResponse(const uint8_t* data, int n) {
+        joincode::Endpoint e;
+        if (!stunLookup || !joincode::parseStunResponse(data, n, stunId, e)) return;
+        for (auto& have : publicEndpoints) {
+            if (have.isV4() == e.isV4()) return;
+        }
+        publicEndpoints.push_back(e);
+    }
+
+    // The code is shown once both address families answered, or after a short wait for whichever did.
+    std::string currentCode() {
+        if (!stunLookup || gameSock == INVALID_SOCK) return {};
+        const double waited = monotonicSeconds() - codeStarted;
+        if (publicEndpoints.size() < 2 && waited < 2.5) return {};
+        joincode::Code code;
+        code.isReply = netRole == NetRole::Client;
+        code.endpoints = publicEndpoints;
+        std::vector<LocalIface> ifs = listLocalIfaces(gameSock); // same-house friends use this one
+        if (!ifs.empty()) {
+            uint32_t be = htonl(ifs[0].ip);
+            code.endpoints.push_back(joincode::makeV4(reinterpret_cast<const uint8_t*>(&be), localPortOf(gameSock)));
+        }
+        if (code.endpoints.empty()) return {};
+        return joincode::encode(code);
+    }
+
+    void sendPunch(const NetAddr& dst, uint8_t type) {
+        uint8_t pkt[6] = {};
+        fillMagic(pkt);
+        pkt[4] = type;
+        udpSendTo(gameSock, pkt, sizeof(pkt), dst);
+    }
+
+    void tickPunch() {
+        const double now = monotonicSeconds();
+        if (now - lastPunchSend < PUNCH_INTERVAL) return;
+        lastPunchSend = now;
+        if (probing) {
+            for (const auto& a : candidates) sendPunch(a, PKT_PUNCH);
+        }
+        for (auto it = punchTargets.begin(); it != punchTargets.end();) {
+            if (now < it->until) {
+                for (const auto& a : it->addrs) sendPunch(a, PKT_PUNCH);
+                ++it;
+                continue;
+            }
+            if (!it->reached) setNotice("COULD NOT REACH THAT FRIEND - THEIR ROUTER OR YOURS IS BLOCKING IT", 12.0);
+            it = punchTargets.erase(it);
+        }
+    }
+
     // Client state
-    sockaddr_in serverAddr{};
+    NetAddr serverAddr{};
     std::string serverIpStr;
     uint16_t serverPort = 27960;
     bool connecting = false;
@@ -1553,7 +1811,7 @@ struct NetManager::Impl {
         }
     }
 
-    void sendJoinAck(const GameState& gs, const sockaddr_in& dst, int8_t assignedId) {
+    void sendJoinAck(const GameState& gs, const NetAddr& dst, int8_t assignedId) {
         PktJoinAck ack{};
         fillMagic(ack.magic);
         ack.msgType = PKT_JOIN_ACK;
@@ -1568,7 +1826,7 @@ struct NetManager::Impl {
         udpSendTo(gameSock, &ack, sizeof(ack), dst);
     }
 
-    void sendJoinReject(const sockaddr_in& dst, const std::string& reason) {
+    void sendJoinReject(const NetAddr& dst, const std::string& reason) {
         PktJoinReject rej{};
         fillMagic(rej.magic);
         rej.msgType = PKT_JOIN_REJECT;
@@ -1597,7 +1855,7 @@ struct NetManager::Impl {
         udpSendTo(gameSock, &req, sizeof(req), serverAddr);
     }
 
-    void sendDisconnectPkt(const sockaddr_in& dst, uint8_t reason) {
+    void sendDisconnectPkt(const NetAddr& dst, uint8_t reason) {
         PktDisconnect pkt{};
         fillMagic(pkt.magic);
         pkt.msgType = PKT_DISCONNECT;
@@ -2179,8 +2437,7 @@ struct NetManager::Impl {
         // Customize per-client input ACK, RTT echo & combat counters and send
         for (const auto& peer : clients) {
             // LAN and VPN (Radmin etc.) peers get full 60 Hz snapshots; other internet peers get 30 Hz
-            uint32_t peerIp = ntohl(peer.addr.sin_addr.s_addr);
-            if (!isPrivateLan(peerIp) && !isVpnLan(peerIp) && (snapTick & 1u)) continue;
+            if (!isNearbyPeer(peer.addr) && (snapTick & 1u)) continue;
             hdr.lastAckInputSeq = peer.lastInputSeq;
             hdr.echoClientTimeMs = peer.lastClientTimeMs;
             const Fighter* pf = gs.getFighterById(peer.fighterId);
@@ -3170,7 +3427,14 @@ void NetManager::parseInviteLink(const std::string& raw, std::string& outHost, u
     s = trimString(s);
 
     size_t firstColon = s.find(':');
-    if (firstColon != std::string::npos && s.find(':', firstColon + 1) == std::string::npos) {
+    size_t closeBracket = s.find(']');
+    if (!s.empty() && s[0] == '[' && closeBracket != std::string::npos) {
+        outHost = s.substr(1, closeBracket - 1);
+        if (closeBracket + 2 < s.size() && s[closeBracket + 1] == ':') {
+            long parsed = std::strtol(s.c_str() + closeBracket + 2, nullptr, 10);
+            if (parsed > 0 && parsed <= 65535) outPort = static_cast<uint16_t>(parsed);
+        }
+    } else if (firstColon != std::string::npos && s.find(':', firstColon + 1) == std::string::npos) {
         outHost = trimString(s.substr(0, firstColon));
         std::string portPart = trimString(s.substr(firstColon + 1));
         if (!portPart.empty()) {
@@ -3512,9 +3776,11 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     }
 
     uint16_t bindPort = (port == 0) ? 27960 : port;
-    SocketHandle sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    bool bindFailed = false;
+    SocketHandle sock = openGameSocket(bindPort, bindFailed);
     if (sock == INVALID_SOCK) {
-        impl_->status = "FAILED TO CREATE UDP SOCKET";
+        impl_->status = bindFailed ? "PORT " + std::to_string(bindPort) + " ALREADY IN USE"
+                                   : std::string("FAILED TO CREATE UDP SOCKET");
         gs.netStatusMsg = impl_->status;
         return false;
     }
@@ -3525,18 +3791,6 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
     if (!setNonBlocking(sock)) {
         closeSocket(sock);
         impl_->status = "FAILED TO SET NON-BLOCKING";
-        gs.netStatusMsg = impl_->status;
-        return false;
-    }
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(bindPort);
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-
-    if (bind(sock, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0) {
-        closeSocket(sock);
-        impl_->status = "PORT " + std::to_string(bindPort) + " ALREADY IN USE";
         gs.netStatusMsg = impl_->status;
         return false;
     }
@@ -3589,6 +3843,14 @@ bool NetManager::startHost(GameState& gs, uint16_t port, const std::string& serv
 }
 
 bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t port) {
+    joincode::Code code;
+    const bool byCode = joincode::looksLikeCode(ip);
+    if (byCode && (!joincode::decode(ip, code) || code.isReply)) {
+        impl_->status = code.isReply ? "THAT IS A FRIEND'S REPLY CODE - ONLY THE HOST PASTES IT"
+                                     : "THAT CODE IS DAMAGED OR INCOMPLETE - COPY IT AGAIN";
+        gs.netStatusMsg = impl_->status;
+        return false;
+    }
     if (!initSockets()) {
         gs.netStatusMsg = impl_->status;
         return false;
@@ -3598,18 +3860,19 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
         disconnect(gs);
     }
 
-    sockaddr_in targetAddr{};
+    NetAddr targetAddr{};
     std::string cleanHost;
     uint16_t resolvedPort = port;
-    if (!resolveHostIPv4(ip, port, targetAddr, cleanHost, resolvedPort)) {
+    if (!byCode && !resolveHost(ip, port, targetAddr, cleanHost, resolvedPort)) {
         impl_->status = "CANNOT RESOLVE HOST: " + trimString(ip);
         gs.netStatusMsg = impl_->status;
         return false;
     }
 
-    SocketHandle sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    bool bindFailed = false;
+    SocketHandle sock = openGameSocket(0, bindFailed);
     if (sock == INVALID_SOCK) {
-        impl_->status = "FAILED TO CREATE CLIENT SOCKET";
+        impl_->status = bindFailed ? "CLIENT SOCKET BIND FAILED" : "FAILED TO CREATE CLIENT SOCKET";
         gs.netStatusMsg = impl_->status;
         return false;
     }
@@ -3622,16 +3885,6 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     }
 
     disableUdpConnReset(sock);
-    sockaddr_in localAddr{};
-    localAddr.sin_family = AF_INET;
-    localAddr.sin_port = htons(0);
-    localAddr.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(sock, reinterpret_cast<const sockaddr*>(&localAddr), sizeof(localAddr)) != 0) {
-        closeSocket(sock);
-        impl_->status = "CLIENT SOCKET BIND FAILED";
-        gs.netStatusMsg = impl_->status;
-        return false;
-    }
 
     setLowLatency(sock);
     impl_->gameSock = sock;
@@ -3688,6 +3941,14 @@ bool NetManager::connectToServer(GameState& gs, const std::string& ip, uint16_t 
     gs.currentPingMs = 0;
     gs.clientPredErr = 0.0f;
 
+    if (byCode) {
+        for (const auto& e : code.endpoints) impl_->candidates.push_back(toNetAddr(e));
+        impl_->probing = true;
+        impl_->beginCode();
+        impl_->status = "PREPARING YOUR REPLY CODE...";
+        gs.netStatusMsg = impl_->status;
+        return true;
+    }
     impl_->sendJoinRequest(gs);
 
     impl_->status = "CONNECTING TO " + cleanHost + ":" + std::to_string(resolvedPort) + "...";
@@ -3724,6 +3985,7 @@ void NetManager::disconnect(GameState& gs) {
 
     impl_->rx.stop();
     closeSocket(impl_->gameSock);
+    impl_->resetCodeState();
     impl_->clients.clear();
     impl_->pendingInputs.clear();
     impl_->predAccum = 0.0f;
@@ -3785,7 +4047,7 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
 
     if (impl_->discoverySock != INVALID_SOCK) {
         uint8_t buf[512];
-        sockaddr_in from{};
+        NetAddr from{};
         for (int iter = 0; iter < 64; ++iter) {
             int n = udpRecvFrom(impl_->discoverySock, buf, sizeof(buf), from);
             if (n <= 0) break;
@@ -3858,16 +4120,35 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
         impl_->ensurePeerFighterInGameState(gs, peer);
     }
 
+    impl_->tickStun();
+    impl_->tickPunch();
+
     // Drain incoming packets from remote clients
     RxPacket rxPkt;
     for (int iter = 0; iter < 256 && impl_->rx.pop(rxPkt); ++iter) {
         const uint8_t* buf = rxPkt.data.data();
         const int n = static_cast<int>(rxPkt.data.size());
-        const sockaddr_in& from = rxPkt.from;
+        const NetAddr& from = rxPkt.from;
+
+        if (joincode::isStunResponse(buf, n)) {
+            impl_->onStunResponse(buf, n);
+            continue;
+        }
 
         uint8_t msgType = buf[4];
 
-        if (msgType == PKT_JOIN_REQ && n >= 5 + 12) {
+        if (msgType == PKT_PUNCH) {
+            impl_->sendPunch(from, PKT_PUNCH_ACK);
+        } else if (msgType == PKT_PUNCH_ACK) {
+            for (auto& t : impl_->punchTargets) {
+                for (const auto& a : t.addrs) {
+                    if (sockaddrEqual(a, from) && !t.reached) {
+                        t.reached = true;
+                        impl_->setNotice("FRIEND REACHED - THEY ARE JOINING", 6.0);
+                    }
+                }
+            }
+        } else if (msgType == PKT_JOIN_REQ && n >= 5 + 12) {
             // Check protocol version BEFORE parsing the rest of the join struct
             std::string reqVer = trimString(readStrFixed(reinterpret_cast<const char*>(buf + 5), 12));
             if (reqVer != NET_PROTOCOL_VERSION) {
@@ -4132,6 +4413,7 @@ void NetManager::hostPostSim(GameState& gs, float dt) {
         impl_->localAddrClock -= dt;
         impl_->status = "HOSTING " + impl_->localAddrText + " (" + std::to_string(impl_->clients.size()) + " CLIENTS)";
     }
+    if (monotonicSeconds() < impl_->noticeUntil) impl_->status = impl_->notice;
     gs.netStatusMsg = impl_->status;
 }
 
@@ -4147,7 +4429,22 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
     double now = monotonicSeconds();
 
     // 1. Connection handshake retries
-    if (impl_->connecting && !impl_->connected) {
+    impl_->tickStun();
+    if (impl_->connecting && !impl_->connected && impl_->probing) {
+        // Joining by code: knock on every address until the host answers (after pasting our code)
+        impl_->connectElapsed += frameDt;
+        impl_->tickPunch();
+        impl_->status = impl_->currentCode().empty()
+                            ? "PREPARING YOUR REPLY CODE..."
+                            : "REPLY CODE COPIED - SEND IT TO THE HOST AND WAIT ON THIS SCREEN";
+        gs.netStatusMsg = impl_->status;
+        if (impl_->connectElapsed >= CODE_WAIT_TIMEOUT_SEC) {
+            disconnect(gs);
+            impl_->status = "COULD NOT CONNECT DIRECTLY - TRY NEW CODES, OR USE TAILSCALE";
+            gs.netStatusMsg = impl_->status;
+            return false;
+        }
+    } else if (impl_->connecting && !impl_->connected) {
         impl_->connectElapsed += frameDt;
         impl_->joinRetryTimer += frameDt;
         if (impl_->joinRetryTimer >= CONNECT_RETRY_INTERVAL) {
@@ -4256,7 +4553,38 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
     for (int iter = 0; iter < 256 && impl_->rx.pop(rxPkt); ++iter) {
         const uint8_t* buf = rxPkt.data.data();
         const int n = static_cast<int>(rxPkt.data.size());
-        if (!sockaddrEqual(rxPkt.from, impl_->serverAddr)) continue;
+        if (joincode::isStunResponse(buf, n)) {
+            impl_->onStunResponse(buf, n);
+            continue;
+        }
+        if (buf[4] == PKT_PUNCH || buf[4] == PKT_PUNCH_ACK) {
+            if (buf[4] == PKT_PUNCH) {
+                impl_->sendPunch(rxPkt.from, PKT_PUNCH_ACK);
+                // The host may reach us from an address its code did not list: try that one too
+                bool known = false;
+                for (const auto& a : impl_->candidates) known = known || sockaddrEqual(a, rxPkt.from);
+                if (impl_->probing && !known && impl_->candidates.size() < MAX_CANDIDATES) {
+                    impl_->candidates.push_back(rxPkt.from);
+                }
+            } else if (impl_->probing) {
+                // First address that answered us wins; join through it like a normal address
+                for (const auto& a : impl_->candidates) {
+                    if (!sockaddrEqual(a, rxPkt.from)) continue;
+                    impl_->serverAddr = rxPkt.from;
+                    impl_->serverIpStr = sockaddrToIp(rxPkt.from);
+                    impl_->serverPort = ntohs(rxPkt.from.sin6_port);
+                    impl_->probing = false;
+                    impl_->connectElapsed = 0.0f;
+                    impl_->joinRetryTimer = 0.0f;
+                    impl_->sendJoinRequest(gs);
+                    impl_->status = "HOST FOUND - JOINING...";
+                    gs.netStatusMsg = impl_->status;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (impl_->probing || !sockaddrEqual(rxPkt.from, impl_->serverAddr)) continue;
 
         uint8_t msgType = buf[4];
         if (msgType == PKT_JOIN_REJECT && n >= 6) {
@@ -4392,6 +4720,40 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
     }
 
     return mapChanged;
+}
+
+void NetManager::beginJoinCode() {
+    if (impl_->netRole == NetRole::Host && impl_->gameSock != INVALID_SOCK) impl_->beginCode();
+}
+
+std::string NetManager::joinCode() const {
+    return impl_ ? impl_->currentCode() : std::string();
+}
+
+bool NetManager::addFriendCode(GameState& gs, const std::string& text) {
+    joincode::Code code;
+    if (impl_->netRole != NetRole::Host) return false;
+    const bool ok = joincode::decode(text, code);
+    if (!ok || !code.isReply) {
+        impl_->setNotice(ok ? "THAT IS YOUR OWN JOIN CODE - PASTE THE REPLY CODE YOUR FRIEND SENT"
+                            : "NO VALID CODE IN THE CLIPBOARD - COPY YOUR FRIEND'S CODE FIRST", 8.0);
+        gs.netStatusMsg = impl_->notice;
+        return false;
+    }
+    impl_->beginCode();
+    Impl::PunchTarget target;
+    for (const auto& e : code.endpoints) target.addrs.push_back(toNetAddr(e));
+    target.until = monotonicSeconds() + HOST_PUNCH_SECONDS;
+    if (impl_->punchTargets.size() >= MAX_CANDIDATES) impl_->punchTargets.erase(impl_->punchTargets.begin());
+    impl_->punchTargets.push_back(std::move(target));
+    impl_->setNotice("CONNECTING YOUR FRIEND...", 6.0);
+    gs.netStatusMsg = impl_->notice;
+    return true;
+}
+
+void NetManager::showNotice(GameState& gs, const std::string& text) {
+    impl_->setNotice(text, 6.0);
+    gs.netStatusMsg = text;
 }
 
 NetRole NetManager::role() const {

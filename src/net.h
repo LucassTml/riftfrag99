@@ -36,6 +36,14 @@ public:
     // Client tick: runs 120 Hz client-side movement prediction + quiet server reconciliation!
     bool clientUpdate(GameState& gs, const PlayerInput& localInput, float dt);
 
+    // Join codes: direct connection through home routers, no port forwarding.
+    // A friend joins by passing the host's code to connectToServer(), then the host
+    // passes the friend's reply code to addFriendCode().
+    void beginJoinCode();           // host: start preparing our code
+    std::string joinCode() const;   // our code (host or reply), empty until ready
+    bool addFriendCode(GameState& gs, const std::string& text);
+    void showNotice(GameState& gs, const std::string& text); // short message in the status line
+
     NetRole role() const;
     int connectedClientCount() const;
     int estimatedPingMs() const;

@@ -999,6 +999,8 @@ struct CrosshairConfig {
 // Mouse-Clickable UI Action IDs
 // ============================================================================
 
+constexpr int NET_HELP_PAGES = 6;
+
 enum UIAction : int {
     UIA_NONE = 0,
     // Title Screen
@@ -1087,6 +1089,10 @@ enum UIAction : int {
     UIA_SRV_EDIT_IP,
     UIA_SRV_JOIN_IP,
     UIA_SRV_PASTE_JOIN,
+    UIA_SRV_FRIEND_CODE,
+    UIA_HELP_OPEN,
+    UIA_HELP_CLOSE,
+    UIA_HELP_TAB_BASE, // +0..NET_HELP_PAGES-1
     UIA_SRV_ROW_BASE = 420, // +0..15
 
     UIA_LOBBY_START = 440,
@@ -1502,6 +1508,7 @@ struct GameState {
     std::string netStatusMsg;
     std::string playitInviteAddr;
     bool playitRunning = false;
+    int netHelpPage = -1; // "how to connect" screen over the server browser or lobby; -1 = closed
     int currentPingMs = 0;
     float clientPredErr = 0.0f; // diagnostic for net graph
     std::string updateStatusMsg;

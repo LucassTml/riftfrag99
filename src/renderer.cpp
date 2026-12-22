@@ -6877,6 +6877,107 @@ struct Renderer::Impl {
     // Online Multiplayer Server Browser Screen Overlay (1-Click Playit.gg + Copy/Paste!)
     // ------------------------------------------------------------------------
 
+    // "How to connect" guide, drawn instead of the server browser or lobby so their buttons are not clickable.
+    void renderNetHelp(const GameState& gs, int W, int H) {
+        struct Page { const char* tab; const char* title; const char* lines[14]; };
+        static const Page pages[NET_HELP_PAGES] = {
+            {"CODE", "JOIN WITH A CODE  (INTERNET, NOTHING TO INSTALL)", {
+                "HOST:",
+                " 1. SERVERS > HOST NOW.",
+                " 2. IN THE LOBBY PRESS [C] TO COPY YOUR CODE. SEND IT TO FRIENDS.",
+                "FRIEND:",
+                " 3. COPY THE CODE, THEN SERVERS > PASTE & JOIN.",
+                " 4. A REPLY CODE IS COPIED. SEND IT TO THE HOST AND WAIT.",
+                "HOST:",
+                " 5. COPY THE REPLY AND PRESS [F]. ONE REPLY PER FRIEND.",
+                "    DURING A MATCH: COPY IT AND TYPE /FRIEND IN CHAT.",
+                "",
+                "IF IT FAILS, TRY NEW CODES ONCE, THEN USE ANOTHER METHOD.",
+                "THE CODE HOLDS YOUR IP ADDRESS: SEND IT ONLY TO FRIENDS."}},
+            {"IPV6", "IPV6  (USED BY THE CODE AUTOMATICALLY)", {
+                "IPV6 GIVES EVERY DEVICE ITS OWN ADDRESS, SO IT CAN WORK",
+                "EVEN WHEN YOUR PROVIDER SHARES ONE IPV4 ADDRESS (CGNAT).",
+                "",
+                "YOU AND YOUR FRIEND BOTH NEED IT. CHECK AT TEST-IPV6.COM",
+                "THERE IS NOTHING TO TURN ON: FOLLOW THE CODE TAB.",
+                "",
+                "ADVANCED, WITHOUT A CODE:",
+                " JOIN  [HOST-IPV6-ADDRESS]:27960  IN THE IP BOX.",
+                " THE HOST'S ROUTER AND FIREWALL MUST ALLOW UDP 27960 IN."}},
+            {"WI-FI", "SAME WI-FI OR CABLE  (LAN)", {
+                "1. EVERYONE CONNECTS TO THE SAME ROUTER.",
+                "2. HOST: SERVERS > HOST NOW.",
+                "3. FRIENDS: OPEN SERVERS AND CLICK THE GAME IN THE LIST.",
+                "",
+                "NOT LISTED? TYPE THE ADDRESS SHOWN IN THE HOST'S LOBBY",
+                "INTO THE IP BOX AND PRESS [J]."}},
+            {"RADMIN", "RADMIN VPN  (WINDOWS ONLY)", {
+                "1. EVERYONE INSTALLS RADMIN VPN.",
+                "2. ONE PERSON CREATES A NETWORK, THE OTHERS JOIN IT.",
+                "3. HOST: SERVERS > HOST NOW.",
+                "4. FRIENDS: TYPE THE HOST'S RADMIN IP (STARTS WITH 26.)",
+                "   FOLLOWED BY :27960 AND PRESS [J].",
+                "",
+                "HAMACHI WORKS THE SAME WAY WITH ITS OWN ADDRESS."}},
+            {"TAILSCALE", "TAILSCALE  (WINDOWS AND LINUX)", {
+                "1. EVERYONE INSTALLS TAILSCALE AND SIGNS IN.",
+                "2. THE HOST SHARES THEIR COMPUTER WITH EACH FRIEND",
+                "   (TAILSCALE ADMIN PAGE > MACHINES > SHARE).",
+                "3. HOST: SERVERS > HOST NOW.",
+                "4. FRIENDS: TYPE THE HOST'S TAILSCALE IP (STARTS WITH 100.)",
+                "   FOLLOWED BY :27960 AND PRESS [J].",
+                "",
+                "THE GAME DOES NOT APPEAR IN THE LIST: TYPE THE ADDRESS."}},
+            {"PLAYIT", "PLAYIT.GG RELAY  (FRIENDS INSTALL NOTHING, CAN ADD LAG)", {
+                "ONLY THE HOST SETS IT UP:",
+                "1. GET THE PROGRAM FROM PLAYIT.GG AND RUN IT.",
+                "2. OPEN THE LINK IT SHOWS AND ADD THE COMPUTER TO YOUR ACCOUNT.",
+                "3. ADD A UDP TUNNEL TO 127.0.0.1 PORT 27960.",
+                "4. HOST NOW, THEN SEND FRIENDS THE TUNNEL'S ADDRESS.",
+                "5. FRIENDS COPY IT AND CLICK PASTE & JOIN.",
+                "",
+                "THE 1-CLICK PLAYIT BUTTON RUNS THE PROGRAM FOR YOU",
+                "AFTER SETUP_PLAYIT IN THE GAME FOLDER."}},
+        };
+        const float s = uiScale(W, H);
+        const float wf = static_cast<float>(W);
+        const float hf = static_cast<float>(H);
+        const float cx = wf * 0.5f;
+        const int cur = std::clamp(gs.netHelpPage, 0, NET_HELP_PAGES - 1);
+
+        drawTextCentered(cx, 14.0f * s, 2.8f * s, "HOW TO CONNECT", 0.30f, 0.94f, 1.0f);
+        const float panelW = std::min(wf - 50.0f * s, 920.0f * s);
+        const float px = cx - panelW * 0.5f;
+        const float tabW = (panelW - 8.0f * s * (NET_HELP_PAGES - 1)) / NET_HELP_PAGES;
+        for (int i = 0; i < NET_HELP_PAGES; ++i) {
+            drawButton(px + i * (tabW + 8.0f * s), 56.0f * s, tabW, 34.0f * s, UIA_HELP_TAB_BASE + i, pages[i].tab, 1.12f * s,
+                       i == cur ? Vec3{0.26f, 0.18f, 0.04f} : Vec3{0.08f, 0.14f, 0.22f},
+                       i == cur ? Vec3{1.0f, 0.84f, 0.22f} : Vec3{0.28f, 0.88f, 1.0f},
+                       i == cur ? Vec3{1.0f, 0.94f, 0.38f} : Vec3{0.84f, 0.96f, 1.0f}, i == cur);
+        }
+
+        const float boxY = 100.0f * s;
+        const float boxH = 420.0f * s;
+        drawRect(px, boxY, panelW, boxH, 0.04f, 0.05f, 0.10f, 0.95f);
+        drawRectOutline(px, boxY, panelW, boxH, 1.8f * s, 0.28f, 0.92f, 1.0f, 0.85f);
+        drawText(px + 18.0f * s, boxY + 16.0f * s, 1.30f * s, pages[cur].title, 1.0f, 0.86f, 0.24f);
+        float y = boxY + 52.0f * s;
+        for (const char* line : pages[cur].lines) {
+            if (line) drawText(px + 18.0f * s, y, 1.10f * s, line, 0.86f, 0.94f, 1.0f);
+            y += 24.0f * s;
+        }
+        drawText(px + 18.0f * s, boxY + boxH - 46.0f * s, 0.95f * s,
+                 "EVERYONE NEEDS THE SAME GAME VERSION.", 0.45f, 1.0f, 0.72f);
+        drawText(px + 18.0f * s, boxY + boxH - 26.0f * s, 0.95f * s,
+                 "BLOCKED? WIN: allow_firewall_windows.bat  LINUX: ./open_firewall_linux.sh", 1.0f, 0.78f, 0.45f);
+
+        const float backW = 320.0f * s;
+        const float backH = 36.0f * s;
+        drawButton(cx - backW * 0.5f, hf - backH - 10.0f * s, backW, backH, UIA_HELP_CLOSE,
+                   "[ESC] CLOSE HELP", 1.26f * s,
+                   {0.08f, 0.14f, 0.22f}, {0.26f, 0.90f, 1.0f}, {0.82f, 0.96f, 1.0f}, false);
+    }
+
     void renderServersOverlay(const GameState& gs, int W, int H, float t) {
         const float s = uiScale(W, H);
         const float wf = static_cast<float>(W);
@@ -6884,8 +6985,11 @@ struct Renderer::Impl {
         const float cx = wf * 0.5f;
 
         drawRect(0.0f, 0.0f, wf, hf, 0.02f, 0.02f, 0.06f, 0.80f);
+        if (gs.netHelpPage >= 0) { renderNetHelp(gs, W, H); return; }
 
         // Top Header
+        drawButton(wf - 150.0f * s, hf - 44.0f * s, 138.0f * s, 30.0f * s, UIA_HELP_OPEN, "[F1] HELP", 1.15f * s,
+                   {0.26f, 0.18f, 0.04f}, {1.0f, 0.84f, 0.22f}, {1.0f, 0.94f, 0.38f}, false);
         drawTextCentered(cx, 14.0f * s, 2.8f * s, "ONLINE ARENA // SERVER BROWSER", 0.30f, 0.94f, 1.0f);
         drawRect(cx - 320.0f * s, 44.0f * s, 640.0f * s, 2.0f * s, 0.24f, 0.86f, 1.0f, 0.85f);
 
@@ -6956,7 +7060,7 @@ struct Renderer::Impl {
             drawRect(px, curY, panelW, h, 0.04f, 0.05f, 0.10f, 0.93f);
             drawRectOutline(px, curY, panelW, h, 1.8f * s, 0.28f, 0.92f, 1.0f, 0.85f);
 
-            drawText(px + 16.0f * s, curY + 10.0f * s, 1.32f * s, "JOIN FRIEND (INTERNET / PLAYIT.GG / LAN)", 0.30f, 0.95f, 1.0f);
+            drawText(px + 16.0f * s, curY + 10.0f * s, 1.32f * s, "JOIN FRIEND (CODE / IP / PLAYIT.GG / LAN)", 0.30f, 0.95f, 1.0f);
 
             float boxY = curY + 34.0f * s;
             float ipW = panelW - 384.0f * s;
@@ -7001,7 +7105,7 @@ struct Renderer::Impl {
                 drawTextCentered(cx, rowY + 28.0f * s, 1.22f * s,
                                  "SCANNING LAN FOR RIFTFRAG SERVERS...", 0.55f, 0.88f, 0.98f, pulse);
                 drawTextCentered(cx, rowY + 54.0f * s, 1.02f * s,
-                                 "CLICK [HOST NOW], [1-CLICK PLAYIT.GG], OR [PASTE & JOIN] ABOVE!", 0.68f, 0.76f, 0.88f);
+                                 "CLICK [HOST NOW], OR COPY A FRIEND'S CODE AND CLICK [PASTE & JOIN]!", 0.68f, 0.76f, 0.88f);
             } else {
                 int maxRows = std::min(8, std::max(1, static_cast<int>((h - 68.0f * s) / (27.0f * s))));
                 int count = std::min<int>(static_cast<int>(gs.discoveredServers.size()), maxRows);
@@ -7073,6 +7177,9 @@ struct Renderer::Impl {
         const bool isHost = (gs.netRole == NetRole::Host);
 
         drawRect(0.0f, 0.0f, wf, hf, 0.02f, 0.02f, 0.06f, 0.84f);
+        if (gs.netHelpPage >= 0) { renderNetHelp(gs, W, H); return; }
+        drawButton(wf - 150.0f * s, 10.0f * s, 138.0f * s, 30.0f * s, UIA_HELP_OPEN, "[F1] HELP", 1.15f * s,
+                   {0.26f, 0.18f, 0.04f}, {1.0f, 0.84f, 0.22f}, {1.0f, 0.94f, 0.38f}, false);
 
         std::string title = isHost ? "HOST LOBBY" : "GAME LOBBY";
         drawTextCentered(cx, 12.0f * s, 2.8f * s, title, 0.30f, 0.94f, 1.0f);
@@ -7229,7 +7336,7 @@ struct Renderer::Impl {
         drawRect(px, infoY, panelW, infoH, 0.04f, 0.05f, 0.10f, 0.93f);
         drawRectOutline(px, infoY, panelW, infoH, 1.8f * s, 0.28f, 0.92f, 1.0f, 0.85f);
         if (isHost) {
-            drawText(px + 14.0f * s, infoY + 9.0f * s, 1.25f * s, "JOIN ADDRESS (SERVERS > JOIN IP)", 0.30f, 0.95f, 1.0f);
+            drawText(px + 14.0f * s, infoY + 9.0f * s, 1.25f * s, "INVITE: [C] COPY CODE, SEND IT, [F] PASTE THEIR REPLY", 0.30f, 0.95f, 1.0f);
             std::string addr = gs.lobbyAddrText.empty() ? "(no network found - connect to Wi-Fi/LAN)" : gs.lobbyAddrText;
             drawText(px + 14.0f * s, infoY + 32.0f * s, 1.55f * s, addr, 1.0f, 0.92f, 0.35f);
             drawText(px + 14.0f * s, infoY + 62.0f * s, 0.88f * s,
@@ -7241,12 +7348,14 @@ struct Renderer::Impl {
                            : (pActive ? "PLAYIT: STARTING..." : "INTERNET: RADMIN/HAMACHI/TAILSCALE IP OR PLAYIT");
             drawText(px + 14.0f * s, infoY + 96.0f * s, 0.88f * s, pl, 0.45f, 1.0f, 0.72f);
             float bw = 170.0f * s;
-            drawButton(px + panelW - bw - 12.0f * s, infoY + 8.0f * s, bw, 28.0f * s, UIA_SRV_COPY_INVITE, "[C] COPY INVITE", 0.95f * s,
+            drawButton(px + panelW - bw - 12.0f * s, infoY + 8.0f * s, bw, 28.0f * s, UIA_SRV_COPY_INVITE, "[C] COPY CODE", 0.95f * s,
                        {0.10f, 0.18f, 0.24f}, {0.32f, 0.96f, 1.0f}, {0.72f, 1.0f, 1.0f}, false);
             drawButton(px + panelW - bw - 12.0f * s, infoY + 42.0f * s, bw, 28.0f * s, UIA_SRV_PLAYIT_TOGGLE,
                        pActive ? "[P] PLAYIT: STOP" : "[P] PLAYIT TUNNEL", 0.95f * s,
                        pActive ? Vec3{0.06f, 0.28f, 0.16f} : Vec3{0.08f, 0.14f, 0.22f},
                        pActive ? Vec3{0.24f, 1.0f, 0.58f} : Vec3{0.28f, 0.88f, 1.0f}, {0.9f, 1.0f, 1.0f}, pActive);
+            drawButton(px + panelW - bw - 12.0f * s, infoY + 76.0f * s, bw, 28.0f * s, UIA_SRV_FRIEND_CODE, "[F] PASTE REPLY", 0.95f * s,
+                       {0.08f, 0.26f, 0.18f}, {0.32f, 1.0f, 0.64f}, {0.58f, 1.0f, 0.78f}, false);
         } else {
             drawText(px + 14.0f * s, infoY + 9.0f * s, 1.25f * s, "CONNECTED", 0.30f, 0.95f, 0.60f);
             drawText(px + 14.0f * s, infoY + 40.0f * s, 1.3f * s, "THE HOST CONTROLS THE MAP, MODE AND BOTS.", 0.85f, 0.92f, 1.0f);

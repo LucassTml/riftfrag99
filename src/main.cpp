@@ -1423,6 +1423,13 @@ int main(int argc, char** argv) {
 
     // Unified Action Dispatcher — powers BOTH Mouse Clicks AND Keyboard Shortcuts!
     auto triggerAction = [&](int action) {
+        if (action == UIA_HELP_OPEN || action == UIA_HELP_CLOSE ||
+            (action >= UIA_HELP_TAB_BASE && action < UIA_HELP_TAB_BASE + NET_HELP_PAGES)) {
+            stopTextEdit();
+            gs.netHelpPage = action == UIA_HELP_CLOSE ? -1 : action == UIA_HELP_OPEN ? 0 : action - UIA_HELP_TAB_BASE;
+            gs.pushSound(SoundId::MenuClick, 0.7f);
+            return;
+        }
         if (action == UIA_NONE) return;
         gs.pushSound(SoundId::MenuClick, 0.65f);
 
@@ -1683,6 +1690,7 @@ int main(int argc, char** argv) {
                     gs.lobbyAddrText = net.hostAddressText();
                     gs.screen = GameScreen::Lobby;
                     setMouseCaptured(false);
+                    net.beginJoinCode();
                 } else {
                     gs.netStatusMsg = "FAILED TO BIND UDP PORT " + std::to_string(gs.netPort) + " (ALREADY HOSTING?)";
                 }
@@ -1769,7 +1777,21 @@ int main(int argc, char** argv) {
                     net.startPlayitTunnel(gs);
                 }
                 return;
+            case UIA_SRV_FRIEND_CODE: {
+                char* clip = SDL_GetClipboardText();
+                net.addFriendCode(gs, clip ? clip : "");
+                if (clip) SDL_free(clip);
+                return;
+            }
             case UIA_SRV_COPY_INVITE: {
+                const std::string code = net.joinCode();
+                if (!code.empty() && gs.playitInviteAddr.empty()) {
+                    SDL_SetClipboardText(code.c_str());
+                    net.showNotice(gs, net.role() == NetRole::Client
+                                           ? "REPLY CODE COPIED - SEND IT TO THE HOST"
+                                           : "JOIN CODE COPIED - SEND IT TO YOUR FRIENDS");
+                    return;
+                }
                 std::string link = !gs.playitInviteAddr.empty()
                     ? ("riftfrag://" + gs.playitInviteAddr)
                     : ("riftfrag://" + (gs.lobbyAddrText.empty() ? "127.0.0.1:" + std::to_string(gs.netPort)
@@ -1796,15 +1818,18 @@ int main(int argc, char** argv) {
             case UIA_SRV_PASTE_JOIN: {
                 char* clip = SDL_GetClipboardText();
                 if (clip && clip[0] != '\0') {
-                    gs.connectIpInput = std::string(clip).substr(0, 56);
+                    std::string pasted = clip;
+                    size_t codeAt = pasted.find("RF1-"); // chat apps may add words around a code
+                    const bool isCode = codeAt != std::string::npos;
+                    gs.connectIpInput = pasted.substr(isCode ? codeAt : 0, 56);
                     SDL_free(clip);
                     std::string ip;
                     uint16_t port = 27960;
                     NetManager::parseInviteLink(gs.connectIpInput, ip, port);
-                    saveFavoriteServer(ip, port);
+                    if (!isCode) saveFavoriteServer(ip, port);
                     if (net.connectToServer(gs, ip, port)) {
-                        gs.netStatusMsg = "PASTED & CONNECTING TO " + ip + ":" + std::to_string(port) + "...";
-                    } else {
+                        if (!isCode) gs.netStatusMsg = "PASTED & CONNECTING TO " + ip + ":" + std::to_string(port) + "...";
+                    } else if (!isCode) {
                         gs.netStatusMsg = "INVALID INVITE LINK: " + gs.connectIpInput;
                     }
                 } else {
@@ -1937,6 +1962,7 @@ int main(int argc, char** argv) {
     float fpsSmooth = 120.0f;
     bool wasMatchOver = false;
     float lobbyAddrClock = 0.0f;
+    std::string copiedReplyCode;
     float simAccum = 0.0f; // 120 Hz fixed-tick physics accumulator!
 
     // Server Admin Slash Commands (/help, /kick, /map, /mode, /bots, /mutator, /fraglimit, /restart, /say)
@@ -1953,8 +1979,12 @@ int main(int argc, char** argv) {
         std::getline(iss, arg);
         while (!arg.empty() && arg.front() == ' ') arg.erase(arg.begin());
 
-        if (cmd == "/HELP") {
-            gs.pushChat("ADMIN", "CMDS: /MAP <0-8> /MODE <FFA|TDM|CTF|ICTF|GG|LMS> /BOTS <0-5> /KICK <NAME> /MUTATOR <0-5> /FRAGLIMIT <N> /RESTART /SAY <MSG>", {1.0f, 0.88f, 0.35f});
+        if (cmd == "/FRIEND" || cmd == "/CODE") {
+            // Let a friend in (or copy our code) without leaving the match
+            triggerAction(cmd == "/FRIEND" ? UIA_SRV_FRIEND_CODE : UIA_SRV_COPY_INVITE);
+            gs.pushChat("SYSTEM", gs.netStatusMsg, {1.0f, 0.88f, 0.35f});
+        } else if (cmd == "/HELP") {
+            gs.pushChat("ADMIN", "CMDS: /MAP <0-8> /MODE <FFA|TDM|CTF|ICTF|GG|LMS> /BOTS <0-5> /KICK <NAME> /MUTATOR <0-5> /FRAGLIMIT <N> /RESTART /SAY <MSG> /CODE /FRIEND", {1.0f, 0.88f, 0.35f});
         } else if (cmd == "/KICK") {
             if (arg.empty()) {
                 gs.pushChat("ADMIN", "USAGE: /KICK <PLAYER OR BOT NAME>", {1.0f, 0.6f, 0.3f});
@@ -2241,6 +2271,15 @@ int main(int argc, char** argv) {
                     }
                 } else if (gs.screen == GameScreen::Profile || gs.screen == GameScreen::Options) {
                     if (key == SDLK_ESCAPE || key == SDLK_RETURN) triggerAction(UIA_BACK_TITLE);
+                } else if (gs.netHelpPage >= 0 &&
+                           (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby)) {
+                    if (key == SDLK_ESCAPE || key == SDLK_F1) triggerAction(UIA_HELP_CLOSE);
+                    else if (key == SDLK_LEFT || key == SDLK_RIGHT) {
+                        int step = key == SDLK_RIGHT ? 1 : NET_HELP_PAGES - 1;
+                        triggerAction(UIA_HELP_TAB_BASE + (gs.netHelpPage + step) % NET_HELP_PAGES);
+                    }
+                } else if (key == SDLK_F1 && (gs.screen == GameScreen::Servers || gs.screen == GameScreen::Lobby)) {
+                    triggerAction(UIA_HELP_OPEN);
                 } else if (gs.screen == GameScreen::Servers) {
                     if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
                     else if (key == SDLK_h) triggerAction(UIA_SRV_HOST);
@@ -2263,6 +2302,7 @@ int main(int argc, char** argv) {
                     else if (key == SDLK_ESCAPE) triggerAction(UIA_LOBBY_LEAVE);
                     else if (key == SDLK_RETURN) triggerAction(UIA_LOBBY_START);
                     else if (key == SDLK_c) triggerAction(UIA_SRV_COPY_INVITE);
+                    else if (key == SDLK_f) triggerAction(UIA_SRV_FRIEND_CODE);
                     else if (key == SDLK_p) triggerAction(UIA_SRV_PLAYIT_TOGGLE);
                     else if (key == SDLK_LEFT) triggerAction(UIA_LOBBY_MAP_PREV);
                     else if (key == SDLK_RIGHT) triggerAction(UIA_LOBBY_MAP_NEXT);
@@ -2331,6 +2371,17 @@ int main(int argc, char** argv) {
                             ? static_cast<int>(gs.selectedMap) % songs : 0);
             audio.setMusicTrack(song);
             gs.musicTrackName = AudioEngine::songName(song);
+        }
+
+        if (gs.screen != GameScreen::Servers && gs.screen != GameScreen::Lobby) gs.netHelpPage = -1;
+
+        // Joining by code: put our reply on the clipboard as soon as it is ready
+        if (net.role() == NetRole::Client) {
+            const std::string reply = net.joinCode();
+            if (!reply.empty() && reply != copiedReplyCode) {
+                SDL_SetClipboardText(reply.c_str());
+                copiedReplyCode = reply;
+            }
         }
 
         // Poll Playit.gg tunnel output whenever running

@@ -52,7 +52,13 @@ Most keys can be changed in **Options > Controls**.
 Open **SERVERS** in the main menu and host a game.
 
 - **Same network:** your game shows up in their server list.
-- **Over the internet:** use the built-in [playit.gg](https://playit.gg) tunnel and send them the invite link, with no port forwarding. The first time, run `setup_playit` from the game folder, start the tunnel in-game, then open the link it gives you and add a UDP tunnel to `127.0.0.1:27960`.
+- **Over the internet, with a code:**
+  1. The host clicks **HOST NOW**, then **COPY CODE**, and sends the code to friends.
+  2. Each friend copies it and clicks **PASTE & JOIN**. Their reply code is copied automatically; they send it back and wait.
+  3. The host copies the reply and clicks **PASTE REPLY** (during a match: copy it, then type `/friend` in chat).
+
+  This connects the two games directly, with no port forwarding. Some routers and providers block it; use Tailscale or a tunnel then. The code contains your IP address, so only send it to friends.
+- **Over the internet, through a relay:** use the built-in [playit.gg](https://playit.gg) tunnel and send them the invite link, with no port forwarding. The first time, run `setup_playit` from the game folder, start the tunnel in-game, then open the link it gives you and add a UDP tunnel to `127.0.0.1:27960`.
 
 Everyone needs the same game version. If friends can't connect, the host should run `allow_firewall_windows.bat` or `open_firewall_linux.sh`.
 
