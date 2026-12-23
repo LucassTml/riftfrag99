@@ -1175,15 +1175,9 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 } else if (ownedWeapons == 2) {
                     base *= 1.14f;
                 }
-            } else if (wt != WeaponType::Sword && curAmmo < std::max(2, startAmmo / 2)) {
-                base = ((pk.type == PickupType::WeaponNova) ? 135.0f : 86.0f) * archMult;
-                if (lowAmmo) {
-                    base += 48.0f;
-                    urgent = (rawAmmo < 6);
-                }
-                label = "AMMO";
             } else {
-                continue;
+                (void)curAmmo; (void)startAmmo;
+                continue; // weapon stay: an owned gun's pad gives nothing (ammo comes from ammo packs)
             }
         } else if (isActivePickup(pk.type)) {
             if (!needsActiveSlot) {
@@ -1843,12 +1837,13 @@ WeaponType chooseBestWeapon(const GameState& gs,
 
             case WeaponType::PulseRifle:
                 // Reliable rapid-fire hitscan carbine across short-to-mid range
-                if (dist >= 4.0f && dist <= 18.0f) {
-                    score = 84.0f - std::fabs(dist - 10.5f) * 1.2f;
+                // Fallback gun: weaker past 12 m and less accurate while spraying
+                if (dist >= 4.0f && dist <= 14.0f) {
+                    score = 66.0f - std::fabs(dist - 9.0f) * 1.2f;
                 } else if (dist < 4.0f) {
-                    score = 74.0f;
+                    score = 60.0f;
                 } else {
-                    score = std::max(28.0f, 70.0f - (dist - 18.0f) * 1.8f);
+                    score = std::max(18.0f, 54.0f - (dist - 14.0f) * 2.0f);
                 }
                 if (targetAirborne && hasLOS) score += 10.0f;
                 if (targetVeryLowHP && hasLOS && dist < 16.0f) score += 12.0f;

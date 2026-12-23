@@ -729,6 +729,11 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 const Vec3& sourcePos, const DamageMeta& meta) {
     if (!victim.alive || victim.isSpectator || rawDamage <= 0) return 0;
 
+    // Fresh spawns cannot be hurt by other players for a moment
+    if (victim.spawnProtect > 0.0f && attacker && attacker != &victim) {
+        return 0;
+    }
+
     // Prevent friendly fire between allies in team modes & VsTeamBots
     if (attacker && attacker != &victim && !gs.areEnemies(*attacker, victim)) {
         return 0;
@@ -1898,7 +1903,9 @@ void fireWeapon(GameState& gs, Fighter& f) {
 
         case WeaponType::PulseRifle: {
             // [1] VULCAN PULSE SMG (STARTER): Rapid-fire accurate hitscan carbine with crisp 0.012 spread
-            float spread = 0.012f * zoomScale;
+            // Spread grows while spraying and settles again after ~0.4 s off the trigger
+            float spread = (SMG_BASE_SPREAD + (SMG_MAX_SPREAD - SMG_BASE_SPREAD) * clampf(f.sprayHeat, 0.0f, 1.0f)) * zoomScale;
+            f.sprayHeat = std::min(1.0f, f.sprayHeat + 0.075f);
             float ox = gs.randRange(-spread, spread);
             float oy = gs.randRange(-spread, spread);
             Vec3 dir = normalize(aimDir + right * ox + up * oy);
@@ -1930,7 +1937,10 @@ void fireWeapon(GameState& gs, Fighter& f) {
                 f.shotsHit++;
                 hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 0.45f, 0.0f};
                 bool head = isHeadHit(*hitTarget, impactPt);
-                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 1.5f : 1.0f)));
+                float falloff = 1.0f - (1.0f - SMG_MIN_DMG_SCALE) *
+                    clampf((bestD - SMG_FULL_DMG_RANGE) / (SMG_MIN_DMG_RANGE - SMG_FULL_DMG_RANGE), 0.0f, 1.0f);
+                int dmg = std::max(1, static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult *
+                                                                    falloff * (head ? 1.5f : 1.0f))));
                 DamageMeta meta;
                 meta.cause = "VULCAN PULSE";
                 meta.weaponType = WeaponType::PulseRifle;
@@ -3445,6 +3455,12 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
 
     // Non-movement cooldowns tick with fighter's effective dt
     f.fireCooldown      = std::max(0.0f, f.fireCooldown - fDt);
+    f.sprayHeat         = std::max(0.0f, f.sprayHeat - rawDt * ((in.fireHeld || in.firePressed) ? 0.0f : 2.5f));
+    if (f.spawnProtect > 0.0f) {
+        f.spawnProtect = std::max(0.0f, f.spawnProtect - rawDt);
+        // Attacking ends it, but the first second always stays so you can't be farmed while spawning in
+        if ((in.fireHeld || in.firePressed || in.meleePressed) && f.spawnProtect < SPAWN_PROTECT_SEC - 1.0f) f.spawnProtect = 0.0f;
+    }
     f.meleeCooldown     = std::max(0.0f, f.meleeCooldown - fDt);
     f.meleeAnim         = std::max(0.0f, f.meleeAnim - rawDt * 3.2f);
     f.blinkCooldown     = std::max(0.0f, f.blinkCooldown - fDt);
@@ -4023,7 +4039,7 @@ void updatePickups(GameState& gs, float rawDt) {
                 const WeaponStats& ws = WEAPON_TABLE[idx];
                 bool isNew = !f.hasWeapon[idx];
 
-                if (isNew || f.ammo[idx] < ws.maxAmmo) {
+                if (isNew) {
                     f.hasWeapon[idx] = true;
                     f.ammo[idx] = std::min(ws.maxAmmo, f.ammo[idx] + ws.startAmmo);
                     collected = true;
@@ -4150,6 +4166,13 @@ void updatePickups(GameState& gs, float rawDt) {
                 }
             }
 
+            if (collected && isWeaponPickup(p.type)) {
+                // Weapon stay: the gun remains for everyone else
+                if (isLocalPlayer(gs, f)) gs.pushSound(snd, 0.9f, 1.0f, 0.0f);
+                else pushSpatialSound(gs, snd, p.pos, 0.6f, 1.0f, 30.0f);
+                spawnBurst(gs, p.pos + Vec3{0.0f, 0.5f, 0.0f}, 8, burstCol, 1.0f, 4.0f, 0.06f, 0.12f, 0.15f, 0.35f, 0.0f);
+                return;
+            }
             if (collected) {
                 p.active = false;
                 p.respawnTimer = p.isSurgeOnly ? 0.0f : p.respawnDuration;
@@ -4680,6 +4703,26 @@ void respawnFighter(GameState& gs, Fighter& f) {
             });
 
             float baseDist = hasOtherAlive ? minDistToOther : 0.0f;
+
+            // Never spawn in plain sight of an enemy, and prefer spawns next to a gun (weapon stay keeps it there)
+            int watchers = 0;
+            forEachFighter(gs, [&](const Fighter& other) {
+                if (other.id == f.id || !other.alive || other.isSpectator) return;
+                if (isTeamMode(gs.battleMode) && !gs.areEnemies(f, other)) return;
+                if (length(sp.pos - other.pos) < 45.0f &&
+                    hasLineOfSight(gs.map, other.eyePos(), sp.pos + Vec3{0.0f, FIGHTER_EYE_H, 0.0f})) {
+                    ++watchers;
+                }
+            });
+            baseDist -= 1000.0f * static_cast<float>(watchers); // any unseen spawn beats every seen one
+            if (gs.battleMode != BattleMode::GunGame && !isInstagibActive(gs)) {
+                for (const auto& pk : gs.map.pickups) {
+                    if (isWeaponPickup(pk.type) && length(pk.pos - sp.pos) < 14.0f) {
+                        baseDist += 8.0f;
+                        break;
+                    }
+                }
+            }
             float baseBias = (isCtfMode(gs.battleMode) && !useTeamSpawns && f.team != 0)
                                  ? (-0.35f * length(sp.pos - ownBasePos))
                                  : 0.0f;
@@ -4703,6 +4746,8 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.respawnTimer = 0.0f;
     f.timeSinceDamage = 0.0f;
     f.regenCarry = 0.0f;
+    f.spawnProtect = SPAWN_PROTECT_SEC;
+    f.sprayHeat = 0.0f;
 
     // Reset Power-Slide, Wall-Ride, Wall-Kick, Grapple, Zoom & Camera Springs
     f.isSliding = false;

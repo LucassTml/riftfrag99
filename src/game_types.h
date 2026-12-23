@@ -572,6 +572,16 @@ constexpr int   REGEN_CAP   = 100;   // never regenerates into overheal
 // CTF modes need a map with two bases
 inline bool isCtfOnlyMap(MapId m) { return m == MapId::TwinBastions || m == MapId::ReactorRiftCTF; }
 
+// SMG: full damage up close, falling off with range; spread grows while spraying
+constexpr float SMG_FULL_DMG_RANGE = 12.0f;
+constexpr float SMG_MIN_DMG_RANGE  = 35.0f;
+constexpr float SMG_MIN_DMG_SCALE  = 0.50f;
+constexpr float SMG_BASE_SPREAD    = 0.010f;
+constexpr float SMG_MAX_SPREAD     = 0.040f;
+
+// Spawn protection
+constexpr float SPAWN_PROTECT_SEC = 2.0f;
+
 constexpr int TOUR_ROUNDS = 5;
 constexpr int TOUR_FRAG_LIMIT = 15;
 constexpr int LMS_START_LIVES = 3;
@@ -1150,6 +1160,8 @@ struct Fighter {
     bool isRemoteHuman = false;
     bool isSpectator = false;
     bool netDriven = false;
+    float sprayHeat = 0.0f;       // SMG spread grows while the trigger is held
+    float spawnProtect = 0.0f;    // seconds of spawn invulnerability left (ends early when firing)
     float timeSinceDamage = 0.0f; // health regenerates after REGEN_DELAY seconds without taking damage
     float regenCarry = 0.0f;  // host only: stepped from a joined player's command stream
     int team = 0; // 0 = FFA, 1 = RED, 2 = BLUE

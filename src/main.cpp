@@ -810,6 +810,8 @@ int runHeadlessSmokeTest() {
             g.bots[0].alive = true;
             g.bots[0].armor = 0;
             g.bots[0].health = 200;
+            g.bots[0].spawnProtect = 0.0f; // the duel target is not a fresh spawn
+            g.player.spawnProtect = 0.0f;
             return g;
         };
         auto fireOnce = [](GameState& g, WeaponType w, float pitch, bool melee) {

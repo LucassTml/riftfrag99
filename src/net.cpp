@@ -777,7 +777,8 @@ enum FighterFlagBits : uint16_t {
     FFLAG_IS_SPECTATOR   = 1u << 8,
     FFLAG_IS_WALL_RIDING = 1u << 9,
     FFLAG_GRAPPLE_ACTIVE = 1u << 10,
-    FFLAG_IS_SLAMMING    = 1u << 11
+    FFLAG_IS_SLAMMING    = 1u << 11,
+    FFLAG_SPAWN_PROTECT  = 1u << 12
 };
 
 enum ProjFlagBits : uint8_t {
@@ -1880,6 +1881,7 @@ struct NetManager::Impl {
         if (f.isWallRiding)             fl |= FFLAG_IS_WALL_RIDING;
         if (f.grappleActive)            fl |= FFLAG_GRAPPLE_ACTIVE;
         if (f.isSlamming)               fl |= FFLAG_IS_SLAMMING;
+        if (f.spawnProtect > 0.0f)      fl |= FFLAG_SPAWN_PROTECT;
         out.flags = fl;
 
         uint8_t teamBits = static_cast<uint8_t>(std::clamp(f.team, 0, 2)) & 0x03u;
@@ -2660,6 +2662,7 @@ struct NetManager::Impl {
             dst.isWallRiding = (nf.flags & FFLAG_IS_WALL_RIDING) != 0;
             dst.grappleActive = (nf.flags & FFLAG_GRAPPLE_ACTIVE) != 0;
             dst.isSlamming = (nf.flags & FFLAG_IS_SLAMMING) != 0;
+            dst.spawnProtect = (nf.flags & FFLAG_SPAWN_PROTECT) ? 1.0f : 0.0f;
 
             dst.team = std::clamp<int>(nf.teamAndMeta & 0x03u, 0, 2);
             dst.archetype = static_cast<BotArchetype>(std::clamp<int>((nf.teamAndMeta >> 2) & 0x07u, 0, 4));

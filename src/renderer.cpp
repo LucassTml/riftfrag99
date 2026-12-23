@@ -2899,6 +2899,22 @@ struct Renderer::Impl {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDisable(GL_BLEND);
         }
+
+        // Spawn protection: shimmering white-gold bubble (cannot be hurt yet)
+        if (!isShowcase && f.spawnProtect > 0.0f && f.alive) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glDepthMask(GL_FALSE);
+            glDisable(GL_CULL_FACE);
+            float shimmer = 0.55f + 0.45f * std::sin(t * 18.0f);
+            Vec3 c = f.centerPos();
+            drawMesh(sphereMesh, Mat4::translate(c) * Mat4::rotateY(t * 2.0f) * Mat4::scale({0.86f, 1.14f, 0.86f}),
+                     whiteTex, {1.0f, 0.92f, 0.62f}, 0.9f, flash, 0.20f * shimmer, {1.0f, 0.95f, 0.75f}, 2.0f);
+            glEnable(GL_CULL_FACE);
+            glDepthMask(GL_TRUE);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_BLEND);
+        }
     }
 
     // ------------------------------------------------------------------------
