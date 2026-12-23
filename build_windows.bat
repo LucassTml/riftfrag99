@@ -1,6 +1,6 @@
 @echo off
 setlocal
-echo === Building RIFTFRAG '99 V3 for Windows (x64) ===
+echo === Building RIFTFRAG '99 for Windows (x64) ===
 
 where g++ >nul 2>nul
 if %errorlevel%==0 (

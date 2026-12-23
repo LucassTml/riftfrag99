@@ -1,20 +1,43 @@
-CXX := g++
-CXXFLAGS := -std=c++20 -O2 -Wall -Wextra $(shell pkg-config --cflags sdl2)
-LDFLAGS := $(shell pkg-config --libs sdl2) -lGL -lm
+CXX ?= g++
+VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
+CXXFLAGS ?= -O2
+# -MMD -MP: rebuild whatever includes a header that changed
+FLAGS := -std=c++20 -Wall -Wextra -MMD -MP -Isrc $(CXXFLAGS)
+SDL_CFLAGS = $(shell pkg-config --cflags sdl2)
+SDL_LIBS = $(shell pkg-config --libs sdl2)
 
 TARGET := riftfrag
 SRCS := src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp
 OBJS := $(SRCS:.cpp=.o)
 
+# The simulation and networking need no SDL, so neither do the tests
+CORE := src/map_arena.o src/physics.o src/bot_ai.o src/net.o
+TESTS := tests/unit_tests tests/net_tests tests/soak
+
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CXX) $(FLAGS) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) -lGL -lm -pthread
 
-src/%.o: src/%.cpp src/game_types.h
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+src/main.o: FLAGS += -DRF_VERSION='"$(VERSION)"'
+src/main.o src/audio.o src/renderer.o: FLAGS += $(SDL_CFLAGS)
+%.o: %.cpp
+	$(CXX) $(FLAGS) -c $< -o $@
+
+tests/%: tests/%.o $(CORE)
+	$(CXX) $(FLAGS) $(LDFLAGS) -o $@ $^ -lm -pthread
+
+tests: $(TESTS)
+
+check: $(TESTS)
+	./tests/unit_tests
+	./tests/net_tests
+	./tests/soak -1 20
 
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) $(TESTS) tests/*.o tests/*.d
 
-.PHONY: all clean
+-include $(OBJS:.o=.d) $(wildcard tests/*.d)
+
+.PHONY: all tests check clean
+.SECONDARY:

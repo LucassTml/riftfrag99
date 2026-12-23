@@ -1,11 +1,17 @@
 # Save files & personal config (NEVER overwritten by git updates!)
 riftfrag_profile.cfg
 riftfrag_servers.cfg
+riftfrag_*.cfg.tmp
 
 # Build artifacts & release zips
 src/*.o
-riftfrag
-riftfrag.exe
+*.d
+tests/*.o
+tests/unit_tests
+tests/net_tests
+tests/soak
+*.exe
+/riftfrag
 build_win/
 release/
 *.log

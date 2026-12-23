@@ -603,7 +603,10 @@ void copyStrFixed(char* dst, size_t dstSize, const std::string& src) {
 std::string readStrFixed(const char* src, size_t maxLen) {
     size_t len = 0;
     while (len < maxLen && src[len] != '\0') ++len;
-    return std::string(src, len);
+    std::string out(src, len);
+    // Text from other machines: keep only what the game font can draw
+    for (char& c : out) if (c < 32 || c > 126) c = '?';
+    return out;
 }
 
 uint8_t packColor(float v) {
@@ -715,7 +718,7 @@ float projectileVisualRadius(WeaponType w) {
 // Protocol v6.0 (version check + 120Hz client prediction + full V6 state + admin kick, <= 1200B MTU).
 constexpr uint8_t NET_MAGIC[4] = {'R', 'F', '9', 'C'};
 constexpr uint16_t LAN_BEACON_PORT = 27961;
-constexpr int MAX_NET_FIGHTERS = 8;
+constexpr int MAX_NET_FIGHTERS = MAX_FIGHTERS;
 constexpr int MAX_NET_PROJECTILES = 32;
 constexpr int MAX_NET_DOMES = 4;
 constexpr size_t SAFE_UDP_PAYLOAD = 1200; // Strictly under IPv4/tunnel MTU on all peers!
@@ -724,6 +727,13 @@ constexpr float INPUT_INTERVAL = 1.0f / 60.0f;
 constexpr float BEACON_INTERVAL = 1.0f;
 constexpr double PEER_TIMEOUT_SEC = 6.0;
 constexpr double REJOIN_REPLACE_SEC = 2.5; // silent this long + same name rejoined = the old one is gone
+// A joined player's own machine decides how many input steps it sends, so the host budgets them: real time
+// plus a little for clock drift, with enough saved up to catch up after a short network hiccup.
+constexpr float STEP_CREDIT_PER_TICK = 1.05f;
+constexpr float STEP_CREDIT_MAX = 36.0f;          // 300 ms
+constexpr size_t MAX_QUEUED_CMDS = 120;           // 1 s of input; older steps are dropped
+constexpr float CHAT_CREDIT_PER_SEC = 1.0f;
+constexpr float CHAT_CREDIT_MAX = 4.0f;           // lines in quick succession before the host ignores more
 constexpr float CONNECT_RETRY_INTERVAL = 0.35f;
 constexpr float CONNECT_TIMEOUT_SEC = 4.0f;
 constexpr float CODE_WAIT_TIMEOUT_SEC = 300.0f;   // friend waits this long for the host to paste their code
@@ -1275,7 +1285,11 @@ struct ClientPeer {
     int team = 0;
     int pingMs = 0;
     CharacterConfig config;
+    std::string requestedName;   // before it was made unique; recognises someone who reconnects
+    double joinTime = 0.0;
     double lastRecvTime = 0.0;
+    float stepCredit = 0.0f;
+    float chatCredit = CHAT_CREDIT_MAX;
     bool hasInput = false;
     uint32_t lastQueuedSeq = 0;  // newest input step received
     uint32_t lastInputSeq = 0;   // newest input step simulated (this is what gets acknowledged)
@@ -1359,6 +1373,7 @@ struct NetManager::Impl {
     float hostObservedPopupTimer = 0.0f;
     std::unordered_map<int, int> hostPrevFrags;
     std::unordered_map<int, int> hostPrevDeaths;
+    std::unordered_map<int, int> hostPrevCaptures;
 
     uint32_t hostTauntSeq = 0;
     float hostTauntSendTimer = 0.0f;
@@ -1523,6 +1538,7 @@ struct NetManager::Impl {
         lastPredictedShot = -10.0;
         weaponPredicted = false;
         tracks.clear();
+        tally = MatchTally{};
         clockSamples.clear();
         clockReady = false;
         lastSnapHostTime = 0.0;
@@ -1714,8 +1730,9 @@ struct NetManager::Impl {
 
     int chooseBalancedTeam(const GameState& gs) const {
         if (!isTeamMode(gs.battleMode)) return 0;
-        int redCount = (gs.player.team == 1) ? 1 : 0;
-        int blueCount = (gs.player.team == 2) ? 1 : 0;
+        const bool hostPlays = !gs.player.isSpectator; // a dedicated server's host only watches
+        int redCount = (hostPlays && gs.player.team == 1) ? 1 : 0;
+        int blueCount = (hostPlays && gs.player.team == 2) ? 1 : 0;
         for (const auto& b : gs.bots) {
             if (b.team == 1) ++redCount;
             else if (b.team == 2) ++blueCount;
@@ -2041,8 +2058,17 @@ struct NetManager::Impl {
                     hostKillMedalColor = {1.0f, 0.85f, 0.20f};
                 }
                 hostKillFrags = b.frags;
+                auto cap = hostPrevCaptures.find(b.id);
+                if (cap != hostPrevCaptures.end() && b.flagCaptures > cap->second) {
+                    hostKillVictim = "THE FLAG";
+                    hostKillWeapon = "CTF";
+                    hostKillMedalType = MedalType::FlagCapture;
+                    hostKillMedalLabel = "FLAG CAPTURED!";
+                    hostKillMedalColor = {1.00f, 0.86f, 0.18f};
+                }
             }
             hostPrevFrags[b.id] = b.frags;
+            hostPrevCaptures[b.id] = b.flagCaptures;
         }
         hostPrevFrags[gs.player.id] = gs.player.frags;
 
@@ -2111,20 +2137,22 @@ struct NetManager::Impl {
         for (auto& m : moved) m.f->pos = m.real;
     }
 
-    void toggleSpectate(GameState& gs, Fighter& pf) {
-        if (gs.battleMode == BattleMode::LastManStanding && pf.livesLeft <= 0) return;
-        pf.isSpectator = !pf.isSpectator;
-        if (pf.isSpectator) {
-            for (int fi = 0; fi < 2; ++fi) {
-                if (gs.flags[fi].carrierId == pf.id) {
-                    gs.flags[fi].carrierId = -1;
-                    gs.flags[fi].dropReturnTimer = 20.0f;
-                }
-            }
-            pf.alive = false;
-        } else {
-            respawnFighter(gs, pf);
+    void toggleSpectate(GameState& gs, Fighter& pf) { setSpectator(gs, pf, !pf.isSpectator); }
+
+    // Names identify players in scores, tour points and /kick, so no two may be the same.
+    std::string uniqueCallsign(const GameState& gs, const std::string& wanted) const {
+        auto taken = [&](const std::string& n) {
+            if (gs.player.name == n) return true;
+            for (const auto& b : gs.bots) if (b.name == n) return true;
+            return false;
+        };
+        constexpr size_t MAX_LEN = sizeof(PktJoinReq::callsign) - 1;
+        std::string name = wanted;
+        for (int i = 2; taken(name) && i < 100; ++i) {
+            const std::string suffix = "-" + std::to_string(i);
+            name = wanted.substr(0, MAX_LEN - suffix.size()) + suffix;
         }
+        return name;
     }
 
     // Called once per 120 Hz host tick. Plays the player's own steps back one by one, so the host ends up
@@ -2140,10 +2168,13 @@ struct NetManager::Impl {
             return;
         }
 
+        peer.stepCredit = std::min(STEP_CREDIT_MAX, peer.stepCredit + STEP_CREDIT_PER_TICK);
+
         constexpr int IDLE_AFTER_TICKS = 30; // 250 ms of silence
         if (peer.cmds.empty()) {
             if (++peer.starvedTicks > IDLE_AFTER_TICKS) {
                 runOneCommand(gs, peer, botIdx, PlayerInput{}, 0); // keep falling / respawning
+                peer.stepCredit = std::max(0.0f, peer.stepCredit - 1.0f);
             }
             return;
         }
@@ -2171,7 +2202,9 @@ struct NetManager::Impl {
             steps = 2;
             --peer.excessCmds;
         }
-        for (int i = 0; i < steps && !peer.cmds.empty() && gs.screen == GameScreen::Playing; ++i) {
+        for (int i = 0; i < steps && peer.stepCredit >= 1.0f && !peer.cmds.empty() &&
+                        gs.screen == GameScreen::Playing; ++i) {
+            peer.stepCredit -= 1.0f;
             QueuedCmd qc = peer.cmds.front();
             peer.cmds.pop_front();
             peer.lastInputSeq = qc.seq;
@@ -2488,6 +2521,52 @@ struct NetManager::Impl {
         sendFrom(0x7F000001u, 0x7F000001u);
     }
 
+    // Career progress of a joined player. The host only knows its own profile, so each client adds up its
+    // match from what the snapshots say and records it when the results screen appears.
+    struct MatchTally {
+        bool active = false; // we actually played in this match
+        int streak = 0, bestStreak = 0;
+        int medals = 0, captures = 0;
+        int bonusXp = 0;     // medals and captures
+    } tally;
+
+    void tallyKill(GameState& gs, const std::string& victim, const std::string& weapon, MedalType medal) {
+        if (medal == MedalType::FlagCapture) {
+            ++tally.captures;
+            ++tally.medals;
+            tally.bonusXp += 250;
+            return;
+        }
+        if (victim == "ENEMY") return; // what older hosts send for a flag capture
+        for (int w = 0; w < WEAPON_COUNT; ++w) {
+            if (weapon == WEAPON_TABLE[w].shortName) ++gs.profileStats.weaponKills[w];
+        }
+        tally.bestStreak = std::max(tally.bestStreak, ++tally.streak);
+        if (medal != MedalType::None) ++tally.medals;
+        if (medal == MedalType::DoubleKill || medal == MedalType::SlideKill) tally.bonusXp += 75;
+        if (medal == MedalType::TripleKill || medal == MedalType::Unstoppable) tally.bonusXp += 125;
+    }
+
+    void finishClientMatch(GameState& gs) {
+        Fighter& lp = gs.player;
+        const int kills = std::clamp(lp.frags - 2 * tally.captures, 0, 500); // a capture also counts as 2 frags
+        int winXp = 0;
+        if (gs.playerWon) winXp = gs.battleMode != BattleMode::ArenaTour ? 300 : gs.tourFinished ? 500 : 100;
+        lp.xpEarnedMatch = kills * 100 + tally.bonusXp + winXp;
+        lp.flagCaptures = tally.captures;
+        lp.medalsEarned = tally.medals;
+        lp.killStreak = tally.bestStreak;
+        gs.profileStats.totalHeadshots += prevLocalHeadshots;
+        recordMatchResult(gs, gs.playerWon);
+        lp.killStreak = 0;
+        tally = MatchTally{};
+
+        const std::string xp = " (+" + std::to_string(lp.xpEarnedMatch) + " XP)";
+        if (gs.playerWon) gs.setBanner("VICTORY!" + xp, {0.25f, 1.0f, 0.55f}, 6.0f);
+        else gs.setBanner("DEFEATED BY " + gs.winnerName + xp, {1.0f, 0.42f, 0.25f}, 6.0f);
+        gs.pushSound(gs.playerWon ? SoundId::AnnounceVictory : SoundId::AnnounceDefeat);
+    }
+
     bool applySnapshotOnClient(GameState& gs, const uint8_t* data, int len, double arrival) {
         if (len < static_cast<int>(sizeof(PktSnapshotHeader))) return false;
 
@@ -2512,6 +2591,16 @@ struct NetManager::Impl {
         if (hdr.eventFlags & EV_TAUNT)      expectedSize += sizeof(NetEventTaunt);
         if (hdr.eventFlags & EV_WINNER_CFG) expectedSize += sizeof(NetWinnerConfig);
         if (static_cast<size_t>(len) < expectedSize) return false;
+
+        // The only raw floats on the wire: anything not finite would spread through prediction and rendering
+        if (!std::isfinite(hdr.matchTime)) return false;
+        for (int i = 0; i < hdr.numFighters; ++i) {
+            NetFighterState nf{};
+            std::memcpy(&nf, data + sizeof(PktSnapshotHeader) + static_cast<size_t>(i) * sizeof(nf), sizeof(nf));
+            for (int k = 0; k < 3; ++k) {
+                if (!(std::fabs(nf.pos[k]) < 1e4f) || !(std::fabs(nf.vel[k]) < 1e4f)) return false;
+            }
+        }
 
         // Ignore out-of-order / duplicate snapshots
         if (hasReceivedSnap && static_cast<int32_t>(hdr.snapSeq - lastSnapSeq) <= 0) {
@@ -2862,6 +2951,7 @@ struct NetManager::Impl {
                         gs.pushSound(SoundId::PlayerHurt, 0.85f);
                     }
                     if (prevLocalAlive && !nowAlive) {
+                        tally.streak = 0;
                         gs.screenShake = std::max(gs.screenShake, 0.35f);
                         gs.pushSound(SoundId::FragDeath, 0.90f);
                     }
@@ -2949,7 +3039,13 @@ struct NetManager::Impl {
             gs.playerWon = (myScore > enemyScore);
         } else {
             gs.playerWon = (!gs.winnerName.empty() && gs.winnerName == gs.player.name);
+            if (gs.battleMode == BattleMode::VsTeamBots) {
+                const Fighter* winner = gs.getFighterById(gs.winnerFighterId); // humans win together
+                gs.playerWon = gs.playerWon || (winner && !winner->isBot);
+            }
         }
+        if (serverPlaying && hasAppliedLocal && !gs.player.isSpectator) tally.active = true;
+        if (srvScreen == GameScreen::Lobby || srvScreen == GameScreen::IntroCinematic) tally = MatchTally{};
 
         // Parse projectiles and detect explosive detonations for local juice
         std::vector<Projectile> newProjs;
@@ -3084,6 +3180,7 @@ struct NetManager::Impl {
                     Vec3 mCol = {unpackColor(ev.medalColor[0]), unpackColor(ev.medalColor[1]), unpackColor(ev.medalColor[2])};
                     MedalType mType = static_cast<MedalType>(std::clamp<int>(ev.medalType, 0, static_cast<int>(MedalType::Headshot)));
                     gs.triggerKillPopup(victim, wep, mType, mLabel, mCol, static_cast<int>(ev.frags));
+                    tallyKill(gs, victim, wep, mType);
                     gs.pushSound(SoundId::KillConfirmPopup, 0.88f);
                 }
             }
@@ -3130,6 +3227,8 @@ struct NetManager::Impl {
             gs.winnerConfig.badgeId = std::clamp<int>(wc.badgeId, 0, BADGE_COUNT - 1);
             unpackWeaponSkins(wc.weaponSkins, gs.winnerConfig.weaponSkins);
         }
+
+        if (srvScreen == GameScreen::MatchOver && tally.active) finishClientMatch(gs);
 
         return mapChanged;
     }
@@ -4117,6 +4216,7 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
 
     // Ensure every connected client has a live fighter slot (even after host restarts match)
     for (auto& peer : impl_->clients) {
+        peer.chatCredit = std::min(CHAT_CREDIT_MAX, peer.chatCredit + CHAT_CREDIT_PER_SEC * dt);
         impl_->ensurePeerFighterInGameState(gs, peer);
     }
 
@@ -4214,9 +4314,10 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             peer.addr = from;
             peer.fighterId = newId;
             peer.team = impl_->chooseBalancedTeam(gs);
-            peer.lastRecvTime = now;
+            peer.joinTime = peer.lastRecvTime = now;
             std::string cs = trimString(readStrFixed(req.callsign, sizeof(req.callsign)));
-            peer.config.callsign = cs.empty() ? ("PLAYER" + std::to_string(newId)) : cs;
+            peer.requestedName = cs.empty() ? ("PLAYER" + std::to_string(newId)) : cs;
+            peer.config.callsign = impl_->uniqueCallsign(gs, peer.requestedName);
             peer.config.chassisStyle = std::clamp<int>(req.chassisStyle, 0, CHASSIS_COUNT - 1);
             peer.config.visorStyle = std::clamp<int>(req.visorStyle, 0, VISOR_COUNT - 1);
             peer.config.armorColorIdx = std::clamp<int>(req.armorColorIdx, 0, PALETTE_COUNT - 1);
@@ -4261,6 +4362,10 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                     std::memcpy(&qc.cmd, buf + sizeof(PktInput) + static_cast<size_t>(ci) * sizeof(NetCmd), sizeof(NetCmd));
                     peer.cmds.push_back(qc);
                     peer.lastQueuedSeq = seq;
+                    if (peer.cmds.size() > MAX_QUEUED_CMDS) {
+                        peer.lastInputSeq = peer.cmds.front().seq;
+                        peer.cmds.pop_front();
+                    }
                 }
                 break;
             }
@@ -4276,7 +4381,8 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                 if (!sockaddrEqual(peer.addr, from)) continue;
                 peer.lastRecvTime = now;
                 std::string text = trimString(readStrFixed(pc.text, sizeof(pc.text)));
-                if (!text.empty()) {
+                if (!text.empty() && peer.chatCredit >= 1.0f) {
+                    peer.chatCredit -= 1.0f;
                     gs.pushChat(peer.config.callsign, text, peer.config.armorColor());
                 }
                 break;
@@ -4300,7 +4406,9 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
         if (now - old.lastRecvTime >= REJOIN_REPLACE_SEC) {
             for (ni = oi + 1; ni < impl_->clients.size(); ++ni) {
                 const ClientPeer& c = impl_->clients[ni];
-                if (c.config.callsign == old.config.callsign && now - c.lastRecvTime < 1.0) break;
+                // Joined after the old one went quiet: the same person, not just someone with the same name
+                if (c.requestedName == old.requestedName && c.joinTime > old.lastRecvTime &&
+                    now - c.lastRecvTime < 1.0) break;
             }
         }
         if (ni >= impl_->clients.size()) {
@@ -4312,6 +4420,8 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
         if (oldBody && newBody) {
             newBody->frags += oldBody->frags;
             newBody->deaths += oldBody->deaths;
+            impl_->clients[ni].config.callsign = old.config.callsign;
+            newBody->name = newBody->custom.callsign = old.config.callsign;
         }
         impl_->removeFighterById(gs, old.fighterId, &otherInputs);
         impl_->clients.erase(impl_->clients.begin() + static_cast<std::ptrdiff_t>(oi));

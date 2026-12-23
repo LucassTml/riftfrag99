@@ -16,13 +16,14 @@ jobs:
       - name: Install SDL2 & OpenGL dev libraries
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libgl1-mesa-dev zip
       - name: Build Linux binary
-        run: make -j$(nproc)
+        run: make -j$(nproc) VERSION="${GITHUB_REF_NAME}"
       - name: Run headless smoke test
         run: ./riftfrag --smoke-test
       - name: Package Linux zip
         run: |
           mkdir -p dist/riftfrag-linux
           echo "${GITHUB_REF_NAME}" > dist/riftfrag-linux/VERSION
+          echo "${GITHUB_REPOSITORY}" > dist/riftfrag-linux/REPO
           cp -r riftfrag play.sh host_24_7_server.sh open_firewall_linux.sh riftfrag-server.service setup_playit.sh setup_git_repo.sh update.sh README.md assets dist/riftfrag-linux/
           cd dist && zip -r ../riftfrag-${GITHUB_REF_NAME}-linux-x86_64.zip riftfrag-linux
       - uses: actions/upload-artifact@v4
@@ -47,7 +48,7 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Isrc $(sdl2-config --cflags) \
             src/main.cpp src/map_arena.cpp src/physics.cpp src/bot_ai.cpp \
             src/textures.cpp src/audio.cpp src/net.cpp src/renderer.cpp \
-            -DRF_VERSION=\"${GITHUB_REF_NAME}\" -o riftfrag.exe -static -mwindows \
+            -DRF_VERSION=\"${GITHUB_REF_NAME}\" -DRF_REPO=\"${GITHUB_REPOSITORY}\" -o riftfrag.exe -static -mwindows \
             $(sdl2-config --static-libs) -lopengl32 -lws2_32
       - name: Verify exe has no non-system DLL dependencies
         run: |

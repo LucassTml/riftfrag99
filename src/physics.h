@@ -8,6 +8,13 @@ namespace rf {
 void initMatch(GameState& gs);
 void respawnFighter(GameState& gs, Fighter& f);
 
+// Enters or leaves spectator mode. Leaving waits out a normal respawn. Returns false when not allowed
+// (eliminated in Last Man Standing).
+bool setSpectator(GameState& gs, Fighter& f, bool on);
+
+// Adds the finished match (gs.player's score and XP) to the saved career stats.
+void recordMatchResult(GameState& gs, bool playerWon);
+
 // Pure movement + collision + slide + wall-ride/wall-jump + grapple step for a single fighter.
 // Used BOTH by authoritative simulation AND by Client-Side Prediction in net.cpp (at 120 Hz)!
 void simulateFighterMovementOnly(const ArenaMap& map, Fighter& f, const PlayerInput& in,

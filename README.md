@@ -11,6 +11,8 @@ Slide, wall-ride and rocket your way through neon arenas, against bots or your f
 
 </div>
 
+> **This is a fork of [riftfrag99](https://github.com/LucassTml/riftfrag99)** with fairer and sturdier multiplayer, progress that counts when you join a friend, a dedicated server for every mode, and automated tests. It speaks the same network protocol, so both versions can play together. The download link above is the original; to get this version, [build it](#build-and-test).
+
 ## What it's like
 
 You spawn with an SMG and a dash. Everything else, from the rocket launcher to the katana, is somewhere on the map, and so is everyone who wants it. Matches are short, movement is quick, and an announcer yells when you do something cool.
@@ -60,6 +62,24 @@ Open **SERVERS** in the main menu and host a game.
   This connects the two games directly, with no port forwarding. Some routers and providers block it; use Tailscale or a tunnel then. The code contains your IP address, so only send it to friends.
 - **Over the internet, through a relay:** use the built-in [playit.gg](https://playit.gg) tunnel and send them the invite link, with no port forwarding. The first time, run `setup_playit` from the game folder, start the tunnel in-game, then open the link it gives you and add a UDP tunnel to `127.0.0.1:27960`.
 
+Playing on a friend's server counts for your level, skins and match history too.
+
 Everyone needs the same game version. If friends can't connect, the host should run `allow_firewall_windows.bat` or `open_firewall_linux.sh`.
 
 ![Customizing your fighter in the Armory](docs/screenshots/armory.jpg)
+
+## Run a server
+
+`./riftfrag --dedicated` hosts without a window and rotates the maps. `--help` with it lists every option:
+
+```bash
+./riftfrag --dedicated --mode tdm --bots 4 --difficulty 4 --name "FRIDAY NIGHT"
+```
+
+`host_24_7_server.sh` restarts it if it ever stops, and `riftfrag-server.service` runs it with systemd.
+
+## Build and test
+
+Linux: install SDL2 and OpenGL headers (`libsdl2-dev libgl1-mesa-dev`), then `make`. Windows: `build_windows.bat` with MSYS2.
+
+`make check` runs the tests, which need no window or SDL: join codes and saves, multiplayer over loopback (including cheating and broken peers), and bot matches in every mode on every map.

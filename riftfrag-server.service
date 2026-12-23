@@ -1,3 +1,6 @@
+# Setup: copy the game to /opt/riftfrag, then
+#   sudo useradd --system --home /opt/riftfrag riftfrag && sudo chown -R riftfrag /opt/riftfrag
+#   sudo cp riftfrag-server.service /etc/systemd/system/ && sudo systemctl enable --now riftfrag-server
 [Unit]
 Description=RIFTFRAG '99 24/7 Dedicated Arena & CTF Server
 After=network-online.target
@@ -5,8 +8,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/churros/Downloads/agy stuff/riftfrag
-ExecStart=/home/churros/Downloads/agy stuff/riftfrag/riftfrag --dedicated --port 27960 --bots 3 --fraglimit 15 --name "RIFTFRAG 24/7 PUBLIC" --playit
+User=riftfrag
+WorkingDirectory=/opt/riftfrag
+ExecStart=/opt/riftfrag/riftfrag --dedicated --port 27960 --bots 3 --fraglimit 15 --name "RIFTFRAG 24/7 PUBLIC" --playit
 Restart=always
 RestartSec=3
 
