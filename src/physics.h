@@ -6,6 +6,11 @@
 namespace rf {
 
 void initMatch(GameState& gs);
+
+// End-of-match map vote. setupMapVote picks the choices (the same map first),
+// updateMapVote counts the humans' votes and returns the winning map when the vote is over (-1 while running).
+void setupMapVote(GameState& gs);
+int updateMapVote(GameState& gs, float dt, bool forceEnd = false);
 void respawnFighter(GameState& gs, Fighter& f);
 
 // Pure movement + collision + slide + wall-ride/wall-jump + grapple step for a single fighter.

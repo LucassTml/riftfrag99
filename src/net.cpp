@@ -745,7 +745,8 @@ enum MsgType : uint8_t {
     PKT_CHAT        = 7,
     PKT_JOIN_REJECT = 8,
     PKT_PING        = 9,
-    PKT_PONG        = 10
+    PKT_PONG        = 10,
+    PKT_VOTE        = 11
 };
 
 enum InputBtnBits : uint16_t {
@@ -802,6 +803,19 @@ struct PktPingPong {
     uint32_t clientTimeMs;
 };
 
+inline uint8_t packMatchOpts(const GameState& gs) {
+    return static_cast<uint8_t>((gs.optRegen ? 1 : 0) | (gs.optPowerups ? 2 : 0) | (gs.matchPassword.empty() ? 0 : 4) | (gs.finalSlowmo > 0.0f ? 8 : 0) |
+                                ((std::clamp(gs.weaponSet, 0, WSET_COUNT - 1) & 15) << 4));
+}
+inline void unpackMatchOpts(GameState& gs, uint8_t o, uint8_t timeLimit) {
+    gs.optRegen = (o & 1) != 0;
+    gs.optPowerups = (o & 2) != 0;
+    gs.hostHasPassword = (o & 4) != 0;
+    gs.finalSlowmo = (o & 8) ? 1.0f : 0.0f;
+    gs.weaponSet = std::clamp<int>(o >> 4, 0, WSET_COUNT - 1);
+    gs.timeLimitMin = timeLimit;
+}
+
 struct PktLanBeacon {
     uint8_t magic[4];
     uint8_t msgType;
@@ -811,6 +825,7 @@ struct PktLanBeacon {
     uint8_t mapId;
     uint8_t playerCount;
     uint8_t maxPlayers;
+    uint8_t locked;
 };
 
 struct PktJoinReq {
@@ -828,6 +843,7 @@ struct PktJoinReq {
     uint8_t victoryPose;
     uint64_t weaponSkins; // 12 x 3-bit skins
     uint8_t flags;        // bit0: auto-switch to picked-up weapons
+    char password[16];
 };
 
 struct PktJoinAck {
@@ -841,12 +857,20 @@ struct PktJoinAck {
     uint16_t fragLimit;
     uint8_t ctfCaptureLimit;
     char serverName[32];
+    uint8_t matchOpts;    // bit0 regen, bit1 power-ups, bit2 password, bits 4-7 weapon set
+    uint8_t timeLimitMin;
 };
 
 struct PktJoinReject {
     uint8_t magic[4];
     uint8_t msgType;
     char reason[96];
+};
+
+struct PktVote {
+    uint8_t magic[4];
+    uint8_t msgType;
+    int8_t choice;
 };
 
 struct PktChat {
@@ -973,6 +997,12 @@ struct PktSnapshotHeader {
     uint8_t tourRound;
     uint8_t tourFinished;
     uint8_t eventFlags;
+    uint8_t matchOpts;
+    uint8_t timeLimitMin;
+    uint8_t voteNum;       // 0 = no vote running
+    uint8_t voteMaps[3];
+    uint8_t voteCounts[3];
+    uint8_t voteTimerS;
     uint64_t activePickupsMask;
     uint32_t recipientDamageDealt;
     uint16_t recipientHeadshots;
@@ -1031,7 +1061,7 @@ struct NetDomeState {
 #pragma pack(pop)
 
 // Compile-time MTU invariants: base snapshot + 8 fighters + 4 domes always leaves plenty of headroom <= 1200B
-static_assert(sizeof(PktSnapshotHeader) <= 108, "PktSnapshotHeader grew unexpectedly");
+static_assert(sizeof(PktSnapshotHeader) <= 116, "PktSnapshotHeader grew unexpectedly");
 static_assert(sizeof(NetFighterState) <= 108, "NetFighterState grew unexpectedly");
 static_assert(sizeof(PktSnapshotHeader) +
               MAX_NET_FIGHTERS * sizeof(NetFighterState) +
@@ -1480,6 +1510,7 @@ struct NetManager::Impl {
     float connectElapsed = 0.0f;
     float joinRetryTimer = 0.0f;
     double lastServerRecvTime = 0.0;
+    float voteSendClock = 0.0f;
     uint32_t inputSeq = 0;
     uint32_t lastSentInputSeq = 0;
     float inputSendTimer = 0.0f;
@@ -1824,6 +1855,8 @@ struct NetManager::Impl {
         ack.fragLimit = static_cast<uint16_t>(std::clamp(gs.fragLimit, 1, 999));
         ack.ctfCaptureLimit = static_cast<uint8_t>(std::clamp(gs.ctfCaptureLimit, 1, 99));
         copyStrFixed(ack.serverName, sizeof(ack.serverName), serverName);
+        ack.matchOpts = packMatchOpts(gs);
+        ack.timeLimitMin = static_cast<uint8_t>(std::clamp(gs.timeLimitMin, 0, 255));
         udpSendTo(gameSock, &ack, sizeof(ack), dst);
     }
 
@@ -1853,6 +1886,7 @@ struct NetManager::Impl {
         req.victoryPose = static_cast<uint8_t>(std::clamp(gs.playerProfile.victoryPose, 0, VICTORY_POSE_COUNT - 1));
         req.weaponSkins = packWeaponSkins(gs.playerProfile.weaponSkins);
         req.flags = gs.player.autoSwitchPickup ? 1 : 0;
+        copyStrFixed(req.password, sizeof(req.password), gs.joinPassword);
         udpSendTo(gameSock, &req, sizeof(req), serverAddr);
     }
 
@@ -2109,7 +2143,7 @@ struct NetManager::Impl {
             rewind(gs.player);
             for (auto& b : gs.bots) rewind(b);
         }
-        runNetFighterCommand(gs, pf, in, FIXED_SIM_DT);
+        runNetFighterCommand(gs, pf, in, gs.finalSlowmo > 0.0f ? FIXED_SIM_DT * FINAL_SLOWMO_SPEED : FIXED_SIM_DT);
         for (auto& m : moved) m.f->pos = m.real;
     }
 
@@ -2369,6 +2403,14 @@ struct NetManager::Impl {
         hdr.activeMutator = static_cast<uint8_t>(gs.activeMutator);
         hdr.mutatorTimerCs = packU16Scale(gs.mutatorTimer, 100.0f);
         hdr.fragLimit = static_cast<uint16_t>(std::clamp(gs.fragLimit, 1, 999));
+        hdr.matchOpts = packMatchOpts(gs);
+        hdr.timeLimitMin = static_cast<uint8_t>(std::clamp(gs.timeLimitMin, 0, 255));
+        hdr.voteNum = gs.voteActive ? static_cast<uint8_t>(gs.voteNum) : 0;
+        for (int vi = 0; vi < 3; ++vi) {
+            hdr.voteMaps[vi] = static_cast<uint8_t>(gs.voteMaps[vi]);
+            hdr.voteCounts[vi] = static_cast<uint8_t>(std::clamp(gs.voteCounts[vi], 0, 255));
+        }
+        hdr.voteTimerS = static_cast<uint8_t>(std::clamp(static_cast<int>(std::ceil(gs.voteTimer)), 0, 255));
         hdr.ctfCaptureLimit = static_cast<uint8_t>(std::clamp(gs.ctfCaptureLimit, 1, 99));
         hdr.teamScore[0] = static_cast<uint8_t>(std::clamp(gs.teamScore[0], 0, 255));
         hdr.teamScore[1] = static_cast<uint8_t>(std::clamp(gs.teamScore[1], 0, 255));
@@ -2460,7 +2502,8 @@ struct NetManager::Impl {
         beacon.mapId = static_cast<uint8_t>(gs.selectedMap);
         int totalHumans = 1 + static_cast<int>(clients.size());
         beacon.playerCount = static_cast<uint8_t>(std::clamp(totalHumans, 1, MAX_NET_FIGHTERS));
-        beacon.maxPlayers = static_cast<uint8_t>(MAX_NET_FIGHTERS);
+        beacon.maxPlayers = static_cast<uint8_t>(std::clamp(gs.maxPlayers, 1, MAX_NET_FIGHTERS));
+        beacon.locked = gs.matchPassword.empty() ? 0 : 1;
 
         auto sendFrom = [&](uint32_t srcIp, uint32_t dstIp) {
             SocketHandle t = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -2552,6 +2595,21 @@ struct NetManager::Impl {
         gs.activeMutator = static_cast<MutatorType>(std::clamp<int>(hdr.activeMutator, 0, 3));
         gs.mutatorTimer = static_cast<float>(hdr.mutatorTimerCs) / 100.0f;
         gs.fragLimit = std::max<int>(1, hdr.fragLimit);
+        unpackMatchOpts(gs, hdr.matchOpts, hdr.timeLimitMin);
+        {
+            bool wasVoting = gs.voteActive;
+            gs.voteActive = hdr.voteNum > 0;
+            gs.voteNum = std::clamp<int>(hdr.voteNum, 0, 3);
+            for (int vi = 0; vi < 3; ++vi) {
+                gs.voteMaps[vi] = std::clamp<int>(hdr.voteMaps[vi], 0, static_cast<int>(MapId::COUNT) - 1);
+                gs.voteCounts[vi] = hdr.voteCounts[vi];
+            }
+            gs.voteTimer = static_cast<float>(hdr.voteTimerS);
+            if (!gs.voteActive || !wasVoting) {
+                if (!wasVoting && gs.voteActive) gs.myVote = -1;   // a new vote started
+                if (!gs.voteActive) gs.myVote = -1;
+            }
+        }
         gs.ctfCaptureLimit = std::max<int>(1, static_cast<int>(hdr.ctfCaptureLimit));
         gs.musicIntensity = unpackColor(hdr.musicIntensity);
         gs.winnerFighterId = static_cast<int>(hdr.winnerFighterId);
@@ -3085,7 +3143,7 @@ struct NetManager::Impl {
                     std::string wep = readStrFixed(ev.weapon, sizeof(ev.weapon));
                     std::string mLabel = readStrFixed(ev.medalLabel, sizeof(ev.medalLabel));
                     Vec3 mCol = {unpackColor(ev.medalColor[0]), unpackColor(ev.medalColor[1]), unpackColor(ev.medalColor[2])};
-                    MedalType mType = static_cast<MedalType>(std::clamp<int>(ev.medalType, 0, static_cast<int>(MedalType::Headshot)));
+                    MedalType mType = static_cast<MedalType>(std::clamp<int>(ev.medalType, 0, static_cast<int>(MedalType::Comeback)));
                     gs.triggerKillPopup(victim, wep, mType, mLabel, mCol, static_cast<int>(ev.frags));
                     gs.pushSound(SoundId::KillConfirmPopup, 0.88f);
                 }
@@ -3187,6 +3245,7 @@ struct NetManager::Impl {
         PendingInput pi;
         pi.seq = ++inputSeq;
         pi.dt = gs.playerInsideEnemyChrono ? (FIXED_SIM_DT * 0.55f) : FIXED_SIM_DT;
+        if (gs.finalSlowmo > 0.0f) pi.dt *= FINAL_SLOWMO_SPEED;   // the host slows everyone after the winning kill
         pi.cmd = cmd;
         if (canPredict(gs)) {
             const float aimYaw = lp.yaw, aimPitch = lp.pitch;
@@ -4073,6 +4132,7 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
                     srv.mapId = mid;
                     srv.playerCount = std::clamp<int>(beacon.playerCount, 1, MAX_NET_FIGHTERS);
                     srv.maxPlayers = std::clamp<int>(beacon.maxPlayers, 1, MAX_NET_FIGHTERS);
+                    srv.locked = beacon.locked != 0;
                     srv.lastSeenTime = impl_->discoveryClock;
                     srv.version = ver;
                     found = true;
@@ -4087,6 +4147,7 @@ void NetManager::pollDiscovery(GameState& gs, float dt) {
                 info.mapId = mid;
                 info.playerCount = std::clamp<int>(beacon.playerCount, 1, MAX_NET_FIGHTERS);
                 info.maxPlayers = std::clamp<int>(beacon.maxPlayers, 1, MAX_NET_FIGHTERS);
+                info.locked = beacon.locked != 0;
                 info.pingMs = 1;
                 info.isLan = true;
                 info.lastSeenTime = impl_->discoveryClock;
@@ -4183,6 +4244,20 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
                 continue;
             }
 
+            // Host options: password and human player limit
+            if (!gs.matchPassword.empty()) {
+                std::string given = readStrFixed(req.password, sizeof(req.password));
+                if (given != gs.matchPassword) {
+                    impl_->sendJoinReject(from, given.empty() ? "THIS SERVER HAS A PASSWORD - TYPE IT IN THE PASSWORD BOX"
+                                                              : "WRONG PASSWORD");
+                    continue;
+                }
+            }
+            if (static_cast<int>(1 + impl_->clients.size()) >= std::clamp(gs.maxPlayers, 2, MAX_NET_FIGHTERS)) {
+                impl_->sendJoinReject(from, "SERVER FULL (HOST LIMIT " + std::to_string(gs.maxPlayers) + " PLAYERS)");
+                continue;
+            }
+
             // Enforce max 8 fighters total; evict an AI bot if full to make room for a human friend
             if (static_cast<int>(1 + gs.bots.size()) >= MAX_NET_FIGHTERS) {
                 bool evictedBot = false;
@@ -4271,6 +4346,17 @@ void NetManager::hostPreSim(GameState& gs, std::vector<PlayerInput>& otherInputs
             // (already answered by the receive thread)
             for (auto& peer : impl_->clients) {
                 if (sockaddrEqual(peer.addr, from)) { peer.lastRecvTime = now; break; }
+            }
+        } else if (msgType == PKT_VOTE && n >= static_cast<int>(sizeof(PktVote))) {
+            PktVote pv{};
+            std::memcpy(&pv, buf, sizeof(pv));
+            for (auto& peer : impl_->clients) {
+                if (!sockaddrEqual(peer.addr, from)) continue;
+                peer.lastRecvTime = now;
+                if (gs.voteActive && peer.fighterId >= 0 && peer.fighterId < 8 && pv.choice >= 0 && pv.choice < gs.voteNum) {
+                    gs.fighterVote[peer.fighterId] = pv.choice;
+                }
+                break;
             }
         } else if (msgType == PKT_CHAT && n >= static_cast<int>(sizeof(PktChat))) {
             PktChat pc{};
@@ -4537,6 +4623,19 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
         }
     }
 
+    // Map vote: keep telling the host our choice while the vote runs
+    if (impl_->connected && gs.voteActive && gs.myVote >= 0) {
+        impl_->voteSendClock += dt;
+        if (impl_->voteSendClock >= 0.25f) {
+            impl_->voteSendClock = 0.0f;
+            PktVote pv{};
+            fillMagic(pv.magic);
+            pv.msgType = PKT_VOTE;
+            pv.choice = static_cast<int8_t>(gs.myVote);
+            udpSendTo(impl_->gameSock, &pv, sizeof(pv), impl_->serverAddr);
+        }
+    }
+
     // Chat lines typed locally go to the host, which echoes them back to everyone
     if (impl_->connected) {
         for (const auto& line : gs.outgoingChat) {
@@ -4633,6 +4732,7 @@ bool NetManager::clientUpdate(GameState& gs, const PlayerInput& localInput, floa
             gs.mutatorMode = static_cast<MutatorMode>(std::clamp<int>(ack.mutatorMode, 0, static_cast<int>(MutatorMode::COUNT) - 1));
             gs.fragLimit = std::max<int>(1, static_cast<int>(ack.fragLimit));
             gs.ctfCaptureLimit = std::max<int>(1, static_cast<int>(ack.ctfCaptureLimit));
+            unpackMatchOpts(gs, ack.matchOpts, ack.timeLimitMin);
 
             MapId srvMap = static_cast<MapId>(std::clamp<int>(ack.mapId, 0, static_cast<int>(MapId::COUNT) - 1));
             if (gs.selectedMap != srvMap || gs.map.id != srvMap || gs.map.brushes.empty()) {

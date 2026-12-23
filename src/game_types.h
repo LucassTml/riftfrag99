@@ -18,7 +18,7 @@ constexpr float RAD2DEG = 180.0f / PI;
 // Fixed 120 Hz physics timestep for identical stair climbing, bhop & movement at any FPS
 constexpr float FIXED_SIM_DT = 1.0f / 120.0f;
 // Network protocol / build compatibility tag checked on join
-inline constexpr const char* NET_PROTOCOL_VERSION = "v6.2";
+inline constexpr const char* NET_PROTOCOL_VERSION = "v7.0";
 
 // ============================================================================
 // Math Types
@@ -533,7 +533,9 @@ enum class MapId : int {
     ReactorRiftCTF = 6, // CTF Map 2
     CrucibleDuel = 7,   // Small tight 1v1 Quake Duel Map!
     SolarCanyon = 8,    // Large open-air outdoor desert mesa canyon!
-    COUNT = 9
+    TitanForge = 9,     // Huge industrial arena (auto-generated bot routes)
+    GlacierOutpost = 10,// Huge open-sky snowfield (auto-generated bot routes)
+    COUNT = 11
 };
 
 inline const char* mapDisplayName(MapId id) {
@@ -547,6 +549,8 @@ inline const char* mapDisplayName(MapId id) {
         case MapId::ReactorRiftCTF: return "REACTOR RIFT [CTF]";
         case MapId::CrucibleDuel:   return "THE CRUCIBLE [1v1]";
         case MapId::SolarCanyon:    return "SOLAR CANYON [OUTDOOR]";
+        case MapId::TitanForge:     return "TITAN FORGEWORKS [LARGE]";
+        case MapId::GlacierOutpost: return "GLACIER OUTPOST [LARGE]";
         default:                    return "ARENA";
     }
 }
@@ -561,7 +565,8 @@ enum class BattleMode : int {
     InstagibCTF = 5,    // 1-Hit-Kill Railgun Capture The Flag!
     GunGame = 6,        // Climb all 12 weapons — 1 kill per tier!
     LastManStanding = 7,// 3 lives each — eliminated players spectate!
-    COUNT = 8
+    HeadshotsOnly = 8,  // Desert Eagle + Railgun, only head hits count and every one kills
+    COUNT = 9
 };
 
 // Health regeneration: after a few seconds without taking damage, slowly heal back up to 100
@@ -570,6 +575,11 @@ constexpr float REGEN_RATE  = 10.0f; // health per second
 constexpr int   REGEN_CAP   = 100;   // never regenerates into overheal
 
 // CTF modes need a map with two bases
+// Big maps: bots use longer engagement ranges here
+inline bool isLargeMap(MapId m) {
+    return m == MapId::SolarCanyon || m == MapId::TitanForge || m == MapId::GlacierOutpost;
+}
+
 inline bool isCtfOnlyMap(MapId m) { return m == MapId::TwinBastions || m == MapId::ReactorRiftCTF; }
 
 // SMG: full damage up close, falling off with range; spread grows while spraying
@@ -603,6 +613,7 @@ inline const char* battleModeName(BattleMode m) {
         case BattleMode::InstagibCTF:     return "INSTAGIB CTF";
         case BattleMode::GunGame:         return "GUN GAME";
         case BattleMode::LastManStanding: return "LAST MAN STANDING";
+        case BattleMode::HeadshotsOnly:   return "HEADSHOTS ONLY";
         default:                          return "FFA";
     }
 }
@@ -617,6 +628,53 @@ enum class MutatorMode : int {
     Vampiric = 5,
     COUNT = 6
 };
+
+// Host match option: which map weapons are on the pads
+enum WeaponSet : int {
+    WSET_ALL = 0,
+    WSET_NO_POWER,     // no Nova / Rocket
+    WSET_PRECISION,    // Railgun, Ion Lance, Desert Eagle
+    WSET_CLOSE,        // Shotgun, Flak, Plasma, Lightning, Katana
+    WSET_EXPLOSIVES,   // Rocket, Grenade, Flak, Nova
+    WSET_COUNT
+};
+
+inline const char* weaponSetName(int s) {
+    switch (s) {
+        case WSET_NO_POWER:   return "NO POWER WEAPONS";
+        case WSET_PRECISION:  return "PRECISION ONLY";
+        case WSET_CLOSE:      return "CLOSE QUARTERS";
+        case WSET_EXPLOSIVES: return "EXPLOSIVES ONLY";
+        default:              return "ALL WEAPONS";
+    }
+}
+
+inline bool weaponSetAllows(int s, WeaponType w) {
+    switch (s) {
+        case WSET_NO_POWER:   return w != WeaponType::Nova && w != WeaponType::Rocket;
+        case WSET_PRECISION:  return w == WeaponType::Railgun || w == WeaponType::IonLance || w == WeaponType::DesertEagle;
+        case WSET_CLOSE:      return w == WeaponType::Shotgun || w == WeaponType::Flak || w == WeaponType::Plasma ||
+                                     w == WeaponType::Lightning || w == WeaponType::Sword;
+        case WSET_EXPLOSIVES: return w == WeaponType::Rocket || w == WeaponType::Grenade || w == WeaponType::Flak ||
+                                     w == WeaponType::Nova;
+        default:              return true;
+    }
+}
+
+inline bool isPowerupPickup(PickupType t) {
+    return t == PickupType::QuadDamage || t == PickupType::MegaHealth || t == PickupType::MegaArmor;
+}
+
+// Whether a map pickup exists at all under the current mode and host options
+inline bool pickupAllowedFor(BattleMode mode, MutatorMode mut, int weaponSet, bool powerups, PickupType t) {
+    if (isWeaponPickup(t)) {
+        if (mode == BattleMode::GunGame || mode == BattleMode::InstagibCTF || mode == BattleMode::HeadshotsOnly ||
+            mut == MutatorMode::InstagibRail) return false;
+        return weaponSetAllows(weaponSet, weaponFromPickup(t));
+    }
+    if (isPowerupPickup(t)) return powerups;
+    return true;
+}
 
 inline const char* mutatorModeName(MutatorMode m) {
     switch (m) {
@@ -709,7 +767,10 @@ enum class MedalType : int {
     FlagCapture,
     Unstoppable,
     Godlike,
-    Headshot
+    Headshot,
+    KillingSpree,
+    Rampage,
+    Comeback
 };
 
 enum class GameScreen : int {
@@ -798,6 +859,12 @@ enum class SoundId : int {
     AnnounceFlagTaken,
     AnnounceFlagCaptured,
     AnnounceFlagReturned,
+    AnnounceKillingSpree,
+    AnnounceRampage,
+    AnnounceComeback,
+    AnnounceOneMinute,
+    AnnounceFinalKill,
+    AnnounceWhatAFinish,
     AnnounceVictory,
     AnnounceDefeat,
     // Spoken CPU Personality Voice Lines + Player Taunt
@@ -1062,7 +1129,7 @@ enum UIAction : int {
     UIA_OPT_MUSIC,
     UIA_OPT_ANNOUNCER,
     UIA_OPT_FULLSCREEN,
-    UIA_OPT_TAB_BASE = 320,      // +0..4 (GAME, VIDEO, AUDIO, CONTROLS, CROSSHAIR)
+    UIA_OPT_TAB_BASE = 320,      // +0..5 (GAME, VIDEO, AUDIO, CONTROLS, CROSSHAIR, EFFECTS)
     UIA_OPT_SFX_DEC = 330,
     UIA_OPT_SFX_INC,
     UIA_OPT_MUSVOL_DEC,
@@ -1116,12 +1183,42 @@ enum UIAction : int {
     UIA_LOBBY_MUTATOR,
     UIA_LOBBY_SPECTATE,
     UIA_LOBBY_LEAVE,
+    UIA_LOBBY_OPTS_PAGE,
+    UIA_LOBBY_WEAPONS,
+    UIA_LOBBY_TIME,
+    UIA_LOBBY_REGEN,
+    UIA_LOBBY_POWERUPS,
+    UIA_LOBBY_MAXP,
+    UIA_LOBBY_PASSWORD,
+    UIA_SRV_EDIT_PASSWORD,
+    UIA_VOTE_BASE,          // +0..2
+    UIA_VOTE_BASE_END = UIA_VOTE_BASE + 2,
+    UIA_VOTE_START_NOW,
     // Pause & MatchOver
     UIA_RESUME = 500,
     UIA_RESTART_MATCH,
     UIA_SKIP_INTRO,
-    UIA_TOGGLE_SPECTATE
+    UIA_TOGGLE_SPECTATE,
+    // Options > Effects
+    UIA_FX_PRESET = 600,
+    UIA_FX_LOOK,
+    UIA_FX_BRIGHTNESS,
+    UIA_FX_CONTRAST,
+    UIA_FX_SATURATION,
+    UIA_FX_SCANLINES,
+    UIA_FX_VIGNETTE,
+    UIA_FX_GRAIN,
+    UIA_FX_SHARPEN,
+    UIA_FX_CHROMA,
+    UIA_FX_OUTLINE,
+    UIA_FX_PIXELS,
+    UIA_FX_RESET
 };
+
+inline const char* colorLookName(int l) {
+    static const char* N[8] = {"NONE", "CINEMATIC", "NOIR", "SEPIA", "NEON NIGHTS", "RETRO GREEN", "SUNSET", "COLD STEEL"};
+    return N[l < 0 ? 0 : (l > 7 ? 7 : l)];
+}
 
 struct UIButton {
     float x = 0, y = 0, w = 0, h = 0;
@@ -1423,6 +1520,7 @@ struct ServerInfo {
     int maxPlayers = 8;
     int pingMs = 0;
     bool isLan = true;
+    bool locked = false;   // host set a password
     float lastSeenTime = 0.0f;
     std::string version = NET_PROTOCOL_VERSION;
 };
@@ -1472,9 +1570,42 @@ struct RenderSettings {
     int fogMode = 1;                // 0=OFF, 1=NORMAL, 2=ATMOSPHERIC
     bool showPerfHud = true;
     bool showNetGraph = false;
+    // V7 Effects tab (post-processing looks)
+    int colorLook = 0;              // 0 NONE, 1 CINEMATIC, 2 NOIR, 3 SEPIA, 4 NEON NIGHTS, 5 RETRO GREEN, 6 SUNSET, 7 COLD STEEL
+    int brightness = 2;             // 80% .. 140% in 10% steps (2 = 100%)
+    int contrast = 2;               // 70% .. 130% (2 = 100%)
+    int saturation = 2;             // 0% .. 150% (2 = 100%)
+    int scanlines = 0;              // 0 OFF, 1 LIGHT, 2 HEAVY
+    bool vignetteFx = false;
+    bool filmGrain = false;
+    bool sharpen = false;
+    bool chromaFx = false;
+    bool toonOutline = false;
+    bool retroPixels = false;
     CrosshairConfig crosshair;
     std::array<int, BIND_COUNT> binds{};
 };
+
+// Graphics presets: 0 LOW, 1 MEDIUM, 2 HIGH, 3 ULTRA (-1 = custom mix)
+inline void applyGraphicsPreset(RenderSettings& rs, int p) {
+    rs.resPreset      = p == 0 ? 0 : p == 1 ? 1 : p == 2 ? 2 : 3;
+    rs.ps2Bloom       = p >= 1;
+    rs.particleDensity = p == 0 ? 0 : p == 1 ? 1 : 2;
+    rs.dynamicLights  = p >= 1;
+    rs.fogMode        = p == 0 ? 0 : p == 3 ? 2 : 1;
+    rs.bilinearFilter = p >= 1;
+    rs.motionLines    = p >= 2;
+}
+inline int graphicsPresetOf(const RenderSettings& rs) {
+    for (int p = 0; p < 4; ++p) {
+        RenderSettings t = rs;
+        applyGraphicsPreset(t, p);
+        if (t.resPreset == rs.resPreset && t.ps2Bloom == rs.ps2Bloom && t.particleDensity == rs.particleDensity &&
+            t.dynamicLights == rs.dynamicLights && t.fogMode == rs.fogMode && t.bilinearFilter == rs.bilinearFilter &&
+            t.motionLines == rs.motionLines) return p;
+    }
+    return -1;
+}
 
 struct GameState {
     GameScreen screen = GameScreen::Title;
@@ -1489,6 +1620,32 @@ struct GameState {
     int botCount = 3;
     int fragLimit = 10;
     int ctfCaptureLimit = 3;
+    // Host match options (v7)
+    int weaponSet = WSET_ALL;
+    int timeLimitMin = 0;          // 0 = no time limit
+    bool optRegen = true;          // health regen after 5 s without damage
+    bool optPowerups = true;       // Quad Damage, Mega Health, Mega Armor
+    int maxPlayers = 8;            // human players allowed in (host included)
+    std::string matchPassword;     // host: required to join (empty = open)
+    std::string joinPassword;      // client: sent when joining
+    int lobbyOptsPage = 0;         // lobby: 0 = match settings, 1 = more options
+    bool hostHasPassword = false;  // client: shown in the lobby
+    // End-of-match map vote (option 0 = play again on the same map)
+    bool voteActive = false;
+    int voteNum = 0;
+    int voteMaps[3] = {0, 0, 0};
+    int voteCounts[3] = {0, 0, 0};
+    float voteTimer = 0.0f;
+    int fighterVote[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // host: each fighter id's vote
+    int myVote = -1;
+    // Final kill slow motion: the match ends a moment after the winning kill
+    float finalSlowmo = 0.0f;
+    bool finalPending = false;
+    bool finalPlayerWon = false;
+    std::string finalWinnerName;
+    Vec3 finalColor{1.0f, 1.0f, 1.0f};
+    int finalWinnerId = -1;
+    int comebackDeficit[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // biggest frag gap behind the leader this match
 
     // Player customization + persistent XP/Levels/Stats
     CharacterConfig playerProfile;
@@ -1672,5 +1829,13 @@ struct GameState {
         killPopup.xpBonus = xpGain;
     }
 };
+
+constexpr float MAP_VOTE_SEC = 20.0f;
+constexpr float FINAL_SLOWMO_SEC = 1.6f;    // real seconds of slow motion after the winning kill
+constexpr float FINAL_SLOWMO_SPEED = 0.3f;  // game speed during it
+
+inline bool pickupAllowed(const GameState& gs, PickupType t) {
+    return pickupAllowedFor(gs.battleMode, gs.mutatorMode, gs.weaponSet, gs.optPowerups, t);
+}
 
 } // namespace rf
