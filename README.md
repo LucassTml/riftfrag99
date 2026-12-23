@@ -11,8 +11,6 @@ Slide, wall-ride and rocket your way through neon arenas, against bots or your f
 
 </div>
 
-> **This is a fork of [riftfrag99](https://github.com/LucassTml/riftfrag99)** with fairer and sturdier multiplayer, progress that counts when you join a friend, a dedicated server for every mode, and automated tests. It speaks the same network protocol, so it can play together with the original v7.0. The download link above is the original; to get this version, [build it](#build-and-test).
-
 ## What it's like
 
 You spawn with an SMG and a dash. Everything else, from the rocket launcher to the katana, is somewhere on the map, and so is everyone who wants it. Matches are short, movement is quick, and an announcer yells when you do something cool.
