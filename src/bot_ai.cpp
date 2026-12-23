@@ -743,7 +743,7 @@ TargetEval selectBestTarget(const GameState& gs,
                             const CtfContext& ctf) {
     const ArenaMap& map = gs.map;
     const bool isInstagibCtf = (gs.battleMode == BattleMode::InstagibCTF);
-    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool isSolarCanyon = isLargeMap(map.id);   // large open maps share the long-range tuning
     const bool isTeamBattle = isTeamMode(gs.battleMode) || gs.battleMode == BattleMode::VsTeamBots;
     TargetEval best;
     float bestScore = -1e9f;
@@ -1026,7 +1026,7 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
     const bool lmsFinalLife = isLMS && (bot.livesLeft <= 1);
     const bool isTdm = (gs.battleMode == BattleMode::TeamDeathmatch);
     const bool isCrucible = (map.id == MapId::CrucibleDuel);
-    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool isSolarCanyon = isLargeMap(map.id);   // large open maps share the long-range tuning
     const bool gunGameKatanaRush = isGunGame && (bot.gunGameTier >= WEAPON_COUNT - 1 || bot.weapon == WeaponType::Sword);
     const bool holdingKatana = (bot.weapon == WeaponType::Sword) || gunGameKatanaRush;
 
@@ -1077,6 +1077,9 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
         }
         // In Gun Game, weapons are locked to GUN_GAME_ORDER[gunGameTier]: NEVER waste time hunting weapon pickups!
         if (isGunGame && isWeaponPickup(pk.type)) {
+            continue;
+        }
+        if (!pickupAllowed(gs, pk.type)) {
             continue;
         }
 
@@ -1175,15 +1178,9 @@ TacticalGoal selectTacticalGoal(const GameState& gs,
                 } else if (ownedWeapons == 2) {
                     base *= 1.14f;
                 }
-            } else if (wt != WeaponType::Sword && curAmmo < std::max(2, startAmmo / 2)) {
-                base = ((pk.type == PickupType::WeaponNova) ? 135.0f : 86.0f) * archMult;
-                if (lowAmmo) {
-                    base += 48.0f;
-                    urgent = (rawAmmo < 6);
-                }
-                label = "AMMO";
             } else {
-                continue;
+                (void)curAmmo; (void)startAmmo;
+                continue; // weapon stay: an owned gun's pad gives nothing (ammo comes from ammo packs)
             }
         } else if (isActivePickup(pk.type)) {
             if (!needsActiveSlot) {
@@ -1816,7 +1813,7 @@ WeaponType chooseBestWeapon(const GameState& gs,
     const bool targetAirborne = target && !target->onGround;
     const bool targetLowHP = target && target->health <= 75;
     const bool targetVeryLowHP = target && target->health <= 48;
-    const bool isSolarCanyon = (gs.map.id == MapId::SolarCanyon);
+    const bool isSolarCanyon = isLargeMap(gs.map.id);
 
     WeaponType bestWeapon = bot.weapon;
     float bestScore = -1e9f;
@@ -1843,12 +1840,13 @@ WeaponType chooseBestWeapon(const GameState& gs,
 
             case WeaponType::PulseRifle:
                 // Reliable rapid-fire hitscan carbine across short-to-mid range
-                if (dist >= 4.0f && dist <= 18.0f) {
-                    score = 84.0f - std::fabs(dist - 10.5f) * 1.2f;
+                // Fallback gun: weaker past 12 m and less accurate while spraying
+                if (dist >= 4.0f && dist <= 14.0f) {
+                    score = 66.0f - std::fabs(dist - 9.0f) * 1.2f;
                 } else if (dist < 4.0f) {
-                    score = 74.0f;
+                    score = 60.0f;
                 } else {
-                    score = std::max(28.0f, 70.0f - (dist - 18.0f) * 1.8f);
+                    score = std::max(18.0f, 54.0f - (dist - 14.0f) * 2.0f);
                 }
                 if (targetAirborne && hasLOS) score += 10.0f;
                 if (targetVeryLowHP && hasLOS && dist < 16.0f) score += 12.0f;
@@ -2279,7 +2277,7 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
     const bool isLMS = (gs.battleMode == BattleMode::LastManStanding);
     const bool lmsFinalLife = isLMS && (bot.livesLeft <= 1);
     const bool isCrucible = (map.id == MapId::CrucibleDuel);
-    const bool isSolarCanyon = (map.id == MapId::SolarCanyon);
+    const bool isSolarCanyon = isLargeMap(map.id);   // large open maps share the long-range tuning
     const bool gunGameKatanaRush = isGunGame && (bot.gunGameTier >= WEAPON_COUNT - 1 || bot.weapon == WeaponType::Sword);
     const bool katanaRush = (bot.weapon == WeaponType::Sword) || gunGameKatanaRush;
 
@@ -3138,7 +3136,14 @@ PlayerInput updateBotAI(GameState& gs, int botIndex, float dt) {
         aimingAtEnemy = true;
         const WeaponStats& ws = WEAPON_TABLE[static_cast<int>(bot.weapon)];
 
-        if (bot.weapon == WeaponType::DesertEagle) {
+        if (gs.battleMode == BattleMode::HeadshotsOnly) {
+            // Only head hits count: aim at the head (easier bots aim a little lower and miss more)
+            float targetH = target->isSliding ? FIGHTER_SLIDE_HEIGHT : FIGHTER_HEIGHT;
+            static constexpr float HEAD_FRAC[7] = {0.72f, 0.76f, 0.80f, 0.86f, 0.88f, 0.90f, 0.90f};
+            float headFrac = HEAD_FRAC[std::clamp(static_cast<int>(gs.difficulty), 0, 6)];
+            Vec3 headAim = {target->pos.x, target->pos.y + targetH * headFrac, target->pos.z};
+            aimPoint = hasLineOfSight(map, bot.eyePos(), headAim) ? headAim : target->centerPos();
+        } else if (bot.weapon == WeaponType::DesertEagle) {
             // Desert Eagle .50 AE: aim cleanly toward upper torso / head for 2.2x headshot lethality!
             float targetH = target->isSliding ? FIGHTER_SLIDE_HEIGHT : FIGHTER_HEIGHT;
             float headFrac = 0.68f;

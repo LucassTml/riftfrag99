@@ -601,9 +601,36 @@ void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName,
                  const Vec3& loseBannerCol, const Fighter* explicitWinner = nullptr) {
     if (gs.screen != GameScreen::Playing) return;
 
+    // First call: play the winning moment in slow motion, the results screen comes ~1.5 s later
+    if (!gs.finalPending) {
+        if (gs.finalSlowmo > 0.0f) return;   // already playing out
+        gs.finalSlowmo = FINAL_SLOWMO_SEC;
+        gs.finalPlayerWon = playerWon;
+        gs.finalWinnerName = winnerName;
+        gs.finalColor = loseBannerCol;
+        gs.finalWinnerId = explicitWinner ? explicitWinner->id : -1;
+        gs.setBanner("FINAL KILL!", {1.0f, 0.86f, 0.24f}, FINAL_SLOWMO_SEC);
+
+        // a close finish gets its own line
+        bool close = false;
+        if (isTeamMode(gs.battleMode)) {
+            close = std::abs(gs.teamScore[0] - gs.teamScore[1]) <= 1;
+        } else if (explicitWinner && gs.battleMode != BattleMode::LastManStanding && gs.battleMode != BattleMode::GunGame) {
+            int second = -1;
+            forEachFighter(gs, [&](const Fighter& f) {
+                if (f.id != explicitWinner->id && !f.isSpectator) second = std::max(second, f.frags);
+            });
+            close = second >= 0 && explicitWinner->frags - second <= 1;
+        }
+        gs.pushSound(close ? SoundId::AnnounceWhatAFinish : SoundId::AnnounceFinalKill, 1.0f, 1.0f, 0.0f);
+        return;
+    }
+    gs.finalPending = false;
+
     gs.playerWon = playerWon;
     gs.winnerName = winnerName;
     gs.screen = GameScreen::MatchOver;
+    setupMapVote(gs);
 
     bool tourHandled = false;
     if (gs.battleMode == BattleMode::ArenaTour) {
@@ -713,6 +740,105 @@ void finishLmsIfAlone(GameState& gs) {
     }
 }
 
+} // namespace
+
+void setupMapVote(GameState& gs) {
+    gs.voteActive = false;
+    gs.voteNum = 0;
+    gs.myVote = -1;
+    for (int& v : gs.fighterVote) v = -1;
+    for (int& c : gs.voteCounts) c = 0;
+    if (gs.battleMode == BattleMode::ArenaTour) return;   // the tour picks its own next map
+
+    std::vector<int> pool;
+    for (int m = 0; m < static_cast<int>(MapId::COUNT); ++m) {
+        MapId id = static_cast<MapId>(m);
+        if (id == gs.selectedMap) continue;
+        if (isCtfMode(gs.battleMode) != isCtfOnlyMap(id)) continue;
+        pool.push_back(m);
+    }
+    gs.voteMaps[0] = static_cast<int>(gs.selectedMap);
+    gs.voteNum = 1;
+    while (gs.voteNum < 3 && !pool.empty()) {
+        int pick = static_cast<int>(gs.rand01() * static_cast<float>(pool.size())) % static_cast<int>(pool.size());
+        gs.voteMaps[gs.voteNum++] = pool[pick];
+        pool.erase(pool.begin() + pick);
+    }
+    gs.voteTimer = MAP_VOTE_SEC;
+    gs.voteActive = true;
+}
+
+int updateMapVote(GameState& gs, float dt, bool forceEnd) {
+    if (!gs.voteActive) return -1;
+    // solo games wait for the player; online games count down so nobody is held up
+    if (gs.netRole != NetRole::Offline) gs.voteTimer = std::max(0.0f, gs.voteTimer - dt);
+
+    for (int& c : gs.voteCounts) c = 0;
+    int humans = 0, voted = 0;
+    auto count = [&](const Fighter& f) {
+        if (f.isBot && !f.isRemoteHuman) return;
+        if (f.id < 0 || f.id >= 8) return;
+        ++humans;
+        int v = gs.fighterVote[f.id];
+        if (v >= 0 && v < gs.voteNum) { ++gs.voteCounts[v]; ++voted; }
+    };
+    count(gs.player);
+    for (const auto& b : gs.bots) count(b);
+    // dedicated server: the host "player" is not a person
+    if (gs.player.isSpectator && gs.player.name == "SERVER_HOST") {
+        --humans;
+        if (gs.fighterVote[gs.player.id] >= 0) { --voted; --gs.voteCounts[gs.fighterVote[gs.player.id]]; }
+    }
+
+    bool over = forceEnd || gs.voteTimer <= 0.0f || (humans > 0 && voted >= humans);
+    if (!over) return -1;
+    int best = 0;
+    for (int i = 1; i < gs.voteNum; ++i) {
+        if (gs.voteCounts[i] > gs.voteCounts[best]) best = i;
+    }
+    // nobody voted: a dedicated server moves on to a new map, a player's own game plays the same map again
+    if (voted == 0 && gs.player.name == "SERVER_HOST" && gs.voteNum > 1) best = 1;
+    gs.voteActive = false;
+    return gs.voteMaps[best];
+}
+
+namespace {
+
+// Time ran out: the leader (or leading team) wins
+void endMatchOnTime(GameState& gs) {
+    if (gs.screen != GameScreen::Playing) return;
+    if (isTeamMode(gs.battleMode)) {
+        int red = gs.teamScore[0], blue = gs.teamScore[1];
+        if (isCtfMode(gs.battleMode)) { red = gs.teamScore[0]; blue = gs.teamScore[1]; }
+        int team = red >= blue ? 1 : 2;
+        std::string name = red == blue ? "DRAW - RED TEAM (TIEBREAK)" : (team == 1 ? "RED TEAM" : "BLUE TEAM");
+        Vec3 col = team == 1 ? Vec3{1.00f, 0.24f, 0.28f} : Vec3{0.18f, 0.70f, 1.00f};
+        Fighter* best = nullptr;
+        forEachFighter(gs, [&](Fighter& f) {
+            if (f.team == team && (!best || f.frags > best->frags)) best = &f;
+        });
+        gs.pushFeed("TIME LIMIT REACHED", {1.0f, 0.78f, 0.22f});
+        finishMatch(gs, gs.player.team == team, name, col, best);
+        return;
+    }
+    Fighter* best = nullptr;
+    forEachFighter(gs, [&](Fighter& f) {
+        if (f.isSpectator && gs.battleMode != BattleMode::LastManStanding) return;
+        int score = (gs.battleMode == BattleMode::LastManStanding) ? f.livesLeft * 1000 + f.frags
+                  : (gs.battleMode == BattleMode::GunGame) ? f.gunGameTier * 1000 + f.frags
+                  : f.frags;
+        int bestScore = !best ? -1
+                      : (gs.battleMode == BattleMode::LastManStanding) ? best->livesLeft * 1000 + best->frags
+                      : (gs.battleMode == BattleMode::GunGame) ? best->gunGameTier * 1000 + best->frags
+                      : best->frags;
+        if (score > bestScore) best = &f;
+    });
+    if (!best) return;
+    gs.pushFeed("TIME LIMIT REACHED", {1.0f, 0.78f, 0.22f});
+    bool won = (best->id == gs.player.id) || (gs.battleMode == BattleMode::VsTeamBots && !best->isBot);
+    finishMatch(gs, won, best->name, best->accentColor, best);
+}
+
 // ----------------------------------------------------------------------------
 // Damage, Aegis Shield, Armor Absorption, Vampiric Heal, Medals & Match End
 // ----------------------------------------------------------------------------
@@ -720,10 +846,25 @@ void finishLmsIfAlone(GameState& gs) {
 int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage,
                 const Vec3& sourcePos, const DamageMeta& meta) {
     if (!victim.alive || victim.isSpectator || rawDamage <= 0) return 0;
+    if (gs.finalSlowmo > 0.0f) return 0;
+
+    // Fresh spawns cannot be hurt by other players for a moment
+    if (victim.spawnProtect > 0.0f && attacker && attacker != &victim) {
+        return 0;
+    }
 
     // Prevent friendly fire between allies in team modes & VsTeamBots
     if (attacker && attacker != &victim && !gs.areEnemies(*attacker, victim)) {
         return 0;
+    }
+
+    // Headshots Only: body hits do nothing, every head hit kills
+    if (gs.battleMode == BattleMode::HeadshotsOnly && attacker && attacker != &victim) {
+        if (!meta.isHeadshot) {
+            spawnBurst(gs, victim.centerPos(), 4, {0.75f, 0.80f, 0.90f}, 1.0f, 4.0f, 0.05f, 0.10f, 0.10f, 0.20f, 0.0f);
+            return 0;
+        }
+        rawDamage = 999;
     }
 
     // Permanent Phase Dash grants brief 0.08s dodge grace against enemy attacks
@@ -905,6 +1046,25 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
             bool hasAnnouncer = false;
             SoundId announcerSnd = SoundId::AnnounceFirstBlood;
 
+            // Comeback: was 4+ frags behind the leader this match and now leads alone
+            bool isComeback = false;
+            if (!isTeamMode(gs.battleMode) && gs.battleMode != BattleMode::GunGame &&
+                gs.battleMode != BattleMode::LastManStanding && attacker->id >= 0 && attacker->id < 8) {
+                int leader = 0, others = -1;
+                forEachFighter(gs, [&](const Fighter& f) {
+                    if (f.isSpectator) return;
+                    leader = std::max(leader, f.frags);
+                    if (f.id != attacker->id) others = std::max(others, f.frags);
+                });
+                if (gs.comebackDeficit[attacker->id] >= 4 && attacker->frags > others) {
+                    isComeback = true;
+                    gs.comebackDeficit[attacker->id] = 0;
+                }
+                forEachFighter(gs, [&](const Fighter& f) {
+                    if (f.id >= 0 && f.id < 8) gs.comebackDeficit[f.id] = std::max(gs.comebackDeficit[f.id], leader - f.frags);
+                });
+            }
+
             if (meta.isCoreNuke) {
                 medal = MedalType::CoreNuke;
                 medalLabel = "CORE NUKE!";
@@ -924,6 +1084,20 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medalXP = 150;
                 hasAnnouncer = true;
                 announcerSnd = SoundId::AnnounceGodlike;
+            } else if (isComeback) {
+                medal = MedalType::Comeback;
+                medalLabel = "COMEBACK!";
+                medalColor = {0.40f, 1.00f, 0.55f};
+                medalXP = 150;
+                hasAnnouncer = true;
+                announcerSnd = SoundId::AnnounceComeback;
+            } else if (attacker->killStreak == 10) {
+                medal = MedalType::Rampage;
+                medalLabel = "RAMPAGE!";
+                medalColor = {1.00f, 0.30f, 0.30f};
+                medalXP = 150;
+                hasAnnouncer = true;
+                announcerSnd = SoundId::AnnounceRampage;
             } else if (attacker->killStreak == 5) {
                 medal = MedalType::Unstoppable;
                 medalLabel = "UNSTOPPABLE!";
@@ -952,6 +1126,13 @@ int applyDamage(GameState& gs, Fighter& victim, Fighter* attacker, int rawDamage
                 medalXP = 75;
                 hasAnnouncer = true;
                 announcerSnd = SoundId::AnnounceDoubleKill;
+            } else if (attacker->killStreak == 3) {
+                medal = MedalType::KillingSpree;
+                medalLabel = "KILLING SPREE!";
+                medalColor = {1.00f, 0.62f, 0.20f};
+                medalXP = 75;
+                hasAnnouncer = true;
+                announcerSnd = SoundId::AnnounceKillingSpree;
             } else if (meta.isHeadshot) {
                 medal = MedalType::Headshot;
                 medalLabel = "HEADSHOT!";
@@ -1508,6 +1689,14 @@ void ensureHasAmmoOrSwitch(GameState& gs, Fighter& f) {
         return;
     }
 
+    if (gs.battleMode == BattleMode::HeadshotsOnly) {
+        // unlimited ammo for the two head-hunting guns
+        f.ammo[static_cast<int>(WeaponType::DesertEagle)] = 999;
+        f.ammo[static_cast<int>(WeaponType::Railgun)] = 999;
+        if (f.weapon != WeaponType::DesertEagle && f.weapon != WeaponType::Railgun) f.weapon = WeaponType::DesertEagle;
+        return;
+    }
+
     int cur = static_cast<int>(f.weapon);
     if (f.hasWeapon[cur] && f.ammo[cur] >= WEAPON_TABLE[cur].ammoPerShot) return;
 
@@ -1890,7 +2079,9 @@ void fireWeapon(GameState& gs, Fighter& f) {
 
         case WeaponType::PulseRifle: {
             // [1] VULCAN PULSE SMG (STARTER): Rapid-fire accurate hitscan carbine with crisp 0.012 spread
-            float spread = 0.012f * zoomScale;
+            // Spread grows while spraying and settles again after ~0.4 s off the trigger
+            float spread = (SMG_BASE_SPREAD + (SMG_MAX_SPREAD - SMG_BASE_SPREAD) * clampf(f.sprayHeat, 0.0f, 1.0f)) * zoomScale;
+            f.sprayHeat = std::min(1.0f, f.sprayHeat + 0.075f);
             float ox = gs.randRange(-spread, spread);
             float oy = gs.randRange(-spread, spread);
             Vec3 dir = normalize(aimDir + right * ox + up * oy);
@@ -1922,7 +2113,10 @@ void fireWeapon(GameState& gs, Fighter& f) {
                 f.shotsHit++;
                 hitTarget->vel += dir * stats.knockback + Vec3{0.0f, 0.45f, 0.0f};
                 bool head = isHeadHit(*hitTarget, impactPt);
-                int dmg = static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult * (head ? 1.5f : 1.0f)));
+                float falloff = 1.0f - (1.0f - SMG_MIN_DMG_SCALE) *
+                    clampf((bestD - SMG_FULL_DMG_RANGE) / (SMG_MIN_DMG_RANGE - SMG_FULL_DMG_RANGE), 0.0f, 1.0f);
+                int dmg = std::max(1, static_cast<int>(std::lround(static_cast<float>(stats.damage) * quadMult *
+                                                                    falloff * (head ? 1.5f : 1.0f))));
                 DamageMeta meta;
                 meta.cause = "VULCAN PULSE";
                 meta.weaponType = WeaponType::PulseRifle;
@@ -3424,7 +3618,7 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
 
     // Health regeneration after a while without taking damage (never into overheal)
     f.timeSinceDamage += rawDt;
-    if (f.timeSinceDamage >= REGEN_DELAY && f.health < REGEN_CAP) {
+    if (gs.optRegen && f.timeSinceDamage >= REGEN_DELAY && f.health < REGEN_CAP) {
         f.regenCarry += REGEN_RATE * rawDt;
         int heal = static_cast<int>(f.regenCarry);
         if (heal > 0) {
@@ -3437,6 +3631,12 @@ void updateFighter(GameState& gs, Fighter& f, const PlayerInput& in, float fDt, 
 
     // Non-movement cooldowns tick with fighter's effective dt
     f.fireCooldown      = std::max(0.0f, f.fireCooldown - fDt);
+    f.sprayHeat         = std::max(0.0f, f.sprayHeat - rawDt * ((in.fireHeld || in.firePressed) ? 0.0f : 2.5f));
+    if (f.spawnProtect > 0.0f) {
+        f.spawnProtect = std::max(0.0f, f.spawnProtect - rawDt);
+        // Attacking ends it, but the first second always stays so you can't be farmed while spawning in
+        if ((in.fireHeld || in.firePressed || in.meleePressed) && f.spawnProtect < SPAWN_PROTECT_SEC - 1.0f) f.spawnProtect = 0.0f;
+    }
     f.meleeCooldown     = std::max(0.0f, f.meleeCooldown - fDt);
     f.meleeAnim         = std::max(0.0f, f.meleeAnim - rawDt * 3.2f);
     f.blinkCooldown     = std::max(0.0f, f.blinkCooldown - fDt);
@@ -3995,6 +4195,10 @@ void updatePickups(GameState& gs, float rawDt) {
         if ((isInstagibActive(gs) || gs.battleMode == BattleMode::GunGame) && isWeaponPickup(p.type)) {
             continue;
         }
+        // Headshots Only, the host's weapon set and the power-ups option
+        if (!pickupAllowed(gs, p.type)) {
+            continue;
+        }
 
         bool itemClaimed = false;
         forEachFighter(gs, [&](Fighter& f) {
@@ -4015,7 +4219,7 @@ void updatePickups(GameState& gs, float rawDt) {
                 const WeaponStats& ws = WEAPON_TABLE[idx];
                 bool isNew = !f.hasWeapon[idx];
 
-                if (isNew || f.ammo[idx] < ws.maxAmmo) {
+                if (isNew) {
                     f.hasWeapon[idx] = true;
                     f.ammo[idx] = std::min(ws.maxAmmo, f.ammo[idx] + ws.startAmmo);
                     collected = true;
@@ -4142,6 +4346,13 @@ void updatePickups(GameState& gs, float rawDt) {
                 }
             }
 
+            if (collected && isWeaponPickup(p.type)) {
+                // Weapon stay: the gun remains for everyone else
+                if (isLocalPlayer(gs, f)) gs.pushSound(snd, 0.9f, 1.0f, 0.0f);
+                else pushSpatialSound(gs, snd, p.pos, 0.6f, 1.0f, 30.0f);
+                spawnBurst(gs, p.pos + Vec3{0.0f, 0.5f, 0.0f}, 8, burstCol, 1.0f, 4.0f, 0.06f, 0.12f, 0.15f, 0.35f, 0.0f);
+                return;
+            }
             if (collected) {
                 p.active = false;
                 p.respawnTimer = p.isSurgeOnly ? 0.0f : p.respawnDuration;
@@ -4722,6 +4933,26 @@ void respawnFighter(GameState& gs, Fighter& f) {
             });
 
             float baseDist = hasOtherAlive ? minDistToOther : 0.0f;
+
+            // Never spawn in plain sight of an enemy, and prefer spawns next to a gun (weapon stay keeps it there)
+            int watchers = 0;
+            forEachFighter(gs, [&](const Fighter& other) {
+                if (other.id == f.id || !other.alive || other.isSpectator) return;
+                if (isTeamMode(gs.battleMode) && !gs.areEnemies(f, other)) return;
+                if (length(sp.pos - other.pos) < 45.0f &&
+                    hasLineOfSight(gs.map, other.eyePos(), sp.pos + Vec3{0.0f, FIGHTER_EYE_H, 0.0f})) {
+                    ++watchers;
+                }
+            });
+            baseDist -= 1000.0f * static_cast<float>(watchers); // any unseen spawn beats every seen one
+            if (gs.battleMode != BattleMode::GunGame && !isInstagibActive(gs)) {
+                for (const auto& pk : gs.map.pickups) {
+                    if (isWeaponPickup(pk.type) && pickupAllowed(gs, pk.type) && length(pk.pos - sp.pos) < 14.0f) {
+                        baseDist += 8.0f;
+                        break;
+                    }
+                }
+            }
             float baseBias = (isCtfMode(gs.battleMode) && !useTeamSpawns && f.team != 0)
                                  ? (-0.35f * length(sp.pos - ownBasePos))
                                  : 0.0f;
@@ -4745,6 +4976,8 @@ void respawnFighter(GameState& gs, Fighter& f) {
     f.respawnTimer = 0.0f;
     f.timeSinceDamage = 0.0f;
     f.regenCarry = 0.0f;
+    f.spawnProtect = SPAWN_PROTECT_SEC;
+    f.sprayHeat = 0.0f;
 
     // Reset Power-Slide, Wall-Ride, Wall-Kick, Grapple, Zoom & Camera Springs
     f.isSliding = false;
@@ -4787,6 +5020,15 @@ void respawnFighter(GameState& gs, Fighter& f) {
         f.hasWeapon[rIdx] = true;
         f.ammo[rIdx] = 999;
         f.weapon = WeaponType::Railgun;
+        f.prevWeapon = WeaponType::Railgun;
+    } else if (gs.battleMode == BattleMode::HeadshotsOnly) {
+        f.hasWeapon.fill(false);
+        f.ammo.fill(0);
+        f.hasWeapon[static_cast<int>(WeaponType::DesertEagle)] = true;
+        f.ammo[static_cast<int>(WeaponType::DesertEagle)] = 999;
+        f.hasWeapon[static_cast<int>(WeaponType::Railgun)] = true;
+        f.ammo[static_cast<int>(WeaponType::Railgun)] = 999;
+        f.weapon = WeaponType::DesertEagle;
         f.prevWeapon = WeaponType::Railgun;
     } else if (gs.battleMode == BattleMode::LastManStanding) {
         f.hasWeapon.fill(false);
@@ -4992,6 +5234,9 @@ void initMatch(GameState& gs) {
     }
 
     gs.matchTime = 0.0f;
+    gs.finalSlowmo = 0.0f;
+    gs.finalPending = false;
+    for (int& d : gs.comebackDeficit) d = 0;
     gs.surgeCooldown = 28.0f;
     gs.activeMutator = MutatorType::None;
     gs.mutatorTimer = 0.0f;
@@ -5044,6 +5289,9 @@ void initMatch(GameState& gs) {
         gs.setBanner("LAST MAN STANDING - " + std::to_string(LMS_START_LIVES) + " LIVES EACH!",
                      {1.00f, 0.34f, 0.24f}, 2.6f);
         gs.pushFeed("MATCH LIVE: LAST MAN STANDING (" + std::to_string(totalFighters) + " FIGHTERS)", {1.00f, 0.34f, 0.24f});
+    } else if (gs.battleMode == BattleMode::HeadshotsOnly) {
+        gs.setBanner("HEADSHOTS ONLY - FIRST TO " + std::to_string(gs.fragLimit), {1.00f, 0.30f, 0.30f}, 2.6f);
+        gs.pushFeed("ONLY HEAD HITS COUNT - EVERY ONE KILLS", {1.00f, 0.45f, 0.40f});
     } else if (gs.battleMode == BattleMode::ArenaTour) {
         gs.setBanner("ARENA TOUR ROUND " + std::to_string(gs.tourRound + 1) + "/" + std::to_string(TOUR_ROUNDS),
                      {1.00f, 0.82f, 0.22f}, 2.6f);
@@ -5071,6 +5319,21 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     float rawDt = clampf(dt, 0.0f, 0.05f);
     if (rawDt <= 0.0f) return;
 
+    if (gs.finalSlowmo > 0.0f && gs.screen == GameScreen::Playing) {
+        gs.finalSlowmo -= rawDt;
+        if (gs.finalSlowmo <= 0.0f) {
+            gs.finalSlowmo = 0.0f;
+            gs.finalPending = true;
+            Fighter* w = nullptr;
+            forEachFighter(gs, [&](Fighter& f) { if (f.id == gs.finalWinnerId) w = &f; });
+            finishMatch(gs, gs.finalPlayerWon, gs.finalWinnerName, gs.finalColor, w);
+            return;
+        }
+        rawDt *= FINAL_SLOWMO_SPEED;
+    } else if (gs.screen != GameScreen::Playing) {
+        gs.finalSlowmo = 0.0f;
+    }
+
     if (gs.screen != GameScreen::Playing) {
         if (gs.screen == GameScreen::MatchOver || gs.screen == GameScreen::IntroCinematic) {
             gs.musicIntensity += (0.25f - gs.musicIntensity) * std::min(1.0f, 2.0f * rawDt);
@@ -5083,6 +5346,14 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     int prevSec = static_cast<int>(gs.matchTime);
     gs.matchTime += rawDt;
     int curSec = static_cast<int>(gs.matchTime);
+    if (gs.timeLimitMin > 0 && gs.screen == GameScreen::Playing && gs.battleMode != BattleMode::ArenaTour) {
+        const int limitSec = gs.timeLimitMin * 60;
+        if (prevSec < limitSec - 60 && curSec >= limitSec - 60) {
+            gs.setBanner("1 MINUTE LEFT", {1.0f, 0.78f, 0.22f}, 2.0f);
+            gs.pushSound(SoundId::AnnounceOneMinute, 0.95f, 1.0f, 0.0f);
+        }
+        if (curSec >= limitSec) endMatchOnTime(gs);
+    }
     if (curSec > prevSec) {
         forEachFighter(gs, [](Fighter& f) {
             if (f.alive && !f.isSpectator && f.health > 100) {

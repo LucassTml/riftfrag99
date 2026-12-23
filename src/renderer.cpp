@@ -219,8 +219,25 @@ uniform float uChronoFactor;
 uniform float uBlinkFactor;
 uniform float uQuadFactor;
 uniform float uSlideFactor;
+uniform int uLook;
+uniform float uGamma;
+uniform float uContrast;
+uniform float uSaturation;
+uniform int uScanlines;
+uniform float uVignette;
+uniform float uGrain;
+uniform float uSharpen;
+uniform float uChroma;
+uniform float uOutline;
+uniform float uPixels;
 
 out vec4 FragColor;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
 
 float bayer4x4(ivec2 p) {
     int idx = (p.y & 3) * 4 + (p.x & 3);
@@ -244,6 +261,11 @@ vec3 extractBloomSample(vec2 uv) {
 
 void main() {
     vec2 uv = vUV;
+    if (uPixels > 0.5) {
+        // Retro pixels: chunky 3x3 blocks of the low-res frame
+        vec2 blocks = max(uLowRes / 3.0, vec2(1.0));
+        uv = (floor(uv * blocks) + 0.5) / blocks;
+    }
     vec2 centered = uv - 0.5;
     float edgeDist = length(centered * vec2(1.15, 1.0));
     float edgeMask = smoothstep(0.26, 0.78, edgeDist);
@@ -253,7 +275,7 @@ void main() {
     vec2 sampleUV = clamp(uv - centered * warpAmt * edgeMask, vec2(0.001), vec2(0.999));
 
     // Chromatic edge split during Chrono / Dash / Hurt / Slide
-    float ca = (uChronoFactor * 0.0060 + uBlinkFactor * 0.0050 + uHurtFlash * 0.0040 + uSlideFactor * 0.0018) * edgeMask;
+    float ca = (uChronoFactor * 0.0060 + uBlinkFactor * 0.0050 + uHurtFlash * 0.0040 + uSlideFactor * 0.0018 + uChroma * 0.0032) * edgeMask;
     vec2 caDir = centered * ca;
     vec3 col;
     if (ca > 0.00015) {
@@ -293,6 +315,26 @@ void main() {
         bloom += extractBloomSample(sampleUV + vec2( 0.0 , -r3.y)) * 0.030;
 
         col += bloom * 0.56;
+    }
+
+    if (uSharpen > 0.5 || uOutline > 0.5) {
+        vec2 px = 1.0 / max(uLowRes, vec2(1.0));
+        vec3 n = texture(uSceneTex, clamp(sampleUV + vec2(0.0, px.y), 0.001, 0.999)).rgb;
+        vec3 s = texture(uSceneTex, clamp(sampleUV - vec2(0.0, px.y), 0.001, 0.999)).rgb;
+        vec3 e = texture(uSceneTex, clamp(sampleUV + vec2(px.x, 0.0), 0.001, 0.999)).rgb;
+        vec3 w = texture(uSceneTex, clamp(sampleUV - vec2(px.x, 0.0), 0.001, 0.999)).rgb;
+        vec3 c0 = texture(uSceneTex, sampleUV).rgb;
+        if (uSharpen > 0.5) {
+            col += (c0 * 4.0 - n - s - e - w) * 0.35;
+        }
+        if (uOutline > 0.5) {
+            // Toon outlines: darken where brightness jumps between neighbours
+            vec3 lw = vec3(0.299, 0.587, 0.114);
+            float gx = dot(e, lw) - dot(w, lw);
+            float gy = dot(n, lw) - dot(s, lw);
+            float edge = smoothstep(0.10, 0.28, length(vec2(gx, gy)));
+            col = mix(col, col * 0.18, edge * 0.85);
+        }
     }
 
     col = col / (1.0 + max(col - vec3(0.88), vec3(0.0)) * 0.42);
@@ -345,6 +387,45 @@ void main() {
         col *= 1.0 - 0.075 * (0.5 - 0.5 * scan);
         float vig = 1.0 - smoothstep(0.46, 0.98, edgeDist) * 0.28;
         col *= vig;
+    }
+
+    // ---- Effects tab: color look, brightness / contrast / saturation, scanlines, vignette, grain ----
+    float lumA = dot(col, vec3(0.299, 0.587, 0.114));
+    if (uLook == 1) {        // CINEMATIC: teal shadows, warm highlights
+        col = mix(col, col * vec3(0.86, 1.02, 1.10), 1.0 - smoothstep(0.15, 0.6, lumA));
+        col = mix(col, col * vec3(1.10, 1.00, 0.86), smoothstep(0.45, 0.95, lumA));
+        col = clamp((col - 0.5) * 1.10 + 0.5, 0.0, 1.0);
+    } else if (uLook == 2) { // NOIR
+        col = vec3(clamp((lumA - 0.5) * 1.35 + 0.5, 0.0, 1.0));
+    } else if (uLook == 3) { // SEPIA
+        col = vec3(dot(col, vec3(0.393, 0.769, 0.189)), dot(col, vec3(0.349, 0.686, 0.168)), dot(col, vec3(0.272, 0.534, 0.131)));
+    } else if (uLook == 4) { // NEON NIGHTS
+        col = mix(vec3(lumA), col, 1.55);
+        col *= vec3(1.04, 0.86, 1.18);
+        col += vec3(0.10, 0.00, 0.14) * (1.0 - lumA);
+    } else if (uLook == 5) { // RETRO GREEN (handheld)
+        float q = floor(lumA * 4.0 + 0.5) / 4.0;
+        col = mix(vec3(0.06, 0.14, 0.06), vec3(0.66, 0.86, 0.30), q);
+    } else if (uLook == 6) { // SUNSET
+        col *= vec3(1.16, 0.94, 0.76);
+        col += vec3(0.06, 0.02, 0.0);
+    } else if (uLook == 7) { // COLD STEEL
+        col = mix(vec3(lumA), col, 0.55) * vec3(0.86, 0.96, 1.14);
+    }
+    float l2 = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(l2), col, uSaturation);
+    col = (col - 0.5) * uContrast + 0.5;
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / uGamma));
+    if (uScanlines > 0) {
+        float sl = 0.5 + 0.5 * sin(vUV.y * uLowRes.y * 3.14159265 * 2.0);
+        col *= 1.0 - (uScanlines == 1 ? 0.10 : 0.24) * sl;
+    }
+    if (uVignette > 0.5) {
+        col *= 1.0 - smoothstep(0.35, 0.95, edgeDist) * 0.45;
+    }
+    if (uGrain > 0.5) {
+        float gr = hash12(floor(vUV * uLowRes * 1.5) + floor(uTime * 24.0) * 17.0) - 0.5;
+        col += gr * 0.07;
     }
 
     FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -922,6 +1003,15 @@ Vec3 mutatorColor(MutatorType m) {
     }
 }
 
+// Match clock for the HUD: counts down when the host set a time limit
+std::string hudClock(const GameState& gs) {
+    if (gs.timeLimitMin > 0 && gs.battleMode != BattleMode::ArenaTour) {
+        float left = std::max(0.0f, gs.timeLimitMin * 60.0f - gs.matchTime);
+        return formatTimeMMSS(left) + " LEFT";
+    }
+    return formatTimeMMSS(gs.matchTime);
+}
+
 const char* mapShortName(MapId id) {
     switch (id) {
         case MapId::Foundry:        return "FOUNDRY";
@@ -933,6 +1023,8 @@ const char* mapShortName(MapId id) {
         case MapId::ReactorRiftCTF: return "REACTOR CTF";
         case MapId::CrucibleDuel:   return "CRUCIBLE 1v1";
         case MapId::SolarCanyon:    return "SOLAR CANYON";
+        case MapId::TitanForge:     return "TITAN FORGE";
+        case MapId::GlacierOutpost: return "GLACIER";
         default:                    return "ARENA";
     }
 }
@@ -1045,6 +1137,8 @@ struct Renderer::Impl {
     GLint pSceneTex = -1, pLowRes = -1, pTime = -1;
     GLint pPs2Bloom = -1, pPs2ColorMode = -1;
     GLint pHurtFlash = -1, pChronoFactor = -1, pBlinkFactor = -1, pQuadFactor = -1, pSlideFactor = -1;
+    GLint pLook = -1, pGamma = -1, pContrast = -1, pSaturation = -1, pScanlines = -1, pVignette = -1, pGrain = -1,
+          pSharpen = -1, pChroma = -1, pOutline = -1, pPixels = -1;
 
     // HUD uniform locations
     GLint hOrtho = -1, hTex = -1;
@@ -1094,6 +1188,10 @@ struct Renderer::Impl {
     std::vector<UIButton> uiButtons;
     bool reducedFlashFx = true;   // Options > Game > Muzzle/Screen flash
     bool hideWeaponPickups = false; // Gun Game / Instagib hand out weapons themselves
+    std::array<bool, static_cast<int>(PickupType::COUNT)> pickupHidden{}; // mode / host options
+    int hudLastHealth = -1;     // regen indicator: health creeping up 1-3 points at a time
+    float hudRegenGlow = 0.0f;
+    float hudLastClock = 0.0f;
     float mouseX = -1.0f;
     float mouseY = -1.0f;
 
@@ -1161,6 +1259,17 @@ struct Renderer::Impl {
         pBlinkFactor  = rfgl::glGetUniformLocation(postProg, "uBlinkFactor");
         pQuadFactor   = rfgl::glGetUniformLocation(postProg, "uQuadFactor");
         pSlideFactor  = rfgl::glGetUniformLocation(postProg, "uSlideFactor");
+        pLook       = rfgl::glGetUniformLocation(postProg, "uLook");
+        pGamma      = rfgl::glGetUniformLocation(postProg, "uGamma");
+        pContrast   = rfgl::glGetUniformLocation(postProg, "uContrast");
+        pSaturation = rfgl::glGetUniformLocation(postProg, "uSaturation");
+        pScanlines  = rfgl::glGetUniformLocation(postProg, "uScanlines");
+        pVignette   = rfgl::glGetUniformLocation(postProg, "uVignette");
+        pGrain      = rfgl::glGetUniformLocation(postProg, "uGrain");
+        pSharpen    = rfgl::glGetUniformLocation(postProg, "uSharpen");
+        pChroma     = rfgl::glGetUniformLocation(postProg, "uChroma");
+        pOutline    = rfgl::glGetUniformLocation(postProg, "uOutline");
+        pPixels     = rfgl::glGetUniformLocation(postProg, "uPixels");
 
         // HUD uniforms
         hOrtho = rfgl::glGetUniformLocation(hudProg, "uOrtho");
@@ -1540,6 +1649,7 @@ struct Renderer::Impl {
         // 7. Active Quad & Singularity Nova pickup beacons
         for (const auto& pk : gs.map.pickups) {
             if (!pk.active) continue;
+            if (pickupHidden[static_cast<int>(pk.type)]) continue;
             if (pk.type == PickupType::QuadDamage) {
                 float pulse = 0.85f + 0.25f * std::sin(t * 6.0f);
                 addLight(pk.pos + Vec3{0, 0.8f, 0}, Vec3{1.3f, 0.95f, 0.18f} * pulse, 12.0f);
@@ -1940,6 +2050,7 @@ struct Renderer::Impl {
             bool isAct = isActivePickup(pk.type);
             if (!isWep && !isAct) continue;
             if (isWep && hideWeaponPickups) continue;
+            if (pickupHidden[static_cast<int>(pk.type)]) continue;
 
             Vec3 pCol = isWep
                       ? WEAPON_TABLE[static_cast<int>(weaponFromPickup(pk.type))].accentColor
@@ -1982,6 +2093,7 @@ struct Renderer::Impl {
             }
 
             if (!pk.active) continue;
+            if (pickupHidden[static_cast<int>(pk.type)]) continue;
 
             float phase = static_cast<float>(i) * 1.13f;
             float bob = 0.68f + std::sin(t * 3.1f + phase) * 0.16f;
@@ -2894,6 +3006,22 @@ struct Renderer::Impl {
             drawMesh(ringMesh, Mat4::translate(shCenter) * Mat4::rotateY(-t * 3.2f) * Mat4::scale({0.92f, 1.0f, 0.92f}),
                      whiteTex, {0.32f, 0.98f, 1.0f}, 1.0f, flash, 0.75f * pulse);
 
+            glEnable(GL_CULL_FACE);
+            glDepthMask(GL_TRUE);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_BLEND);
+        }
+
+        // Spawn protection: shimmering white-gold bubble (cannot be hurt yet)
+        if (!isShowcase && f.spawnProtect > 0.0f && f.alive) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glDepthMask(GL_FALSE);
+            glDisable(GL_CULL_FACE);
+            float shimmer = 0.55f + 0.45f * std::sin(t * 18.0f);
+            Vec3 c = f.centerPos();
+            drawMesh(sphereMesh, Mat4::translate(c) * Mat4::rotateY(t * 2.0f) * Mat4::scale({0.86f, 1.14f, 0.86f}),
+                     whiteTex, {1.0f, 0.92f, 0.62f}, 0.9f, flash, 0.20f * shimmer, {1.0f, 0.95f, 0.75f}, 2.0f);
             glEnable(GL_CULL_FACE);
             glDepthMask(GL_TRUE);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -4819,7 +4947,7 @@ struct Renderer::Impl {
                 const char* ctfTag = (gs.battleMode == BattleMode::InstagibCTF) ? "INSTAGIB CTF" : "CTF";
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "[%s] FIRST TO %d CAPS  //  %s  //  %s",
-                              ctfTag, gs.ctfCaptureLimit, formatTimeMMSS(gs.matchTime).c_str(), mapLabel);
+                              ctfTag, gs.ctfCaptureLimit, hudClock(gs).c_str(), mapLabel);
                 drawTextCentered(wf * 0.5f, by + 35.0f * s, 1.00f * s, metaBuf, 0.78f, 0.88f, 0.98f);
 
                 // Flag Status Pills: RED FLAG: HOME/TAKEN/DROPPED  |  BLUE FLAG: HOME/TAKEN/DROPPED
@@ -4872,7 +5000,7 @@ struct Renderer::Impl {
 
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "TDM  //  FIRST TO %d  //  %s  //  %s",
-                              gs.fragLimit, formatTimeMMSS(gs.matchTime).c_str(), mapLabel);
+                              gs.fragLimit, hudClock(gs).c_str(), mapLabel);
                 drawTextCentered(wf * 0.5f, by + 40.0f * s, 1.04f * s, metaBuf, 0.78f, 0.88f, 0.98f);
                 curY = by + boxH + 7.0f * s;
             } else if (gs.battleMode == BattleMode::GunGame) {
@@ -4915,7 +5043,7 @@ struct Renderer::Impl {
                 }
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "LEADER: %s (T%d)  //  %s  //  %s",
-                              leader.substr(0, 12).c_str(), bestTier + 1, formatTimeMMSS(gs.matchTime).c_str(), mapLabel);
+                              leader.substr(0, 12).c_str(), bestTier + 1, hudClock(gs).c_str(), mapLabel);
                 drawTextCentered(wf * 0.5f, by + 51.0f * s, 1.02f * s, metaBuf, 0.78f, 0.88f, 0.98f);
                 curY = by + boxH + 7.0f * s;
             } else if (gs.battleMode == BattleMode::LastManStanding) {
@@ -4949,7 +5077,7 @@ struct Renderer::Impl {
 
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "LAST MAN STANDING  //  %s  //  %s",
-                              formatTimeMMSS(gs.matchTime).c_str(), mapLabel);
+                              hudClock(gs).c_str(), mapLabel);
                 drawTextCentered(wf * 0.5f, by + 48.0f * s, 1.00f * s, metaBuf, 0.78f, 0.88f, 0.98f);
                 curY = by + boxH + 7.0f * s;
             } else if (gs.bots.size() <= 1) {
@@ -4969,7 +5097,7 @@ struct Renderer::Impl {
 
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "%s  //  LIMIT: %d  //  %s",
-                              formatTimeMMSS(gs.matchTime).c_str(), gs.fragLimit, mapLabel);
+                              hudClock(gs).c_str(), gs.fragLimit, mapLabel);
                 drawTextCentered(wf * 0.5f, by + 37.0f * s, 1.08f * s, metaBuf, 0.65f, 0.84f, 0.96f);
                 curY = by + boxH + 8.0f * s;
             } else {
@@ -5017,7 +5145,7 @@ struct Renderer::Impl {
                                       : ((gs.battleMode == BattleMode::FreeForAll) ? "FFA" : "1vBOTS");
                 char metaBuf[128];
                 std::snprintf(metaBuf, sizeof(metaBuf), "[%s]  %s  //  LIMIT: %d  //  %s",
-                              modeBadge, formatTimeMMSS(gs.matchTime).c_str(), gs.fragLimit, mapLabel);
+                              modeBadge, hudClock(gs).c_str(), gs.fragLimit, mapLabel);
                 drawTextCentered(wf * 0.5f, by + 44.0f * s, 1.08f * s, metaBuf, 0.70f, 0.86f, 0.98f);
                 curY = by + boxH + 8.0f * s;
             }
@@ -5123,6 +5251,22 @@ struct Renderer::Impl {
                     drawLine(cx - r, cy - r, cx + r, cy + r, 2.6f * s, 1.0f, 0.18f, 0.15f, a);
                     drawLine(cx + r, cy - r, cx - r, cy + r, 2.6f * s, 1.0f, 0.18f, 0.15f, a);
                     drawTextCentered(cx, cy + 30.0f * s, 1.35f * s, "HEADSHOT", 1.0f, 0.30f, 0.24f, a);
+                }
+
+                if (pl.alive && pl.health > 0 && pl.health <= 30) {
+                    // Low health: a soft red pulse around the screen edges (stronger the lower you are)
+                    float severity = 1.0f - static_cast<float>(pl.health) / 30.0f;
+                    float beat = 0.5f + 0.5f * std::sin(t * (5.0f + 4.0f * severity));
+                    float base = (0.10f + 0.16f * severity) * (0.65f + 0.35f * beat);
+                    const float wfE = static_cast<float>(W), hfE = static_cast<float>(H);
+                    for (int k = 0; k < 6; ++k) {
+                        float th = (14.0f + 14.0f * k) * s;
+                        float a = base * (1.0f - k / 6.0f) * 0.55f;
+                        drawRect(0.0f, 0.0f, wfE, th, 0.85f, 0.04f, 0.04f, a);
+                        drawRect(0.0f, hfE - th, wfE, th, 0.85f, 0.04f, 0.04f, a);
+                        drawRect(0.0f, 0.0f, th, hfE, 0.85f, 0.04f, 0.04f, a);
+                        drawRect(wfE - th, 0.0f, th, hfE, 0.85f, 0.04f, 0.04f, a);
+                    }
                 }
 
                 if (pl.hurtFlashTimer > 0.0f) {
@@ -5246,6 +5390,24 @@ struct Renderer::Impl {
             float hpFrac = clampf(static_cast<float>(pl.health) / 100.0f, 0.0f, 1.0f);
             drawRect(bx + 12.0f * s, yOff + 26.0f * s, bw - 24.0f * s, 8.0f * s, 0.12f, 0.14f, 0.16f, 0.9f);
             drawRect(bx + 12.0f * s, yOff + 26.0f * s, (bw - 24.0f * s) * hpFrac, 8.0f * s, hpCol.x, hpCol.y, hpCol.z, 0.95f);
+            {
+                // Regen indicator: works for joiners too, since it only watches the health number
+                float hdt = clampf(t - hudLastClock, 0.0f, 0.1f);
+                hudLastClock = t;
+                int d = (hudLastHealth >= 0) ? pl.health - hudLastHealth : 0;
+                if (pl.alive && d >= 1 && d <= 3 && pl.health <= REGEN_CAP) hudRegenGlow = 0.45f;
+                hudRegenGlow = std::max(0.0f, hudRegenGlow - hdt);
+                hudLastHealth = pl.alive ? pl.health : -1;
+                if (hudRegenGlow > 0.0f) {
+                    float pulse = 0.5f + 0.5f * std::sin(t * 9.0f);
+                    float barW = (bw - 24.0f * s) * hpFrac;
+                    float sweep = std::fmod(t * 1.6f, 1.0f) * barW;
+                    drawRect(bx + 12.0f * s, yOff + 24.0f * s, barW, 12.0f * s, 0.45f, 1.0f, 0.60f, 0.22f + 0.18f * pulse);
+                    drawRect(bx + 12.0f * s + std::max(0.0f, sweep - 14.0f * s), yOff + 26.0f * s,
+                             std::min(14.0f * s, sweep), 8.0f * s, 0.9f, 1.0f, 0.9f, 0.55f);
+                    drawTextRight(bx + bw - 12.0f * s, yOff + 4.0f * s, 1.1f * s, "+ REGEN", 0.55f, 1.0f, 0.65f, 0.65f + 0.35f * pulse);
+                }
+            }
             if (pl.health > 100) {
                 float overF = clampf(static_cast<float>(pl.health - 100) / 100.0f, 0.0f, 1.0f);
                 drawRect(bx + 12.0f * s, yOff + 26.0f * s, (bw - 24.0f * s) * overF, 8.0f * s, 0.85f, 1.0f, 0.95f, 0.95f);
@@ -5504,6 +5666,7 @@ struct Renderer::Impl {
 
             // Key Pickups (Mega, Quad, Weapons, AND Active Pickups!)
             for (const auto& pk : gs.map.pickups) {
+                if (pickupHidden[static_cast<int>(pk.type)]) continue;
                 if (!pk.active) continue;
                 Vec2 mp = toMap(pk.pos);
                 if (pk.type == PickupType::MegaHealth) {
@@ -5671,6 +5834,7 @@ struct Renderer::Impl {
                                  : (gs.battleMode == BattleMode::TeamDeathmatch)  ? "TDM"
                                  : (gs.battleMode == BattleMode::GunGame)         ? "GUN GAME"
                                  : (gs.battleMode == BattleMode::LastManStanding) ? "LMS"
+                                 : (gs.battleMode == BattleMode::HeadshotsOnly)   ? "HEADSHOTS"
                                  : (gs.battleMode == BattleMode::FreeForAll)      ? "FFA"
                                  : (gs.battleMode == BattleMode::ArenaTour)       ? "TOUR"
                                                                                   : "1vBOTS";
@@ -6685,9 +6849,9 @@ struct Renderer::Impl {
 
         // ---- 5 CLICKABLE TABS: GAME / VIDEO / AUDIO / CONTROLS / CROSSHAIR ----
         {
-            static const char* TABS[5] = {"GAME", "VIDEO", "AUDIO", "CONTROLS", "CROSSHAIR"};
-            float tabW = (panelW - 48.0f * s - 4.0f * 8.0f * s) / 5.0f;
-            for (int i = 0; i < 5; ++i) {
+            static const char* TABS[6] = {"GAME", "VIDEO", "AUDIO", "CONTROLS", "CROSSHAIR", "EFFECTS"};
+            float tabW = (panelW - 48.0f * s - 5.0f * 8.0f * s) / 6.0f;
+            for (int i = 0; i < 6; ++i) {
                 bool sel = (gs.optionsTab == i);
                 drawButton(leftX + i * (tabW + 8.0f * s), py + 56.0f * s, tabW, 30.0f * s, UIA_OPT_TAB_BASE + i, TABS[i], 1.15f * s,
                            sel ? Vec3{0.10f, 0.26f, 0.36f} : Vec3{0.07f, 0.08f, 0.14f},
@@ -6759,6 +6923,41 @@ struct Renderer::Impl {
                                  settings.showPerfHud ? "ON" : "OFF", UIA_OPT_PERFHUD, settings.showPerfHud, {0.32f, 1.0f, 0.58f});
             drawCompactToggleRow(rightX, startY + vrS * 5, vrH, "NET GRAPH",
                                  settings.showNetGraph ? "ON" : "OFF", UIA_OPT_NETGRAPH, settings.showNetGraph, {0.32f, 1.0f, 0.72f});
+        } else if (gs.optionsTab == 5) {
+            // TAB 5: EFFECTS (post-processing looks, all cheap)
+            float vrH = 44.0f * s;
+            float vrS = 49.0f * s;
+            int preset = graphicsPresetOf(settings);
+            static const char* PRESETS[4] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
+            static const char* BRIGHT[7] = {"80%", "90%", "100%", "110%", "120%", "130%", "140%"};
+            static const char* CONTR[5] = {"70%", "85%", "100%", "115%", "130%"};
+            static const char* SATUR[5] = {"GREY", "50%", "100%", "150%", "200%"};
+            static const char* SCAN[3] = {"OFF", "LIGHT", "HEAVY"};
+            drawCompactToggleRow(leftX, startY + vrS * 0, vrH, "GRAPHICS PRESET",
+                                 preset < 0 ? "CUSTOM" : PRESETS[preset], UIA_FX_PRESET, true, {1.0f, 0.84f, 0.24f});
+            drawCompactToggleRow(leftX, startY + vrS * 1, vrH, "COLOR LOOK", colorLookName(settings.colorLook), UIA_FX_LOOK,
+                                 settings.colorLook != 0, {0.84f, 0.44f, 1.0f});
+            drawCompactToggleRow(leftX, startY + vrS * 2, vrH, "BRIGHTNESS", BRIGHT[std::clamp(settings.brightness, 0, 6)],
+                                 UIA_FX_BRIGHTNESS, settings.brightness != 2, {1.0f, 0.92f, 0.45f});
+            drawCompactToggleRow(leftX, startY + vrS * 3, vrH, "CONTRAST", CONTR[std::clamp(settings.contrast, 0, 4)],
+                                 UIA_FX_CONTRAST, settings.contrast != 2, {0.55f, 0.82f, 1.0f});
+            drawCompactToggleRow(leftX, startY + vrS * 4, vrH, "SATURATION", SATUR[std::clamp(settings.saturation, 0, 4)],
+                                 UIA_FX_SATURATION, settings.saturation != 2, {1.0f, 0.50f, 0.70f});
+            drawCompactToggleRow(leftX, startY + vrS * 5, vrH, "SCANLINES", SCAN[std::clamp(settings.scanlines, 0, 2)],
+                                 UIA_FX_SCANLINES, settings.scanlines > 0, {0.35f, 1.0f, 0.62f});
+            drawCompactToggleRow(leftX, startY + vrS * 6, vrH, "RESET EFFECTS", "DEFAULT", UIA_FX_RESET, false, {0.6f, 0.7f, 0.8f});
+            drawCompactToggleRow(rightX, startY + vrS * 0, vrH, "VIGNETTE", settings.vignetteFx ? "ON" : "OFF",
+                                 UIA_FX_VIGNETTE, settings.vignetteFx, {0.62f, 0.70f, 1.0f});
+            drawCompactToggleRow(rightX, startY + vrS * 1, vrH, "FILM GRAIN", settings.filmGrain ? "ON" : "OFF",
+                                 UIA_FX_GRAIN, settings.filmGrain, {0.85f, 0.80f, 0.70f});
+            drawCompactToggleRow(rightX, startY + vrS * 2, vrH, "SHARPEN", settings.sharpen ? "ON" : "OFF",
+                                 UIA_FX_SHARPEN, settings.sharpen, {0.35f, 0.95f, 1.0f});
+            drawCompactToggleRow(rightX, startY + vrS * 3, vrH, "COLOR FRINGE", settings.chromaFx ? "ON" : "OFF",
+                                 UIA_FX_CHROMA, settings.chromaFx, {1.0f, 0.40f, 0.60f});
+            drawCompactToggleRow(rightX, startY + vrS * 4, vrH, "TOON OUTLINES", settings.toonOutline ? "ON" : "OFF",
+                                 UIA_FX_OUTLINE, settings.toonOutline, {1.0f, 0.70f, 0.25f});
+            drawCompactToggleRow(rightX, startY + vrS * 5, vrH, "RETRO PIXELS", settings.retroPixels ? "ON" : "OFF",
+                                 UIA_FX_PIXELS, settings.retroPixels, {0.45f, 1.0f, 0.45f});
         } else if (gs.optionsTab == 2) {
             char vBuf[24];
             std::snprintf(vBuf, sizeof(vBuf), "%d%%", static_cast<int>(settings.sfxVolume * 100.0f + 0.5f));
@@ -7061,6 +7260,13 @@ struct Renderer::Impl {
             drawRectOutline(px, curY, panelW, h, 1.8f * s, 0.28f, 0.92f, 1.0f, 0.85f);
 
             drawText(px + 16.0f * s, curY + 10.0f * s, 1.32f * s, "JOIN FRIEND (CODE / IP / PLAYIT.GG / LAN)", 0.30f, 0.95f, 1.0f);
+            {
+                float pwW = 250.0f * s;
+                std::string pw = "PASSWORD: " + (gs.joinPassword.empty() ? std::string("NONE")
+                                                                         : std::string(gs.joinPassword.size(), '*'));
+                drawButton(px + panelW - pwW - 16.0f * s, curY + 6.0f * s, pwW, 24.0f * s, UIA_SRV_EDIT_PASSWORD, pw, 1.0f * s,
+                           {0.07f, 0.09f, 0.15f}, {0.60f, 0.50f, 0.98f}, {0.92f, 0.90f, 1.0f}, false);
+            }
 
             float boxY = curY + 34.0f * s;
             float ipW = panelW - 384.0f * s;
@@ -7123,7 +7329,8 @@ struct Renderer::Impl {
                     if (sel || hov) {
                         drawRectOutline(rx, rowY, rw, rh, 1.6f * s, 0.32f, 1.0f, 0.68f, 0.98f);
                     }
-                    std::string tag = (sv.isLan ? "[LAN] " : "[NET] ") + sv.name.substr(0, 22);
+                    std::string tag = (sv.isLan ? "[LAN] " : "[NET] ") + std::string(sv.locked ? "[LOCKED] " : "") +
+                                      sv.name.substr(0, sv.locked ? 13 : 22);
                     drawText(px + 20.0f * s, rowY + 7.0f * s, 1.04f * s, tag,
                              (sel || hov) ? 1.0f : 0.86f, (sel || hov) ? 1.0f : 0.90f, (sel || hov) ? 0.88f : 0.96f);
 
@@ -7200,7 +7407,14 @@ struct Renderer::Impl {
         drawRect(px, topY, leftW, setH, 0.04f, 0.05f, 0.10f, 0.93f);
         drawRectOutline(px, topY, leftW, setH, 2.0f * s, 1.0f, 0.84f, 0.24f, 0.86f);
         drawText(px + 14.0f * s, topY + 10.0f * s, 1.30f * s,
-                 isHost ? "MATCH SETTINGS" : "MATCH SETTINGS (HOST CHOOSES)", 1.0f, 0.86f, 0.24f);
+                 gs.lobbyOptsPage == 1 ? "MORE OPTIONS" : (isHost ? "MATCH SETTINGS" : "MATCH SETTINGS (HOST CHOOSES)"),
+                 1.0f, 0.86f, 0.24f);
+        {
+            float pbW = 150.0f * s;
+            drawButton(px + leftW - pbW - 10.0f * s, topY + 6.0f * s, pbW, 24.0f * s, UIA_LOBBY_OPTS_PAGE,
+                       gs.lobbyOptsPage == 1 ? "< BASIC" : "MORE OPTIONS >", 1.02f * s,
+                       {0.20f, 0.14f, 0.04f}, {1.0f, 0.84f, 0.22f}, {1.0f, 0.94f, 0.50f}, false);
+        }
 
         const float lblX = px + 16.0f * s;
         const float ctlX = px + 132.0f * s;
@@ -7219,6 +7433,28 @@ struct Renderer::Impl {
             }
         };
 
+        if (gs.lobbyOptsPage == 1) {
+            const float rowStep = rowH + 6.0f * s;
+            auto optRow = [&](const char* label, const std::string& value, int action) {
+                drawText(lblX, y + 9.0f * s, 1.12f * s, label, 0.74f, 0.84f, 0.96f);
+                valueBox(y, value, action, bg, bd);
+                y += rowStep;
+            };
+            optRow("WEAPONS", weaponSetName(gs.weaponSet), UIA_LOBBY_WEAPONS);
+            optRow("TIME", gs.timeLimitMin == 0 ? std::string("NO TIME LIMIT")
+                                                : (std::to_string(gs.timeLimitMin) + " MINUTES"), UIA_LOBBY_TIME);
+            optRow("REGEN", gs.optRegen ? "HEALTH REGEN ON" : "HEALTH REGEN OFF", UIA_LOBBY_REGEN);
+            optRow("POWER-UPS", gs.optPowerups ? "QUAD + MEGA ON" : "NO POWER-UPS", UIA_LOBBY_POWERUPS);
+            optRow("PLAYERS", "MAX " + std::to_string(gs.maxPlayers) + " PLAYERS", UIA_LOBBY_MAXP);
+            if (isHost) {
+                std::string pw = gs.matchPassword.empty() ? std::string("NONE (CLICK TO SET)")
+                                                          : std::string(gs.matchPassword.size(), '*');
+                if (gs.editingText && std::fmod(t * 2.2f, 1.0f) < 0.55f) pw += "_";
+                optRow("PASSWORD", pw, UIA_LOBBY_PASSWORD);
+            } else {
+                optRow("PASSWORD", gs.hostHasPassword ? "YES" : "NONE", 0);
+            }
+        } else {
         // MAP  [<] name [>]
         drawText(lblX, y + 9.0f * s, 1.12f * s, "MAP", 0.74f, 0.84f, 0.96f);
         if (gs.battleMode == BattleMode::ArenaTour) {
@@ -7271,6 +7507,8 @@ struct Renderer::Impl {
                             ? "CLIMB ALL 12 WEAPONS TO KATANA"
                             : (gs.battleMode == BattleMode::LastManStanding)
                             ? (std::to_string(LMS_START_LIVES) + " LIVES - LAST SURVIVOR WINS")
+                            : (gs.battleMode == BattleMode::HeadshotsOnly)
+                            ? ("FIRST TO " + std::to_string(gs.fragLimit) + " HEADSHOTS")
                             : ("FIRST TO " + std::to_string(gs.fragLimit) + " FRAGS");
             valueBox(y, lim + "", UIA_LOBBY_LIMIT, bg, bd);
         }
@@ -7279,6 +7517,7 @@ struct Renderer::Impl {
         drawText(lblX, y + 9.0f * s, 1.12f * s, "MUTATOR", 0.74f, 0.84f, 0.96f);
         valueBox(y, std::string(mutatorModeName(gs.mutatorMode)) + "", UIA_LOBBY_MUTATOR,
                  {0.8f, 0.4f, 1.0f}, {0.82f, 0.45f, 1.0f});
+        } // basic page
 
         // ---- RIGHT: PLAYER LIST ----
         {
@@ -7878,6 +8117,40 @@ struct Renderer::Impl {
         float btnW = std::min(230.0f * s, (bw - 64.0f * s) * 0.5f);
         float btnH = 44.0f * s;
         float btnY = by + bh - btnH - 16.0f * s;
+        if (gs.voteActive && gs.voteNum > 0) {
+            // ---- MAP VOTE: [1] PLAY AGAIN  [2] map  [3] map ----
+            float areaX = bx + 16.0f * s;
+            float escW = 170.0f * s;
+            float areaW = bw - 32.0f * s - escW - 10.0f * s;
+            float boxW = (areaW - 8.0f * s * static_cast<float>(gs.voteNum - 1)) / static_cast<float>(gs.voteNum);
+            char hdrBuf[96];
+            bool canStart = gs.netRole != NetRole::Client;
+            if (gs.netRole == NetRole::Offline) {
+                std::snprintf(hdrBuf, sizeof(hdrBuf), "PICK THE NEXT MAP  (R / ENTER: PLAY AGAIN)");
+            } else {
+                std::snprintf(hdrBuf, sizeof(hdrBuf), "VOTE FOR THE NEXT MAP  //  %ds%s", static_cast<int>(std::ceil(gs.voteTimer)),
+                              canStart ? "   (ENTER TWICE: START NOW)" : "");
+            }
+            drawText(areaX, btnY - 20.0f * s, 1.05f * s, hdrBuf, 1.0f, 0.86f, 0.30f);
+            for (int vi = 0; vi < gs.voteNum; ++vi) {
+                float vx = areaX + static_cast<float>(vi) * (boxW + 8.0f * s);
+                bool mine = gs.myVote == vi;
+                bool hov = registerButtonHit(vx, btnY, boxW, btnH, UIA_VOTE_BASE + vi);
+                Vec3 c = vi == 0 ? Vec3{1.0f, 0.84f, 0.22f} : Vec3{0.30f, 0.90f, 1.0f};
+                float k = mine ? 0.34f : (hov ? 0.22f : 0.12f);
+                drawRect(vx, btnY, boxW, btnH, c.x * k, c.y * k, c.z * k, 0.94f);
+                drawRectOutline(vx, btnY, boxW, btnH, (mine ? 2.4f : 1.2f) * s, c.x, c.y, c.z, mine ? 1.0f : 0.7f);
+                std::string top = "[" + std::to_string(vi + 1) + "] " +
+                                  (vi == 0 ? std::string("PLAY AGAIN") : std::string(mapShortName(static_cast<MapId>(gs.voteMaps[vi]))));
+                drawTextCentered(vx + boxW * 0.5f, btnY + 7.0f * s, 1.05f * s, top, 1.0f, 0.97f, 0.90f);
+                std::string sub = (vi == 0 ? std::string(mapShortName(static_cast<MapId>(gs.voteMaps[0]))) + "  " : std::string()) +
+                                  std::to_string(gs.voteCounts[vi]) + (gs.voteCounts[vi] == 1 ? " VOTE" : " VOTES");
+                drawTextCentered(vx + boxW * 0.5f, btnY + 25.0f * s, 0.95f * s, sub, c.x, c.y, c.z);
+            }
+            drawButton(bx + bw - 16.0f * s - escW, btnY, escW, btnH, UIA_BACK_TITLE, "[ESC] LEAVE", 1.20f * s,
+                       {0.08f, 0.14f, 0.22f}, {0.26f, 0.90f, 1.0f}, {0.82f, 0.96f, 1.0f}, false);
+            return;
+        }
         if (gs.netRole == NetRole::Client) {
             float pulse = 0.6f + 0.4f * std::sin(t * 3.0f);
             drawTextCentered(cx - btnW * 0.5f - 12.0f * s, btnY + 14.0f * s, 1.15f * s,
@@ -7906,7 +8179,10 @@ struct Renderer::Impl {
         uiButtons.clear();
         reducedFlashFx = settings.reducedFlash;
         hideWeaponPickups = gs.battleMode == BattleMode::GunGame || gs.battleMode == BattleMode::InstagibCTF ||
-                            gs.mutatorMode == MutatorMode::InstagibRail;
+                            gs.battleMode == BattleMode::HeadshotsOnly || gs.mutatorMode == MutatorMode::InstagibRail;
+        for (int pi = 0; pi < static_cast<int>(PickupType::COUNT); ++pi) {
+            pickupHidden[pi] = !pickupAllowed(gs, static_cast<PickupType>(pi));
+        }
 
         animClock += 1.0f / std::max(fps, 30.0f);
         const bool isMenuOrbit = (gs.screen == GameScreen::Title ||
@@ -8175,6 +8451,17 @@ struct Renderer::Impl {
         rfgl::glUniform1f(pBlinkFactor, blinkF);
         rfgl::glUniform1f(pQuadFactor, quadF);
         rfgl::glUniform1f(pSlideFactor, slideF);
+        rfgl::glUniform1i(pLook, std::clamp(settings.colorLook, 0, 7));
+        rfgl::glUniform1f(pGamma, 0.8f + 0.1f * static_cast<float>(std::clamp(settings.brightness, 0, 6)));
+        rfgl::glUniform1f(pContrast, 0.7f + 0.15f * static_cast<float>(std::clamp(settings.contrast, 0, 4)));
+        rfgl::glUniform1f(pSaturation, 0.5f * static_cast<float>(std::clamp(settings.saturation, 0, 4)) - 0.0f);
+        rfgl::glUniform1i(pScanlines, std::clamp(settings.scanlines, 0, 2));
+        rfgl::glUniform1f(pVignette, settings.vignetteFx ? 1.0f : 0.0f);
+        rfgl::glUniform1f(pGrain, settings.filmGrain ? 1.0f : 0.0f);
+        rfgl::glUniform1f(pSharpen, settings.sharpen ? 1.0f : 0.0f);
+        rfgl::glUniform1f(pChroma, settings.chromaFx ? 1.0f : 0.0f);
+        rfgl::glUniform1f(pOutline, settings.toonOutline ? 1.0f : 0.0f);
+        rfgl::glUniform1f(pPixels, settings.retroPixels ? 1.0f : 0.0f);
 
         rfgl::glBindVertexArray(emptyVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);

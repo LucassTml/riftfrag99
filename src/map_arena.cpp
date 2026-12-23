@@ -267,6 +267,8 @@ ArenaMap buildArenaMap(MapId id) {
         case MapId::ReactorRiftCTF: return buildReactorRiftCTFArena();
         case MapId::CrucibleDuel:   return buildCrucibleDuelArena();
         case MapId::SolarCanyon:    return buildSolarCanyonArena();
+        case MapId::TitanForge:     return buildTitanForgeArena();
+        case MapId::GlacierOutpost: return buildGlacierOutpostArena();
         default:                    return buildFoundryArena();
     }
 }
@@ -4609,6 +4611,439 @@ ArenaMap buildSolarCanyonArena() {
 // ============================================================================
 // Collision & Spatial Query Functions
 // ============================================================================
+
+// ============================================================================
+// AUTOMATIC BOT NAVIGATION (used by the newer, bigger maps)
+// ============================================================================
+// Places route points on every walkable surface and links two points when a player could
+// walk (or drop) from one to the other: every step at most STEP_HEIGHT up, with head room
+// along the whole way. Jump pads and teleporters are linked by the map itself afterwards.
+
+namespace {
+
+// Highest walkable top under (x, z) that is reachable from height curY (climb at most a step).
+bool supportHeight(const ArenaMap& map, float x, float z, float curY, float& outY) {
+    bool found = false;
+    float best = -1e9f;
+    for (const auto& b : map.brushes) {
+        if (!b.solid || b.isHazardLava) continue;
+        // tiny overlap so the seam between two stair steps still counts as ground
+        if (x < b.min.x - 0.01f || x > b.max.x + 0.01f || z < b.min.z - 0.01f || z > b.max.z + 0.01f) continue;
+        if (b.max.y > curY + STEP_HEIGHT + 0.05f) continue;
+        if (b.max.y > best) {
+            best = b.max.y;
+            found = true;
+        }
+    }
+    outY = best;
+    return found;
+}
+
+// Room for a player standing at feet; anything lower than 'stepOver' (a stair step) is ignored
+bool standsClear(const ArenaMap& map, const Vec3& feet, float halfW, float stepOver = 0.06f) {
+    return !checkBoxCollision(map, {feet.x - halfW, feet.y + stepOver, feet.z - halfW},
+                              {feet.x + halfW, feet.y + FIGHTER_HEIGHT - 0.02f, feet.z + halfW});
+}
+
+bool walkable(const ArenaMap& map, const Vec3& a, const Vec3& b) {
+    float dist = lengthXZ(b - a);
+    int n = std::max(2, static_cast<int>(dist / 0.35f));
+    float y = a.y;
+    for (int i = 1; i <= n; ++i) {
+        float k = static_cast<float>(i) / static_cast<float>(n);
+        float x = a.x + (b.x - a.x) * k;
+        float z = a.z + (b.z - a.z) * k;
+        float top = 0.0f;
+        if (!supportHeight(map, x, z, y, top)) return false;
+        if (y - top > 12.0f) return false;           // no fall damage, but no huge drops either
+        y = top;
+        if (!standsClear(map, {x, y, z}, 0.36f, STEP_HEIGHT * 0.9f)) return false;
+    }
+    return std::fabs(y - b.y) < 0.35f;
+}
+
+} // namespace
+
+void autoBuildNav(ArenaMap& map, float spacing) {
+    map.navNodes.clear();
+    for (const auto& b : map.brushes) {
+        if (!b.solid || b.isHazardLava) continue;
+        float w = b.max.x - b.min.x, d = b.max.z - b.min.z;
+        if (w < 1.6f || d < 1.6f) continue;
+        int nx = std::max(1, static_cast<int>(w / spacing));
+        int nz = std::max(1, static_cast<int>(d / spacing));
+        for (int ix = 0; ix < nx; ++ix) {
+            for (int iz = 0; iz < nz; ++iz) {
+                Vec3 p = {b.min.x + w * (ix + 0.5f) / nx, b.max.y, b.min.z + d * (iz + 0.5f) / nz};
+                if (p.x < map.mapMin.x + 1.0f || p.x > map.mapMax.x - 1.0f ||
+                    p.z < map.mapMin.z + 1.0f || p.z > map.mapMax.z - 1.0f) continue;
+                if (!standsClear(map, p, FIGHTER_HALF_W)) continue;
+                bool dup = false;
+                for (const auto& n : map.navNodes) {
+                    if (lengthXZ(n.pos - p) < spacing * 0.45f && std::fabs(n.pos.y - p.y) < 0.8f) { dup = true; break; }
+                }
+                if (!dup) addNavNode(map, p);
+            }
+        }
+    }
+    // Stair steps are too narrow for the grid above: put route points along every recorded staircase
+    for (const auto& st : map.stairs) {
+        float len = lengthXZ(st.top - st.bottom);
+        int n = std::max(2, static_cast<int>(std::ceil(len / 2.5f))) + 1;
+        for (int i = 0; i <= n; ++i) {
+            float k = static_cast<float>(i) / static_cast<float>(n);
+            float x = st.bottom.x + (st.top.x - st.bottom.x) * k;
+            float z = st.bottom.z + (st.top.z - st.bottom.z) * k;
+            float y = 0.0f;
+            if (!supportHeight(map, x, z, 1000.0f, y)) continue;
+            Vec3 p = {x, y, z};
+            if (!standsClear(map, p, 0.30f, STEP_HEIGHT * 0.9f)) continue;
+            addNavNode(map, p);
+        }
+    }
+
+    const float linkRange = spacing * 1.6f;
+    for (size_t i = 0; i < map.navNodes.size(); ++i) {
+        for (size_t j = 0; j < map.navNodes.size(); ++j) {
+            if (i == j) continue;
+            const Vec3& a = map.navNodes[i].pos;
+            const Vec3& b = map.navNodes[j].pos;
+            if (lengthXZ(b - a) > linkRange || b.y - a.y > 3.3f || a.y - b.y > 12.0f) continue;
+            if (walkable(map, a, b)) addNavLink(map, static_cast<int>(i), static_cast<int>(j));
+        }
+    }
+}
+
+namespace {
+
+int nearestNode(const ArenaMap& map, const Vec3& p) {
+    int best = -1;
+    float bd = 1e9f;
+    for (size_t i = 0; i < map.navNodes.size(); ++i) {
+        float d = length(map.navNodes[i].pos - p);
+        if (d < bd) { bd = d; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
+void linkPad(ArenaMap& map, const Vec3& pad, const Vec3& landing) {
+    int a = nearestNode(map, pad), b = nearestNode(map, landing);
+    if (a >= 0 && b >= 0 && a != b) addNavLink(map, a, b, true);
+}
+
+void addTeleporterPair(ArenaMap& map, const Vec3& entry, const Vec3& exit, float exitYaw, const Vec3& color, bool alongZ) {
+    addTeleporterArch(map, entry, exit, color, alongZ);
+    Teleporter tp;
+    tp.entryPos = entry;
+    tp.exitPos = exit + Vec3{0.0f, 0.05f, 0.0f};
+    tp.exitYaw = exitYaw;
+    tp.color = color;
+    map.teleporters.push_back(tp);
+}
+
+void linkTeleporter(ArenaMap& map, const Vec3& entry, const Vec3& exit) {
+    int a = nearestNode(map, entry), b = nearestNode(map, exit);
+    if (a >= 0 && b >= 0 && a != b) addNavLink(map, a, b, false, true);
+}
+
+// Simple solid block with a top/side texture pair
+void block(ArenaMap& map, float x0, float y0, float z0, float x1, float y1, float z1,
+           TexId top, TexId side, const Vec3& tint, float uv = 0.30f) {
+    addBrush(map, {x0, y0, z0}, {x1, y1, z1}, top, side, TexId::ConcreteDark, tint, uv);
+}
+
+} // namespace
+
+// ============================================================================
+// MAP 10: TITAN FORGEWORKS (huge 120m x 120m industrial arena)
+// ============================================================================
+
+ArenaMap buildTitanForgeArena() {
+    ArenaMap map;
+    map.id = MapId::TitanForge;
+    map.name = "TITAN FORGEWORKS [LARGE]";
+    map.openSky = false;
+    map.voidKillY = -12.0f;
+    map.ambientColor = {0.34f, 0.30f, 0.30f};
+    map.fogColor = {0.10f, 0.07f, 0.06f};
+    map.fogStart = 45.0f;
+    map.fogEnd = 150.0f;
+    map.skyHorizonColor = {0.28f, 0.12f, 0.06f};
+    map.skyZenithColor = {0.05f, 0.03f, 0.03f};
+    map.mapMin = {-61.0f, -6.0f, -61.0f};
+    map.mapMax = {61.0f, 30.0f, 61.0f};
+    map.redFlagPos = {0.0f, 0.0f, -48.0f};
+    map.blueFlagPos = {0.0f, 0.0f, 48.0f};
+    map.brushes.reserve(320);
+
+    const Vec3 steel = {0.78f, 0.80f, 0.86f};
+    const Vec3 rust = {0.92f, 0.66f, 0.50f};
+    const Vec3 dark = {0.62f, 0.62f, 0.68f};
+    const Vec3 ember = {1.00f, 0.55f, 0.18f};
+    const Vec3 cyan = {0.25f, 0.90f, 1.00f};
+
+    // Floor and walls
+    block(map, -60, -2, -60, 60, 0, 60, TexId::FloorTile, TexId::ConcreteDark, steel, 0.20f);
+    addBox(map, {-61, -2, -61}, {61, 20, -60}, TexId::RustPlate, dark, 0.2f);
+    addBox(map, {-61, -2, 60}, {61, 20, 61}, TexId::RustPlate, dark, 0.2f);
+    addBox(map, {-61, -2, -60}, {-60, 20, 60}, TexId::RustPlate, dark, 0.2f);
+    addBox(map, {60, -2, -60}, {61, 20, 60}, TexId::RustPlate, dark, 0.2f);
+
+    // Central Forge Plaza (y = 4) with a stair on each side
+    block(map, -14, 0, -14, 14, 4, 14, TexId::MetalGrate, TexId::HazardStripe, steel, 0.28f);
+    addGlowTrim(map, {-14.05f, 3.6f, -14.05f}, {14.05f, 3.9f, -13.95f}, TexId::TrimOrange, ember);
+    addGlowTrim(map, {-14.05f, 3.6f, 13.95f}, {14.05f, 3.9f, 14.05f}, TexId::TrimOrange, ember);
+    addStairZ(map, -2.5f, 2.5f, -21.0f, -14.0f, 0.0f, 4.0f, 10, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+    addStairZ(map, -2.5f, 2.5f, 21.0f, 14.0f, 0.0f, 4.0f, 10, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+    addStairX(map, -21.0f, -14.0f, -2.5f, 2.5f, 0.0f, 4.0f, 10, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+    addStairX(map, 21.0f, 14.0f, -2.5f, 2.5f, 0.0f, 4.0f, 10, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+    // Forge core on the plaza (cover) and a glowing crucible ring
+    block(map, -3, 4, -3, 3, 6.4f, 3, TexId::MagmaGlow, TexId::ObsidianRune, ember, 0.4f);
+    for (int sx : {-1, 1}) for (int sz : {-1, 1}) {
+        block(map, sx * 7.0f - 1.2f, 4, sz * 7.0f - 1.2f, sx * 7.0f + 1.2f, 5.3f, sz * 7.0f + 1.2f,
+              TexId::CrateAmmo, TexId::CrateAmmo, rust, 0.5f);
+    }
+
+    // Four corner towers (top y = 8) with a stair along the inner side
+    for (int sx : {-1, 1}) for (int sz : {-1, 1}) {
+        float cx = sx * 42.0f, cz = sz * 42.0f;
+        block(map, cx - 7, 0, cz - 7, cx + 7, 8, cz + 7, TexId::MetalGrate, TexId::RustPlate, rust, 0.24f);
+        addGlowTrim(map, {cx - 7.05f, 7.5f, cz - 7.05f}, {cx + 7.05f, 7.8f, cz + 7.05f}, TexId::TrimCyan, cyan);
+        // Stair from the floor toward the map centre, along X
+        float sx0 = cx - sx * 7.0f;                  // tower inner face
+        addStairX(map, sx0 - sx * 13.0f, sx0, cz - sz * 5.0f - 2.0f, cz - sz * 5.0f + 2.0f, 0.0f, 8.0f, 16, true, 0.55f,
+                  TexId::MetalGrate, TexId::RustPlate, steel);
+        // Low parapet on the outer edges
+        block(map, cx - 7, 8, cz + sz * 6.6f - 0.2f, cx + 7, 9.1f, cz + sz * 6.6f + 0.2f, TexId::ConcreteDark, TexId::RustPlate, dark);
+    }
+
+    // Long cover walls and crates across the floor
+    const float walls[][4] = {
+        {-36, -22, -26, -21}, {26, -22, 36, -21}, {-36, 21, -26, 22}, {26, 21, 36, 22},
+        {-17, -38, -16, -28}, {16, -38, 17, -28}, {-17, 28, -16, 38}, {16, 28, 17, 38},
+        {-52, -6, -51, 6}, {51, -6, 52, 6}, {-6, -52, 6, -51}, {-6, 51, 6, 52},
+    };
+    for (const auto& w : walls) block(map, w[0], 0, w[1], w[2], 2.4f, w[3], TexId::ConcreteDark, TexId::HazardStripe, dark);
+    const float crates[][3] = {
+        {-30, -8, 1.6f}, {30, 8, 1.6f}, {-8, 30, 1.6f}, {8, -30, 1.6f},
+        {-46, 20, 2.2f}, {46, -20, 2.2f}, {20, 46, 2.2f}, {-20, -46, 2.2f},
+        {-18, -32, 1.2f}, {18, 32, 1.2f}, {32, -14, 1.2f}, {-32, 14, 1.2f},
+    };
+    for (const auto& c : crates) block(map, c[0] - 1.3f, 0, c[1] - 1.3f, c[0] + 1.3f, c[2], c[1] + 1.3f, TexId::CrateHealth, TexId::CrateHealth, rust, 0.5f);
+
+    // Side catwalks along the east and west walls (y = 3), stairs at both ends
+    for (int sx : {-1, 1}) {
+        float x0 = sx * 60.0f, x1 = sx * 55.0f;
+        block(map, std::min(x0, x1), 0, -26, std::max(x0, x1), 3, 26, TexId::MetalGrate, TexId::RustPlate, steel, 0.3f);
+        addStairZ(map, std::min(x0, x1), std::max(x0, x1), -34.0f, -26.0f, 0.0f, 3.0f, 8, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+        addStairZ(map, std::min(x0, x1), std::max(x0, x1), 34.0f, 26.0f, 0.0f, 3.0f, 8, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, steel);
+    }
+
+    autoBuildNav(map, 4.0f);
+
+    // Jump pads: plaza corners up to the towers, tower tops back to the plaza
+    for (int sx : {-1, 1}) for (int sz : {-1, 1}) {
+        Vec3 padTop = {sx * 11.5f, 4.0f, sz * 11.5f};
+        Vec3 landing = {sx * 38.5f, 8.0f, sz * 38.5f};
+        addVerifiedJumpPad(map, padTop, landing, 3.0f, ember);
+        linkPad(map, padTop, landing);
+    }
+    // Teleporters between opposite corners of the floor
+    addTeleporterPair(map, {-52.0f, 0.0f, 30.0f}, {48.0f, 0.0f, -30.0f}, yawToward(48, -30, 0, 0), cyan, true);
+    addTeleporterPair(map, {52.0f, 0.0f, 30.0f}, {-48.0f, 0.0f, -30.0f}, yawToward(-48, -30, 0, 0), ember, true);
+    linkTeleporter(map, {-52.0f, 0.0f, 30.0f}, {48.0f, 0.0f, -30.0f});
+    linkTeleporter(map, {52.0f, 0.0f, 30.0f}, {-48.0f, 0.0f, -30.0f});
+
+    // Pickups (y + 0.85 above the surface)
+    auto pk = [&](PickupType t, float x, float y, float z, float dur, bool surge = false) {
+        addPickupItem(map, t, {x, y + 0.85f, z}, dur, surge);
+    };
+    pk(PickupType::QuadDamage, 0, 4.0f, -9.5f, 45.0f);
+    pk(PickupType::MegaArmor, 42, 8, 42, 30.0f);
+    pk(PickupType::MegaHealth, -42, 8, -42, 30.0f);
+    pk(PickupType::WeaponNova, 42, 8, -42, 20.0f);
+    pk(PickupType::WeaponRailgun, -42, 8, 42, 20.0f);
+    pk(PickupType::WeaponRocket, -9.5f, 4, 4, 20.0f);
+    pk(PickupType::WeaponShotgun, 9.5f, 4, -4, 20.0f);
+    pk(PickupType::WeaponLightning, -57.5f, 3, 0, 20.0f);
+    pk(PickupType::WeaponIonLance, 57.5f, 3, 0, 20.0f);
+    pk(PickupType::WeaponGrenade, 0, 0, -36, 20.0f);
+    pk(PickupType::WeaponFlak, 0, 0, 36, 20.0f);
+    pk(PickupType::WeaponPlasma, -36, 0, 0, 20.0f);
+    pk(PickupType::WeaponDesertEagle, 36, 0, 0, 20.0f);
+    pk(PickupType::WeaponSword, 0, 0, -56, 20.0f);
+    pk(PickupType::ActiveGrapple, -30, 0, -30, 25.0f);
+    pk(PickupType::ActiveDoubleJump, 30, 0, 30, 25.0f);
+    pk(PickupType::ActiveShield, 30, 0, -30, 25.0f);
+    pk(PickupType::ActiveRepulsor, -30, 0, 30, 25.0f);
+    for (int sx : {-1, 1}) for (int sz : {-1, 1}) {
+        pk(PickupType::HealthSmall, sx * 18.0f, 0, sz * 26.0f, 16.0f);
+        pk(PickupType::ArmorShard, sx * 26.0f, 0, sz * 18.0f, 16.0f);
+        pk(PickupType::AmmoPack, sx * 48.0f, 0, sz * 12.0f, 14.0f);
+    }
+
+    // Spawns all around the floor and on the catwalks
+    const float sp[][4] = {
+        {-50, 0, -50, 0}, {50, 0, 50, 0}, {-50, 0, 50, 0}, {50, 0, -50, 0},
+        {0, 0, -44, 1}, {-8, 0, -44, 1}, {8, 0, -44, 1}, {0, 0, 44, 2}, {-8, 0, 44, 2}, {8, 0, 44, 2},
+        {-30, 0, 0, 0}, {30, 0, 0, 0}, {-57.5f, 3, -18, 0}, {57.5f, 3, 18, 0}, {-25, 0, -48, 1}, {25, 0, 48, 2},
+    };
+    for (const auto& s : sp) {
+        map.spawns.push_back({{s[0], s[1] + 0.05f, s[2]}, yawToward(s[0], s[2], 0.0f, 0.0f), static_cast<int>(s[3])});
+    }
+    return map;
+}
+
+// ============================================================================
+// MAP 11: GLACIER OUTPOST (huge 110m x 110m open-sky snowfield)
+// ============================================================================
+
+ArenaMap buildGlacierOutpostArena() {
+    ArenaMap map;
+    map.id = MapId::GlacierOutpost;
+    map.name = "GLACIER OUTPOST [LARGE]";
+    map.openSky = true;
+    map.voidKillY = -12.0f;
+    map.ambientColor = {0.46f, 0.50f, 0.58f};
+    map.fogColor = {0.70f, 0.78f, 0.88f};
+    map.fogStart = 50.0f;
+    map.fogEnd = 160.0f;
+    map.skyHorizonColor = {0.78f, 0.86f, 0.96f};
+    map.skyZenithColor = {0.26f, 0.44f, 0.74f};
+    map.mapMin = {-56.0f, -6.0f, -56.0f};
+    map.mapMax = {56.0f, 30.0f, 56.0f};
+    map.redFlagPos = {0.0f, 3.0f, -42.0f};
+    map.blueFlagPos = {0.0f, 3.0f, 42.0f};
+    map.brushes.reserve(320);
+
+    const Vec3 snow = {0.94f, 0.97f, 1.00f};
+    const Vec3 ice = {0.62f, 0.86f, 1.00f};
+    const Vec3 rock = {0.62f, 0.66f, 0.74f};
+    const Vec3 bunker = {0.72f, 0.76f, 0.70f};
+    const Vec3 warn = {1.00f, 0.62f, 0.20f};
+    const Vec3 aqua = {0.30f, 0.95f, 1.00f};
+
+    // Snowfield floor, glacier cliffs all around
+    block(map, -55, -2, -55, 55, 0, 55, TexId::FloorTile, TexId::ConcreteDark, snow, 0.18f);
+    addBox(map, {-56, -2, -56}, {56, 22, -55}, TexId::ConcreteDark, rock, 0.18f);
+    addBox(map, {-56, -2, 55}, {56, 22, 56}, TexId::ConcreteDark, rock, 0.18f);
+    addBox(map, {-56, -2, -55}, {-55, 22, 55}, TexId::ConcreteDark, rock, 0.18f);
+    addBox(map, {55, -2, -55}, {56, 22, 55}, TexId::ConcreteDark, rock, 0.18f);
+    for (float c = -40.0f; c <= 40.0f; c += 20.0f) {
+        block(map, c - 6, 0, -55, c + 6, 5.5f, -51, TexId::FloorTile, TexId::ConcreteDark, snow, 0.25f);
+        block(map, c - 6, 0, 51, c + 6, 5.5f, 55, TexId::FloorTile, TexId::ConcreteDark, snow, 0.25f);
+    }
+
+    // Frozen lake in the centre (flat, glowing ice) with a radio tower
+    block(map, -16, -0.3f, -16, 16, 0.0f, 16, TexId::FloorTile, TexId::ConcreteDark, ice, 0.25f);
+    addGlowTrim(map, {-16, 0.01f, -16}, {16, 0.04f, -15.8f}, TexId::TrimCyan, aqua);
+    addGlowTrim(map, {-16, 0.01f, 15.8f}, {16, 0.04f, 16}, TexId::TrimCyan, aqua);
+    block(map, -2.5f, 0, -2.5f, 2.5f, 10, 2.5f, TexId::MetalGrate, TexId::HazardStripe, rock, 0.3f);   // tower core
+    block(map, -5.5f, 10, -5.5f, 5.5f, 10.6f, 5.5f, TexId::MetalGrate, TexId::HazardStripe, bunker, 0.3f); // top deck
+
+    // North and south bunkers (roof y = 3) with doorways and a stair to the roof
+    for (int sz : {-1, 1}) {
+        float z0 = sz * 34.0f, z1 = sz * 48.0f;
+        float zn = std::min(z0, z1), zf = std::max(z0, z1);
+        block(map, -14, 2.6f, zn, 14, 3.0f, zf, TexId::MetalGrate, TexId::ConcreteDark, bunker, 0.28f); // roof
+        // walls with gaps for doors
+        block(map, -14, 0, zn, -12.5f, 2.6f, zf, TexId::ConcreteDark, TexId::RustPlate, bunker);
+        block(map, 12.5f, 0, zn, 14, 2.6f, zf, TexId::ConcreteDark, TexId::RustPlate, bunker);
+        float front = sz < 0 ? zf : zn;
+        block(map, -12.5f, 0, front - 0.6f, -3, 2.6f, front + 0.6f, TexId::ConcreteDark, TexId::RustPlate, bunker);
+        block(map, 3, 0, front - 0.6f, 12.5f, 2.6f, front + 0.6f, TexId::ConcreteDark, TexId::RustPlate, bunker);
+        addGlowTrim(map, {-14.05f, 2.2f, front - 0.62f}, {14.05f, 2.45f, front + 0.62f}, TexId::TrimOrange, warn);
+        // stair up to the roof on the east side
+        addStairX(map, 22.0f, 14.0f, zn + 3.0f, zn + 7.0f, 0.0f, 3.0f, 8, true, 0.55f, TexId::MetalGrate, TexId::RustPlate, bunker);
+        // roof parapet at the back
+        float back = sz < 0 ? zn : zf;
+        block(map, -14, 3.0f, back - 0.25f, 14, 4.1f, back + 0.25f, TexId::ConcreteDark, TexId::RustPlate, bunker);
+    }
+
+    // Ice ridges east and west (top y = 2.5) with stairs at each end
+    for (int sx : {-1, 1}) {
+        float x0 = sx * 30.0f, x1 = sx * 38.0f;
+        float xa = std::min(x0, x1), xb = std::max(x0, x1);
+        block(map, xa, 0, -18, xb, 2.5f, 18, TexId::FloorTile, TexId::ConcreteDark, ice, 0.25f);
+        addStairZ(map, xa, xb, -25.0f, -18.0f, 0.0f, 2.5f, 7, true, 0.55f, TexId::FloorTile, TexId::ConcreteDark, snow);
+        addStairZ(map, xa, xb, 25.0f, 18.0f, 0.0f, 2.5f, 7, true, 0.55f, TexId::FloorTile, TexId::ConcreteDark, snow);
+        // ice tunnel through the outer side: roof over a corridor
+        float tx0 = sx * 44.0f, tx1 = sx * 52.0f;
+        float ta = std::min(tx0, tx1), tb = std::max(tx0, tx1);
+        block(map, ta, 3.2f, -14, tb, 4.0f, 14, TexId::FloorTile, TexId::ConcreteDark, ice, 0.25f);
+        float wx = (sx > 0) ? ta : tb - 0.8f;   // wall on the side facing the middle, with a doorway
+        block(map, wx, 0, -14, wx + 0.8f, 3.2f, -4, TexId::ConcreteDark, TexId::ConcreteDark, ice);
+        block(map, wx, 0, 4, wx + 0.8f, 3.2f, 14, TexId::ConcreteDark, TexId::ConcreteDark, ice);
+    }
+
+    // Snow drifts and supply crates for cover
+    const float cover[][4] = {
+        {-24, -26, 1.4f, 3.0f}, {24, 26, 1.4f, 3.0f}, {-24, 26, 1.4f, 3.0f}, {24, -26, 1.4f, 3.0f},
+        {-8, -24, 1.8f, 1.4f}, {8, 24, 1.8f, 1.4f}, {-20, 0, 1.2f, 1.6f}, {20, 0, 1.2f, 1.6f},
+        {-42, -34, 2.2f, 2.0f}, {42, 34, 2.2f, 2.0f}, {-42, 34, 2.2f, 2.0f}, {42, -34, 2.2f, 2.0f},
+    };
+    for (const auto& c : cover) {
+        block(map, c[0] - c[3], 0, c[1] - c[3], c[0] + c[3], c[2], c[1] + c[3], TexId::FloorTile, TexId::ConcreteDark, snow, 0.35f);
+    }
+
+    autoBuildNav(map, 4.0f);
+
+    // Jump pads to the radio tower deck, and from the ridges to the bunker roofs
+    for (int sx : {-1, 1}) {
+        Vec3 pad = {sx * 9.0f, 0.0f, 0.0f};
+        Vec3 land = {sx * 3.8f, 10.6f, 0.0f};
+        addVerifiedJumpPad(map, pad, land, 2.5f, aqua);
+        linkPad(map, pad, land);
+    }
+    for (int sz : {-1, 1}) {
+        Vec3 pad = {-34.0f, 2.5f, sz * 12.0f};
+        Vec3 land = {-8.0f, 3.0f, sz * 40.0f};
+        addVerifiedJumpPad(map, pad, land, 3.0f, warn);
+        linkPad(map, pad, land);
+    }
+    // Teleporters linking the two tunnels
+    addTeleporterPair(map, {-48.0f, 0.0f, 0.0f}, {44.0f, 0.0f, 22.0f}, yawToward(44, 22, 0, 0), aqua, false);
+    addTeleporterPair(map, {48.0f, 0.0f, 0.0f}, {-44.0f, 0.0f, -22.0f}, yawToward(-44, -22, 0, 0), warn, false);
+    linkTeleporter(map, {-48.0f, 0.0f, 0.0f}, {44.0f, 0.0f, 22.0f});
+    linkTeleporter(map, {48.0f, 0.0f, 0.0f}, {-44.0f, 0.0f, -22.0f});
+
+    auto pk = [&](PickupType t, float x, float y, float z, float dur, bool surge = false) {
+        addPickupItem(map, t, {x, y + 0.85f, z}, dur, surge);
+    };
+    pk(PickupType::QuadDamage, 0, 10.6f, 0, 45.0f);
+    pk(PickupType::MegaHealth, 0, 3.0f, -40, 30.0f);
+    pk(PickupType::MegaArmor, 0, 3.0f, 40, 30.0f);
+    pk(PickupType::WeaponRailgun, -34, 2.5f, 0, 20.0f);
+    pk(PickupType::WeaponIonLance, 34, 2.5f, 0, 20.0f);
+    pk(PickupType::WeaponRocket, 0, 0, -20, 20.0f);
+    pk(PickupType::WeaponGrenade, 0, 0, 20, 20.0f);
+    pk(PickupType::WeaponShotgun, -48, 0, -9, 20.0f);
+    pk(PickupType::WeaponFlak, 48, 0, 9, 20.0f);
+    pk(PickupType::WeaponLightning, -8, 0, -41, 20.0f);
+    pk(PickupType::WeaponPlasma, 8, 0, 41, 20.0f);
+    pk(PickupType::WeaponDesertEagle, -24, 0, 12, 20.0f);
+    pk(PickupType::WeaponSword, 24, 0, -12, 20.0f);
+    pk(PickupType::WeaponNova, 0, 0, -10, 30.0f);
+    pk(PickupType::ActiveGrapple, -12, 0, 0, 25.0f);
+    pk(PickupType::ActiveDoubleJump, 12, 0, 0, 25.0f);
+    pk(PickupType::ActiveChrono, -44, 0, 44, 25.0f);
+    pk(PickupType::ActiveGravSlam, 44, 0, -44, 25.0f);
+    for (int sx : {-1, 1}) for (int sz : {-1, 1}) {
+        pk(PickupType::HealthSmall, sx * 20.0f, 0, sz * 14.0f, 16.0f);
+        pk(PickupType::ArmorShard, sx * 14.0f, 0, sz * 28.0f, 16.0f);
+        pk(PickupType::AmmoPack, sx * 40.0f, 0, sz * 22.0f, 14.0f);
+    }
+
+    const float sp[][4] = {
+        {-46, 0, -46, 1}, {46, 0, -46, 1}, {-46, 0, 46, 2}, {46, 0, 46, 2},
+        {0, 0, -30, 1}, {-6, 0, -41, 1}, {6, 0, -41, 1}, {0, 0, 30, 2}, {-6, 0, 41, 2}, {6, 0, 41, 2},
+        {-26, 0, 0, 0}, {26, 0, 0, 0}, {-48, 0, -26, 0}, {48, 0, 26, 0}, {-30, 0, 40, 0}, {30, 0, -40, 0},
+    };
+    for (const auto& s : sp) {
+        map.spawns.push_back({{s[0], s[1] + 0.05f, s[2]}, yawToward(s[0], s[2], 0.0f, 0.0f), static_cast<int>(s[3])});
+    }
+    return map;
+}
 
 RayHit raycastMap(const ArenaMap& map, const Vec3& origin, const Vec3& dir, float maxDist) {
     RayHit best;

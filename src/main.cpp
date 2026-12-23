@@ -155,6 +155,17 @@ void saveProfileAndSettings(const CharacterConfig& cfg, const ProfileStats& st, 
     out << "fogMode=" << rs.fogMode << "\n";
     out << "perfHud=" << (rs.showPerfHud ? 1 : 0) << "\n";
     out << "netGraph=" << (rs.showNetGraph ? 1 : 0) << "\n";
+    out << "colorLook=" << rs.colorLook << "\n";
+    out << "brightness=" << rs.brightness << "\n";
+    out << "contrast=" << rs.contrast << "\n";
+    out << "saturation=" << rs.saturation << "\n";
+    out << "scanlines=" << rs.scanlines << "\n";
+    out << "vignetteFx=" << (rs.vignetteFx ? 1 : 0) << "\n";
+    out << "filmGrain=" << (rs.filmGrain ? 1 : 0) << "\n";
+    out << "sharpen=" << (rs.sharpen ? 1 : 0) << "\n";
+    out << "chromaFx=" << (rs.chromaFx ? 1 : 0) << "\n";
+    out << "toonOutline=" << (rs.toonOutline ? 1 : 0) << "\n";
+    out << "retroPixels=" << (rs.retroPixels ? 1 : 0) << "\n";
     out << "xhStyle=" << rs.crosshair.style << "\n";
     out << "xhSize=" << rs.crosshair.size << "\n";
     out << "xhThick=" << rs.crosshair.thickness << "\n";
@@ -244,6 +255,17 @@ void loadProfileAndSettings(CharacterConfig& cfg, ProfileStats& st, RenderSettin
         else if (k == "fogMode") rs.fogMode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "perfHud") rs.showPerfHud = (std::atoi(v.c_str()) != 0);
         else if (k == "netGraph") rs.showNetGraph = (std::atoi(v.c_str()) != 0);
+        else if (k == "colorLook") rs.colorLook = std::clamp(std::atoi(v.c_str()), 0, 7);
+        else if (k == "brightness") rs.brightness = std::clamp(std::atoi(v.c_str()), 0, 6);
+        else if (k == "contrast") rs.contrast = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "saturation") rs.saturation = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "scanlines") rs.scanlines = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "vignetteFx") rs.vignetteFx = (std::atoi(v.c_str()) != 0);
+        else if (k == "filmGrain") rs.filmGrain = (std::atoi(v.c_str()) != 0);
+        else if (k == "sharpen") rs.sharpen = (std::atoi(v.c_str()) != 0);
+        else if (k == "chromaFx") rs.chromaFx = (std::atoi(v.c_str()) != 0);
+        else if (k == "toonOutline") rs.toonOutline = (std::atoi(v.c_str()) != 0);
+        else if (k == "retroPixels") rs.retroPixels = (std::atoi(v.c_str()) != 0);
         else if (k == "xhStyle") rs.crosshair.style = std::clamp(std::atoi(v.c_str()), 0, CROSSHAIR_STYLE_COUNT - 1);
         else if (k == "xhSize") rs.crosshair.size = std::clamp(std::atoi(v.c_str()), 4, 20);
         else if (k == "xhThick") rs.crosshair.thickness = std::clamp(std::atoi(v.c_str()), 1, 4);
@@ -516,12 +538,14 @@ int dedicatedUsage(const std::string& problem) {
     std::printf("riftfrag --dedicated [options]\n"
                 "  --port N         UDP port (27960)\n"
                 "  --name TEXT      server name\n"
-                "  --mode M         ffa, tdm, ctf, ictf, gungame, lms, coop (ffa)\n"
-                "  --map 0-8        first map; maps rotate after every match\n"
+                "  --mode M         ffa, tdm, ctf, ictf, gungame, lms, headshots, coop (ffa)\n"
+                "  --map 0-10       first map; players vote for the next one\n"
                 "  --bots 0-5       bots; they make room for players (3)\n"
                 "  --difficulty 0-6 bot skill, practice to nightmare (3)\n"
                 "  --fraglimit N    3-50 (15)\n"
                 "  --caplimit N     flag captures to win, 1-15 (3)\n"
+                "  --timelimit N    minutes per match, 0-60; 0 is no limit (0)\n"
+                "  --password TEXT  needed to join, up to 15 characters\n"
                 "  --mutator 0-5    off, rift surge, low gravity, instagib, hyper speed, vampiric\n"
                 "  --playit         open a playit.gg tunnel\n");
     return problem.empty() ? 0 : 2;
@@ -534,6 +558,8 @@ int runDedicatedServer(int argc, char** argv) {
     int fragLim = 15;
     int ctfLim = 3;
     int difficulty = static_cast<int>(BotDifficulty::Regular);
+    int timeLimit = 0;
+    std::string password;
     BattleMode mode = BattleMode::FreeForAll;
     MutatorMode mut = MutatorMode::Off;
     std::string srvName = "RIFTFRAG 24/7 DEDICATED";
@@ -550,13 +576,18 @@ int runDedicatedServer(int argc, char** argv) {
             if (num < 1 || num > 65535) return dedicatedUsage("--port must be 1-65535");
             port = static_cast<uint16_t>(num);
         } else if (opt == "--map") {
-            if (num < 0 || num >= static_cast<int>(MapId::COUNT)) return dedicatedUsage("--map must be 0-8");
+            if (num < 0 || num >= static_cast<int>(MapId::COUNT)) return dedicatedUsage("--map must be 0-10");
             mapIdx = num;
         }
         else if (opt == "--bots") botFill = std::clamp(num, 0, 5);
         else if (opt == "--fraglimit") fragLim = std::clamp(num, 3, 50);
         else if (opt == "--caplimit") ctfLim = std::clamp(num, 1, 15);
         else if (opt == "--difficulty") difficulty = std::clamp(num, 0, static_cast<int>(BotDifficulty::COUNT) - 1);
+        else if (opt == "--timelimit") timeLimit = std::clamp(num, 0, 60);
+        else if (opt == "--password") {
+            if (val.size() > 15) return dedicatedUsage("--password can have up to 15 characters");
+            password = val;
+        }
         else if (opt == "--name") srvName = val;
         else if (opt == "--mutator") mut = static_cast<MutatorMode>(std::clamp(num, 0, static_cast<int>(MutatorMode::COUNT) - 1));
         else if (opt == "--mode") {
@@ -566,6 +597,7 @@ int runDedicatedServer(int argc, char** argv) {
             else if (val == "ictf") mode = BattleMode::InstagibCTF;
             else if (val == "gg" || val == "gungame") mode = BattleMode::GunGame;
             else if (val == "lms") mode = BattleMode::LastManStanding;
+            else if (val == "hs" || val == "headshots") mode = BattleMode::HeadshotsOnly;
             else if (val == "coop" || val == "1vbots") mode = BattleMode::VsTeamBots;
             else return dedicatedUsage("unknown --mode " + val);
         }
@@ -587,6 +619,8 @@ int runDedicatedServer(int argc, char** argv) {
     gs.selectedMap = static_cast<MapId>(mapIdx);
     gs.battleMode = modeOn(gs.selectedMap);
     gs.difficulty = static_cast<BotDifficulty>(difficulty);
+    gs.timeLimitMin = timeLimit;
+    gs.matchPassword = password;
     gs.mutatorMode = mut;
     gs.botCount = botFill;
     gs.fragLimit = fragLim;
@@ -640,16 +674,19 @@ int runDedicatedServer(int argc, char** argv) {
             std::vector<PlayerInput> dummy(gs.bots.size());
             net.hostPreSim(gs, dummy, dt);
             net.hostPostSim(gs, dt);
-            if (intermissionTimer >= 6.0f) {
+            // Players vote for the next map; with no votes the server moves on to a new map
+            int voted = gs.voteActive ? updateMapVote(gs, dt) : -1;
+            if (!gs.voteActive && voted < 0 && intermissionTimer >= 6.0f) {
+                voted = static_cast<int>(gs.selectedMap);
+                do voted = (voted + 1) % static_cast<int>(MapId::COUNT); while (!fitsMode(voted));
+            }
+            if (voted >= 0) {
                 intermissionTimer = 0.0f;
-                // Rotate map automatically!
-                int nextMap = static_cast<int>(gs.selectedMap);
-                do nextMap = (nextMap + 1) % static_cast<int>(MapId::COUNT); while (!fitsMode(nextMap));
-                gs.selectedMap = static_cast<MapId>(nextMap);
+                gs.selectedMap = static_cast<MapId>(voted);
                 gs.battleMode = modeOn(gs.selectedMap);
                 gs.map = buildArenaMap(gs.selectedMap);
                 beginMatch();
-                std::printf("[DEDICATED] Rotated to map: %s (%s)\n",
+                std::printf("[DEDICATED] Next map (vote): %s (%s)\n",
                             mapDisplayName(gs.selectedMap), battleModeName(gs.battleMode));
                 std::fflush(stdout);
             }
@@ -849,6 +886,8 @@ int runHeadlessSmokeTest() {
             g.bots[0].alive = true;
             g.bots[0].armor = 0;
             g.bots[0].health = 200;
+            g.bots[0].spawnProtect = 0.0f; // the duel target is not a fresh spawn
+            g.player.spawnProtect = 0.0f;
             return g;
         };
         auto fireOnce = [](GameState& g, WeaponType w, float pitch, bool melee) {
@@ -912,6 +951,15 @@ int runHeadlessSmokeTest() {
         g5.player.frags = TOUR_FRAG_LIMIT - 1;
         g5.bots[0].health = 10;
         fireOnce(g5, WeaponType::DesertEagle, aimPitchAt(g5, g5.bots[0].pos.y + 0.9f), false);
+        bool slowmoSeen = g5.finalSlowmo > 0.0f && g5.screen == GameScreen::Playing;
+        for (int i = 0; i < 400 && g5.screen == GameScreen::Playing; ++i) {   // the winning kill plays in slow motion first
+            std::vector<PlayerInput> none(g5.bots.size());
+            updateGameSimulation(g5, PlayerInput{}, none, FIXED_SIM_DT);
+        }
+        if (!slowmoSeen) {
+            std::fprintf(stderr, "[SMOKE] FAIL: no slow motion after the winning kill!\n");
+            return 1;
+        }
         int top = g5.tourPoints.empty() ? -1 : g5.tourPoints.front().second;
         std::printf("[SMOKE] Arena Tour: screen=%d finished=%d leader=%s pts=%d\n", static_cast<int>(g5.screen),
                     g5.tourFinished ? 1 : 0, g5.tourPoints.empty() ? "-" : g5.tourPoints.front().first.c_str(), top);
@@ -999,7 +1047,84 @@ int runHeadlessSmokeTest() {
         hostNet.disconnect(hostGs);
     }
 
-    std::printf("[SMOKE] ALL 9 MAPS, 8 MODES, 12 WEAPONS, 120Hz STAIRS & UDP PREDICTION PASS!\n");
+    // Match options: a wrong password is refused, the right one gets in, and the host's options reach the joiner
+    {
+        GameState hostGs;
+        hostGs.map = buildArenaMap(MapId::Foundry);
+        hostGs.selectedMap = MapId::Foundry;
+        hostGs.battleMode = BattleMode::HeadshotsOnly;
+        hostGs.botCount = 1;
+        hostGs.matchPassword = "rift";
+        hostGs.weaponSet = WSET_PRECISION;
+        hostGs.timeLimitMin = 10;
+        hostGs.optRegen = false;
+        hostGs.optPowerups = false;
+        initMatch(hostGs);
+        hostGs.screen = GameScreen::Lobby;
+        NetManager hostNet;
+        if (!hostNet.initSockets() || !hostNet.startHost(hostGs, 27973, "OPTS_SMOKE")) {
+            std::fprintf(stderr, "[SMOKE] FAIL: options UDP setup failed\n");
+            return 1;
+        }
+        auto tryJoin = [&](const std::string& pw, GameState& cgs, NetManager& cn) {
+            cgs.map = buildArenaMap(MapId::Foundry);
+            initMatch(cgs);
+            cgs.screen = GameScreen::Servers;
+            cgs.joinPassword = pw;
+            if (!cn.initSockets() || !cn.connectToServer(cgs, "127.0.0.1", 27973)) return false;
+            for (int t = 0; t < 90; ++t) {
+                std::vector<PlayerInput> dummy(hostGs.bots.size());
+                hostNet.hostPreSim(hostGs, dummy, 1.0f / 60.0f);
+                hostNet.hostPostSim(hostGs, 1.0f / 60.0f);
+                PlayerInput cIn{};
+                cn.clientUpdate(cgs, cIn, 1.0f / 60.0f);
+                if (cgs.screen == GameScreen::Lobby && t > 40) break;
+                SDL_Delay(4);
+            }
+            return cgs.screen == GameScreen::Lobby;
+        };
+        GameState badGs, goodGs;
+        NetManager badNet, goodNet;
+        bool badIn = tryJoin("wrong", badGs, badNet);
+        bool goodIn = tryJoin("rift", goodGs, goodNet);
+        bool synced = goodGs.battleMode == BattleMode::HeadshotsOnly && goodGs.weaponSet == WSET_PRECISION &&
+                      goodGs.timeLimitMin == 10 && !goodGs.optRegen && !goodGs.optPowerups && goodGs.hostHasPassword;
+        std::printf("[SMOKE] Options Test: wrongPasswordRefused=%d rightPasswordJoined=%d optionsSynced=%d (%s)\n",
+                    badIn ? 0 : 1, goodIn ? 1 : 0, synced ? 1 : 0, badGs.netStatusMsg.c_str());
+        if (badIn || !goodIn || !synced) {
+            std::fprintf(stderr, "[SMOKE] FAIL: match options / password test failed!\n");
+            return 1;
+        }
+        // Map vote: the host's match ends, the joiner votes for choice 3, the host has no vote -> choice 3 wins
+        hostGs.screen = GameScreen::MatchOver;
+        setupMapVote(hostGs);
+        int expected = hostGs.voteMaps[2];
+        bool clientSawVote = false;
+        int winner = -1;
+        for (int t = 0; t < 200 && winner < 0; ++t) {
+            std::vector<PlayerInput> dummy(hostGs.bots.size());
+            hostNet.hostPreSim(hostGs, dummy, 1.0f / 60.0f);
+            hostNet.hostPostSim(hostGs, 1.0f / 60.0f);
+            PlayerInput cIn{};
+            goodNet.clientUpdate(goodGs, cIn, 1.0f / 60.0f);
+            if (goodGs.voteActive && goodGs.voteNum == 3) { clientSawVote = true; goodGs.myVote = 2; }
+            // host plays the vote out (forced end once the joiner's vote has arrived)
+            if (hostGs.voteCounts[2] > 0) winner = updateMapVote(hostGs, 1.0f / 60.0f, true);
+            else updateMapVote(hostGs, 1.0f / 60.0f);
+            SDL_Delay(4);
+        }
+        std::printf("[SMOKE] Map Vote Test: choices=%d clientSawVote=%d winner=%s expected=%s\n", hostGs.voteNum,
+                    clientSawVote ? 1 : 0, winner >= 0 ? mapDisplayName(static_cast<MapId>(winner)) : "NONE",
+                    mapDisplayName(static_cast<MapId>(expected)));
+        if (!clientSawVote || winner != expected) {
+            std::fprintf(stderr, "[SMOKE] FAIL: map vote test failed!\n");
+            return 1;
+        }
+        goodNet.disconnect(goodGs);
+        hostNet.disconnect(hostGs);
+    }
+
+    std::printf("[SMOKE] ALL 11 MAPS, 9 MODES, 12 WEAPONS, 120Hz STAIRS, MATCH OPTIONS & UDP PREDICTION PASS!\n");
     return 0;
 }
 
@@ -1183,6 +1308,18 @@ int main(int argc, char** argv) {
         SDL_GL_SwapWindow(window);
         renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
         renderer.saveScreenshotPPM(screenshotDir + "/03b_lobby.ppm", windowW, windowH);
+        gs.lobbyOptsPage = 1;
+        gs.matchPassword = "rift";
+        gs.weaponSet = WSET_PRECISION;
+        gs.timeLimitMin = 10;
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        SDL_GL_SwapWindow(window);
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/03c_lobby_options.ppm", windowW, windowH);
+        gs.lobbyOptsPage = 0;
+        gs.matchPassword.clear();
+        gs.weaponSet = WSET_ALL;
+        gs.timeLimitMin = 0;
         gs.netRole = NetRole::Offline;
 
         // 4. Twin Bastions CTF Gameplay with 3D Flags, RMB Zoom & Ping/FPS HUD
@@ -1236,6 +1373,25 @@ int main(int argc, char** argv) {
         SDL_GL_SwapWindow(window);
         renderer.renderFrame(gs, settings, windowW, windowH, 300.0f);
         renderer.saveScreenshotPPM(screenshotDir + "/05_solar_deagle.ppm", windowW, windowH);
+
+        // 5b. The two large maps
+        for (MapId bigMap : {MapId::TitanForge, MapId::GlacierOutpost}) {
+            gs.selectedMap = bigMap;
+            gs.battleMode = BattleMode::FreeForAll;
+            gs.map = buildArenaMap(gs.selectedMap);
+            renderer.uploadMap(gs.map);
+            initMatch(gs);
+            gs.screen = GameScreen::Playing;
+            gs.introTimer = 0.0f;
+            gs.player.pos = (bigMap == MapId::TitanForge) ? Vec3{-27.0f, 0.0f, -27.0f} : Vec3{-26.0f, 0.0f, 30.0f};
+            gs.player.yaw = (bigMap == MapId::TitanForge) ? std::atan2(27.0f, -27.0f) : std::atan2(26.0f, 30.0f);
+            gs.player.pitch = 0.10f;
+            gs.player.spawnProtect = 0.0f;
+            renderer.renderFrame(gs, settings, windowW, windowH, 300.0f);
+            SDL_GL_SwapWindow(window);
+            renderer.renderFrame(gs, settings, windowW, windowH, 300.0f);
+            renderer.saveScreenshotPPM(screenshotDir + (bigMap == MapId::TitanForge ? "/05b_titan_forge.ppm" : "/05c_glacier.ppm"), windowW, windowH);
+        }
 
         // 6. Crucible 1v1 + Remodeled Rift Katana + TAB Scoreboard with Badges!
         gs.selectedMap = MapId::CrucibleDuel;
@@ -1324,6 +1480,40 @@ int main(int argc, char** argv) {
         gs.screen = GameScreen::Title;
         gs.difficulty = BotDifficulty::Regular;
         shot("10_title");
+        // Results screen with the map vote
+        gs.battleMode = BattleMode::FreeForAll;
+        gs.screen = GameScreen::MatchOver;
+        gs.netRole = NetRole::Host;
+        gs.voteActive = true;
+        gs.voteNum = 3;
+        gs.voteMaps[0] = static_cast<int>(MapId::Foundry);
+        gs.voteMaps[1] = static_cast<int>(MapId::TitanForge);
+        gs.voteMaps[2] = static_cast<int>(MapId::GlacierOutpost);
+        gs.voteCounts[0] = 1; gs.voteCounts[1] = 2; gs.voteCounts[2] = 0;
+        gs.voteTimer = 14.0f;
+        gs.myVote = 1;
+        shot("11_map_vote");
+        gs.voteActive = false;
+        // HUD: low health while regenerating
+        gs.screen = GameScreen::Playing;
+        gs.netRole = NetRole::Offline;
+        gs.player.alive = true;
+        gs.player.health = 21;
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        gs.player.health = 23;
+        renderer.renderFrame(gs, settings, windowW, windowH, 240.0f);
+        renderer.saveScreenshotPPM(screenshotDir + "/12_low_health_regen.ppm", windowW, windowH);
+        // Effects tab and two of the looks
+        gs.player.health = 100;
+        gs.screen = GameScreen::Options;
+        gs.optionsTab = 5;
+        shot("13_options_effects");
+        gs.screen = GameScreen::Playing;
+        settings.toonOutline = true; settings.colorLook = 1;
+        shot("14_fx_toon_cinematic");
+        settings.toonOutline = false; settings.colorLook = 5; settings.scanlines = 2;
+        shot("15_fx_retro_green");
+        settings.colorLook = 0; settings.scanlines = 0;
 
         net.shutdown();
         renderer.shutdown();
@@ -1638,6 +1828,30 @@ int main(int argc, char** argv) {
                 settings.fogMode = (settings.fogMode + 1) % 3;
                 saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
                 return;
+            case UIA_FX_PRESET: {
+                // LOW -> MEDIUM -> HIGH -> ULTRA: sets the cost-heavy video options together
+                int cur = graphicsPresetOf(settings);
+                int next = (cur < 0 || cur >= 3) ? 0 : cur + 1;
+                applyGraphicsPreset(settings, next);
+                saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+                return;
+            }
+            case UIA_FX_LOOK:       settings.colorLook = (settings.colorLook + 1) % 8; break;
+            case UIA_FX_BRIGHTNESS: settings.brightness = (settings.brightness + 1) % 7; break;
+            case UIA_FX_CONTRAST:   settings.contrast = (settings.contrast + 1) % 5; break;
+            case UIA_FX_SATURATION: settings.saturation = (settings.saturation + 1) % 5; break;
+            case UIA_FX_SCANLINES:  settings.scanlines = (settings.scanlines + 1) % 3; break;
+            case UIA_FX_VIGNETTE:   settings.vignetteFx = !settings.vignetteFx; break;
+            case UIA_FX_GRAIN:      settings.filmGrain = !settings.filmGrain; break;
+            case UIA_FX_SHARPEN:    settings.sharpen = !settings.sharpen; break;
+            case UIA_FX_CHROMA:     settings.chromaFx = !settings.chromaFx; break;
+            case UIA_FX_OUTLINE:    settings.toonOutline = !settings.toonOutline; break;
+            case UIA_FX_PIXELS:     settings.retroPixels = !settings.retroPixels; break;
+            case UIA_FX_RESET:
+                settings.colorLook = 0; settings.brightness = 2; settings.contrast = 2; settings.saturation = 2;
+                settings.scanlines = 0; settings.vignetteFx = settings.filmGrain = settings.sharpen = false;
+                settings.chromaFx = settings.toonOutline = settings.retroPixels = false;
+                break;
             case UIA_OPT_PERFHUD:
                 settings.showPerfHud = !settings.showPerfHud;
                 saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
@@ -1798,6 +2012,40 @@ int main(int argc, char** argv) {
                 if (net.role() != NetRole::Host) return;
                 gs.mutatorMode = static_cast<MutatorMode>((static_cast<int>(gs.mutatorMode) + 1) % static_cast<int>(MutatorMode::COUNT));
                 return;
+            case UIA_LOBBY_OPTS_PAGE:
+                gs.lobbyOptsPage = 1 - gs.lobbyOptsPage;
+                return;
+            case UIA_LOBBY_WEAPONS:
+                if (net.role() != NetRole::Host) return;
+                gs.weaponSet = (gs.weaponSet + 1) % WSET_COUNT;
+                return;
+            case UIA_LOBBY_TIME: {
+                if (net.role() != NetRole::Host) return;
+                static constexpr int TIMES[5] = {0, 5, 10, 15, 20};
+                int i = 0;
+                while (i < 5 && TIMES[i] != gs.timeLimitMin) ++i;
+                gs.timeLimitMin = TIMES[(i + 1) % 5];
+                return;
+            }
+            case UIA_LOBBY_REGEN:
+                if (net.role() != NetRole::Host) return;
+                gs.optRegen = !gs.optRegen;
+                return;
+            case UIA_LOBBY_POWERUPS:
+                if (net.role() != NetRole::Host) return;
+                gs.optPowerups = !gs.optPowerups;
+                return;
+            case UIA_LOBBY_MAXP:
+                if (net.role() != NetRole::Host) return;
+                gs.maxPlayers = gs.maxPlayers >= 8 ? 2 : gs.maxPlayers + 1;
+                return;
+            case UIA_LOBBY_PASSWORD:
+                if (net.role() != NetRole::Host) return;
+                startTextEdit(&gs.matchPassword, 15);
+                return;
+            case UIA_SRV_EDIT_PASSWORD:
+                startTextEdit(&gs.joinPassword, 15);
+                return;
             case UIA_LOBBY_LEAVE:
                 net.disconnect(gs);
                 gs.discoveredServers.clear();
@@ -1882,7 +2130,26 @@ int main(int argc, char** argv) {
                 setMouseCaptured(true);
                 return;
             case UIA_RESTART_MATCH:
+                if (gs.screen == GameScreen::MatchOver && gs.voteActive) {
+                    // on the results screen R / Enter votes to play again; the host pressing it again starts now
+                    if (gs.netRole != NetRole::Client && gs.myVote == 0) {
+                        int nm = updateMapVote(gs, 0.0f, true);
+                        if (nm >= 0) gs.selectedMap = static_cast<MapId>(nm);
+                        startNewMatch(gs.netRole == NetRole::Host);
+                        return;
+                    }
+                    gs.myVote = 0;
+                    if (gs.netRole != NetRole::Client && gs.player.id >= 0 && gs.player.id < 8) gs.fighterVote[gs.player.id] = 0;
+                    return;
+                }
                 if (gs.netRole != NetRole::Client) {
+                    startNewMatch(gs.netRole == NetRole::Host);
+                }
+                return;
+            case UIA_VOTE_START_NOW:
+                if (gs.netRole != NetRole::Client && gs.voteActive) {
+                    int nm = updateMapVote(gs, 0.0f, true);
+                    if (nm >= 0) gs.selectedMap = static_cast<MapId>(nm);
                     startNewMatch(gs.netRole == NetRole::Host);
                 }
                 return;
@@ -1898,8 +2165,22 @@ int main(int argc, char** argv) {
                 break;
         }
 
+        if (action >= UIA_VOTE_BASE && action <= UIA_VOTE_BASE_END) {
+            int choice = action - UIA_VOTE_BASE;
+            if (gs.voteActive && choice < gs.voteNum) {
+                gs.myVote = choice;
+                if (gs.netRole != NetRole::Client && gs.player.id >= 0 && gs.player.id < 8) gs.fighterVote[gs.player.id] = choice;
+            }
+            return;
+        }
+
+        if (action >= UIA_FX_LOOK && action <= UIA_FX_RESET) {
+            saveProfileAndSettings(gs.playerProfile, gs.profileStats, settings);
+            return;
+        }
+
         // Dynamic range actions: Options tabs / key binds, Customize tabs/swatches & Server rows
-        if (action >= UIA_OPT_TAB_BASE && action < UIA_OPT_TAB_BASE + 5) {
+        if (action >= UIA_OPT_TAB_BASE && action < UIA_OPT_TAB_BASE + 6) {
             gs.optionsTab = action - UIA_OPT_TAB_BASE;
             gs.rebindingAction = -1;
             return;
@@ -2059,7 +2340,7 @@ int main(int argc, char** argv) {
                 startNewMatch(net.role() == NetRole::Host);
                 gs.pushChat("ADMIN", std::string("MAP CHANGED TO ") + mapDisplayName(gs.selectedMap), {0.35f, 1.0f, 0.7f});
             } else {
-                gs.pushChat("ADMIN", "MAP 0-8 (0:FOUNDRY 1:SKY 2:CRYO 3:TEMPLE 4:DOCK 5:BASTIONS 6:REACTOR 7:CRUCIBLE 8:CANYON)", {1.0f, 0.6f, 0.3f});
+                gs.pushChat("ADMIN", "MAP 0-10 (0:FOUNDRY 1:SKY 2:CRYO 3:TEMPLE 4:DOCK 5:BASTIONS 6:REACTOR 7:CRUCIBLE 8:CANYON 9:TITAN 10:GLACIER)", {1.0f, 0.6f, 0.3f});
             }
         } else if (cmd == "/MODE") {
             if (arg == "FFA") gs.battleMode = BattleMode::FreeForAll;
@@ -2068,6 +2349,7 @@ int main(int argc, char** argv) {
             else if (arg == "ICTF" || arg == "INSTAGIBCTF") gs.battleMode = BattleMode::InstagibCTF;
             else if (arg == "GG" || arg == "GUNGAME") gs.battleMode = BattleMode::GunGame;
             else if (arg == "LMS") gs.battleMode = BattleMode::LastManStanding;
+            else if (arg == "HS" || arg == "HEADSHOTS") gs.battleMode = BattleMode::HeadshotsOnly;
             else if (arg == "TOUR") gs.battleMode = BattleMode::ArenaTour;
             else if (arg == "1VBOTS") gs.battleMode = BattleMode::VsTeamBots;
             else {
@@ -2380,6 +2662,7 @@ int main(int argc, char** argv) {
                     else if (key == SDLK_q) triggerAction(UIA_BACK_TITLE);
                 } else if (gs.screen == GameScreen::MatchOver) {
                     if (key == SDLK_r || key == SDLK_RETURN || key == SDLK_SPACE) triggerAction(UIA_RESTART_MATCH);
+                    else if (key == SDLK_1 || key == SDLK_2 || key == SDLK_3) triggerAction(UIA_VOTE_BASE + (key - SDLK_1));
                     else if (key == SDLK_ESCAPE) triggerAction(UIA_BACK_TITLE);
                 }
             }
@@ -2616,6 +2899,18 @@ int main(int argc, char** argv) {
                     gs.map = buildArenaMap(gs.selectedMap);
                     renderer.uploadMap(gs.map);
                 }
+            }
+        }
+
+        // Map vote on the results screen (the host / offline game decides; clients only send their choice)
+        if (gs.screen == GameScreen::MatchOver && gs.voteActive && net.role() != NetRole::Client) {
+            int nm = updateMapVote(gs, dt);
+            if (nm >= 0) {
+                gs.selectedMap = static_cast<MapId>(nm);
+                if (nm != static_cast<int>(gs.map.id)) {
+                    gs.pushChat("VOTE", std::string("NEXT MAP: ") + mapDisplayName(gs.selectedMap), {1.0f, 0.86f, 0.3f});
+                }
+                startNewMatch(net.role() == NetRole::Host);
             }
         }
 

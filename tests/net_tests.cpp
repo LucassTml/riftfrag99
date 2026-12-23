@@ -113,13 +113,14 @@ struct RawPeer {
         out.resize(static_cast<size_t>(n));
         return true;
     }
-    void join(const std::string& name) {
+    void join(const std::string& name, const std::string& password = "") {
         Bytes b = packet(JOIN_REQ);
         putText(b, NET_PROTOCOL_VERSION, 12);
         putText(b, name, 16);
         b.insert(b.end(), 8, 0);  // looks
         put<uint64_t>(b, 0);      // skins
         b.push_back(1);
+        putText(b, password, 16);
         send(b);
     }
     void sendSteps(int count, uint16_t buttons = 0) {
@@ -202,6 +203,9 @@ struct Host {
     }
 };
 
+// Ticks for the slow-motion final moment to play out and the results to arrive
+constexpr int ENDING = static_cast<int>(FINAL_SLOWMO_SEC / FIXED_SIM_DT) + 60;
+
 // Host and one real client, side by side
 struct Pair {
     Host host;
@@ -235,6 +239,7 @@ struct Pair {
             b.isSpectator = false;
             b.health = 1;
             b.armor = 0;
+            b.spawnProtect = 0.0f;
             Projectile p;
             p.ownerId = me->id;
             p.type = WeaponType::Rocket;
@@ -382,7 +387,7 @@ void lms() {
     for (int t = 0; t < 10; ++t) { host.tick(); nap(1); }
     check(host.gs.screen == GameScreen::Playing, "match is running with two players");
     p.leave();
-    for (int t = 0; t < 60 && host.gs.screen == GameScreen::Playing; ++t) { host.tick(); nap(1); }
+    for (int t = 0; t < 400 && host.gs.screen == GameScreen::Playing; ++t) { host.tick(); nap(1); }
     check(host.gs.screen == GameScreen::MatchOver && host.gs.playerWon, "the last player left wins when the other quits");
 
     Host solo(28018, BattleMode::LastManStanding, 0);
@@ -410,7 +415,7 @@ void xp() {
     g.run(30);
     check(g.gs.profileStats.totalMatches == 0, "nothing is recorded before the match ends");
     g.friendKillsBot();
-    g.run(60);
+    g.run(ENDING);
     const ProfileStats& st = g.gs.profileStats;
     std::printf("[NET]      friend: matches=%d wins=%d kills=%d level=%d xp=%d rocketKills=%d\n", st.totalMatches,
                 st.totalWins, st.totalKills, st.level, st.xp, st.weaponKills[0] + st.weaponKills[2]);
@@ -424,7 +429,7 @@ void xp() {
     g.host.gs.fragLimit = 1;
     g.run(30);
     g.friendKillsBot();
-    g.run(60);
+    g.run(ENDING);
     check(st.totalMatches == 2 && st.totalKills == 3, "so does the rematch");
 }
 
@@ -437,7 +442,7 @@ void ctf() {
     g.run(5);
     check(g.host.gs.flags[1 - own].carrierId == g.host.human()->id, "friend picked up the flag");
     g.host.human()->pos = g.host.gs.flags[own].homePos;
-    g.run(60);
+    g.run(ENDING);
     const ProfileStats& st = g.gs.profileStats;
     int weapons = 0;
     for (int k : st.weaponKills) weapons += k;

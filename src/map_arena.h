@@ -26,6 +26,11 @@ ArenaMap buildTwinBastionsArena();
 ArenaMap buildReactorRiftCTFArena();
 ArenaMap buildCrucibleDuelArena();
 ArenaMap buildSolarCanyonArena();
+ArenaMap buildTitanForgeArena();
+ArenaMap buildGlacierOutpostArena();
+
+// Generates bot routes over every walkable surface (used by the newer maps)
+void autoBuildNav(ArenaMap& map, float spacing);
 
 RayHit raycastMap(const ArenaMap& map, const Vec3& origin, const Vec3& dir, float maxDist);
 bool hasLineOfSight(const ArenaMap& map, const Vec3& a, const Vec3& b);

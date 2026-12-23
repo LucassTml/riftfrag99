@@ -57,9 +57,21 @@ jobs:
             -DRF_VERSION=\"ci\" -o riftfrag.exe -static -mwindows \
             $(sdl2-config --static-libs) -lopengl32 -lws2_32 &
           game=$!
-          for t in unit_tests net_tests soak; do
-            g++ -std=c++20 -O2 -Wall -Wextra -Isrc $core tests/$t.cpp -o $t.exe -static -lws2_32 || exit 1
-          done
+          for c in $core; do g++ -std=c++20 -O2 -Wall -Wextra -Isrc -c $c -o $(basename $c .cpp).o & done
           wait $game
+          wait
+          for t in unit_tests net_tests soak; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Isrc map_arena.o physics.o bot_ai.o net.o tests/$t.cpp -o $t.exe -static -lws2_32 &
+          done
+          wait
+          ls unit_tests.exe net_tests.exe soak.exe
       - run: ./riftfrag.exe --smoke-test
-      - run: ./unit_tests.exe && ./net_tests.exe && ./soak.exe -1 20
+      - name: Tests, side by side
+        run: |
+          pids=""
+          ./unit_tests.exe & pids="$pids $!"
+          ./net_tests.exe & pids="$pids $!"
+          for m in 0 1 2; do
+            ( for i in $m $((m+3)) $((m+6)) $((m+9)); do [ $i -gt 10 ] || ./soak.exe $i 20 || exit 1; done ) & pids="$pids $!"
+          done
+          for p in $pids; do wait $p || exit 1; done
