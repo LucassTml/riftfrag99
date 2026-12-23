@@ -21,7 +21,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libgl1-mesa-dev
       - run: make -j$(nproc) all tests
       - run: ./riftfrag --smoke-test
-      - run: make check
+      - run: make -j$(nproc) check
       - name: Dedicated server starts, and refuses bad options
         run: |
           timeout --preserve-status 5 ./riftfrag --dedicated --mode lms --bots 4 --port 28100 | tee server.txt
@@ -35,7 +35,7 @@ jobs:
       - name: Tests with AddressSanitizer and UBSan
         run: |
           make -j$(nproc) tests CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
-          make check CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          make -j$(nproc) check CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 
   windows:
     runs-on: windows-latest

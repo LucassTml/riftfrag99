@@ -82,4 +82,4 @@ Everyone needs the same game version. If friends can't connect, the host should 
 
 Linux: install SDL2 and OpenGL headers (`libsdl2-dev libgl1-mesa-dev`), then `make`. Windows: `build_windows.bat` with MSYS2.
 
-`make check` runs the tests, which need no window or SDL: join codes and saves, multiplayer over loopback (including cheating and broken peers), and bot matches in every mode on every map.
+`make -j4 check` runs the tests, which need no window or SDL: join codes and saves, multiplayer over loopback (including cheating and broken peers), and bot matches in every mode on every map.

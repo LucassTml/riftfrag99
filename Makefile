@@ -29,15 +29,22 @@ tests/%: tests/%.o $(CORE)
 
 tests: $(TESTS)
 
-check: $(TESTS)
+# One target per network test and per map, so "make -j check" runs them side by side
+NET_CHECKS := $(addprefix check-net-,speed hiccup botcap names rejoin spectate lms chat xp ctf fuzzhost fuzzclient)
+SOAK_CHECKS := $(addprefix check-soak-,0 1 2 3 4 5 6 7 8)
+
+check: check-unit $(NET_CHECKS) $(SOAK_CHECKS)
+check-unit: tests/unit_tests
 	./tests/unit_tests
-	./tests/net_tests
-	./tests/soak -1 20
+$(NET_CHECKS): check-net-%: tests/net_tests
+	./tests/net_tests $*
+$(SOAK_CHECKS): check-soak-%: tests/soak
+	./tests/soak $* 20
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) $(TESTS) tests/*.o tests/*.d
 
 -include $(OBJS:.o=.d) $(wildcard tests/*.d)
 
-.PHONY: all tests check clean
+.PHONY: all tests check check-unit $(NET_CHECKS) $(SOAK_CHECKS) clean
 .SECONDARY:
