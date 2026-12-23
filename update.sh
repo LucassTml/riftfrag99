@@ -4,7 +4,8 @@
 #   - release zip    -> downloads the latest GitHub Release (Linux zip) and replaces the game files
 set -euo pipefail
 cd "$(dirname "$0")"
-REPO="LucassTml/riftfrag99"
+# Release zips carry a REPO file, so a fork updates from its own releases
+REPO="$(cat REPO 2>/dev/null || echo LucassTml/riftfrag99)"
 
 echo "=== RIFTFRAG '99 SAFE UPDATER ==="
 

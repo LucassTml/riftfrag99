@@ -16,7 +16,9 @@ fi
 
 echo "Starting RIFTFRAG '99 24/7 Dedicated Server (auto-restarts on crash)..."
 while true; do
-  ./riftfrag --dedicated "$@" || true
+  code=0
+  ./riftfrag --dedicated "$@" || code=$?
+  [[ $code -eq 2 ]] && exit 2 # wrong options: restarting would not help
   echo "[24/7 SERVER] Process exited — restarting in 3 seconds (Ctrl+C to stop)..."
   sleep 3
 done

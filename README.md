@@ -65,6 +65,24 @@ After a match everyone votes for the next map (or plays the same one again) and 
 
 To use a password, the host sets it under **MORE OPTIONS** in the lobby, and friends type it in the **PASSWORD** box on the server screen before joining.
 
+Playing on a friend's server counts for your level, skins and match history too.
+
 Everyone needs the same game version. If friends can't connect, the host should run `allow_firewall_windows.bat` or `open_firewall_linux.sh`.
 
 ![Customizing your fighter in the Armory](docs/screenshots/armory.jpg)
+
+## Run a server
+
+`./riftfrag --dedicated` hosts without a window and rotates the maps. `--help` with it lists every option:
+
+```bash
+./riftfrag --dedicated --mode tdm --bots 4 --difficulty 4 --name "FRIDAY NIGHT"
+```
+
+`host_24_7_server.sh` restarts it if it ever stops, and `riftfrag-server.service` runs it with systemd.
+
+## Build and test
+
+Linux: install SDL2 and OpenGL headers (`libsdl2-dev libgl1-mesa-dev`), then `make`. Windows: `build_windows.bat` with MSYS2.
+
+`make -j4 check` runs the tests, which need no window or SDL: join codes and saves, multiplayer over loopback (including cheating and broken peers), and bot matches in every mode on every map.

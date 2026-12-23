@@ -6,6 +6,7 @@
 #include "audio.h"
 #include "net.h"
 #include "renderer.h"
+#include "safe_file.h"
 
 #include <SDL2/SDL.h>
 #include <cctype>
@@ -91,8 +92,7 @@ std::string bindCodeName(int code) {
 }
 
 void saveProfileAndSettings(const CharacterConfig& cfg, const ProfileStats& st, const RenderSettings& rs) {
-    std::ofstream out(PROFILE_FILE);
-    if (!out) return;
+    std::ostringstream out;
     out << "callsign=" << cfg.callsign << "\n";
     out << "chassis=" << cfg.chassisStyle << "\n";
     out << "visor=" << cfg.visorStyle << "\n";
@@ -172,6 +172,7 @@ void saveProfileAndSettings(const CharacterConfig& cfg, const ProfileStats& st, 
     out << "xhGap=" << rs.crosshair.gap << "\n";
     out << "xhColor=" << rs.crosshair.colorIdx << "\n";
     out << "xhDot=" << (rs.crosshair.centerDot ? 1 : 0) << "\n";
+    if (!writeFileSafely(PROFILE_FILE, out.str())) std::fprintf(stderr, "Could not save %s\n", PROFILE_FILE);
 }
 
 void loadProfileAndSettings(CharacterConfig& cfg, ProfileStats& st, RenderSettings& rs) {
@@ -290,8 +291,9 @@ void saveFavoriteServer(const std::string& ip, uint16_t port) {
     }
     lines.push_back(entry);
     if (lines.size() > 8) lines.erase(lines.begin());
-    std::ofstream out(SERVERS_FILE);
-    for (const auto& l : lines) out << l << "\n";
+    std::string content;
+    for (const auto& l : lines) content += l + "\n";
+    writeFileSafely(SERVERS_FILE, content);
 }
 
 void loadSavedServers(GameState& gs) {
@@ -364,7 +366,11 @@ try {
   }
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   S "READY|$tag"
-} catch { S ("ERROR|"+$_.Exception.Message) }
+} catch {
+  $msg=$_.Exception.Message
+  if($old -and (Test-Path $old)){ Copy-Item $old $exe -Force -ErrorAction SilentlyContinue }
+  S ("ERROR|"+$msg)
+}
 )PS";
 
 #endif
@@ -527,54 +533,109 @@ bool pollUpdate(GameState& gs, float dt) {
 // ============================================================================
 // 24/7 Headless Dedicated Server Mode (--dedicated)
 // ============================================================================
+int dedicatedUsage(const std::string& problem) {
+    if (!problem.empty()) std::fprintf(stderr, "[DEDICATED] %s\n\n", problem.c_str());
+    std::printf("riftfrag --dedicated [options]\n"
+                "  --port N         UDP port (27960)\n"
+                "  --name TEXT      server name\n"
+                "  --mode M         ffa, tdm, ctf, ictf, gungame, lms, headshots, coop (ffa)\n"
+                "  --map 0-10       first map; players vote for the next one\n"
+                "  --bots 0-5       bots; they make room for players (3)\n"
+                "  --difficulty 0-6 bot skill, practice to nightmare (3)\n"
+                "  --fraglimit N    3-50 (15)\n"
+                "  --caplimit N     flag captures to win, 1-15 (3)\n"
+                "  --timelimit N    minutes per match, 0-60; 0 is no limit (0)\n"
+                "  --password TEXT  needed to join, up to 15 characters\n"
+                "  --mutator 0-5    off, rift surge, low gravity, instagib, hyper speed, vampiric\n"
+                "  --playit         open a playit.gg tunnel\n");
+    return problem.empty() ? 0 : 2;
+}
+
 int runDedicatedServer(int argc, char** argv) {
     uint16_t port = 27960;
     int mapIdx = 0;
     int botFill = 3;
     int fragLim = 15;
     int ctfLim = 3;
+    int difficulty = static_cast<int>(BotDifficulty::Regular);
+    int timeLimit = 0;
+    std::string password;
     BattleMode mode = BattleMode::FreeForAll;
     MutatorMode mut = MutatorMode::Off;
     std::string srvName = "RIFTFRAG 24/7 DEDICATED";
     bool withPlayit = false;
 
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) port = static_cast<uint16_t>(std::atoi(argv[++i]));
-        else if (std::strcmp(argv[i], "--map") == 0 && i + 1 < argc) mapIdx = std::atoi(argv[++i]) % static_cast<int>(MapId::COUNT);
-        else if (std::strcmp(argv[i], "--bots") == 0 && i + 1 < argc) botFill = std::clamp(std::atoi(argv[++i]), 0, 5);
-        else if (std::strcmp(argv[i], "--fraglimit") == 0 && i + 1 < argc) fragLim = std::clamp(std::atoi(argv[++i]), 3, 50);
-        else if (std::strcmp(argv[i], "--name") == 0 && i + 1 < argc) srvName = argv[++i];
-        else if (std::strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
-            std::string m = argv[++i];
-            if (m == "ctf") mode = BattleMode::CaptureTheFlag;
-            else if (m == "coop" || m == "1vbots") mode = BattleMode::VsTeamBots;
-            else mode = BattleMode::FreeForAll;
-        } else if (std::strcmp(argv[i], "--mutator") == 0 && i + 1 < argc) {
-            mut = static_cast<MutatorMode>(std::clamp(std::atoi(argv[++i]), 0, static_cast<int>(MutatorMode::COUNT) - 1));
-        } else if (std::strcmp(argv[i], "--playit") == 0) {
-            withPlayit = true;
+        const std::string opt = argv[i];
+        if (opt == "--dedicated") continue;
+        if (opt == "--playit") { withPlayit = true; continue; }
+        if (opt == "--help" || i + 1 >= argc) return dedicatedUsage(opt == "--help" ? "" : opt + " needs a value");
+        const std::string val = argv[++i];
+        const int num = std::atoi(val.c_str());
+        if (opt == "--port") {
+            if (num < 1 || num > 65535) return dedicatedUsage("--port must be 1-65535");
+            port = static_cast<uint16_t>(num);
+        } else if (opt == "--map") {
+            if (num < 0 || num >= static_cast<int>(MapId::COUNT)) return dedicatedUsage("--map must be 0-10");
+            mapIdx = num;
         }
+        else if (opt == "--bots") botFill = std::clamp(num, 0, 5);
+        else if (opt == "--fraglimit") fragLim = std::clamp(num, 3, 50);
+        else if (opt == "--caplimit") ctfLim = std::clamp(num, 1, 15);
+        else if (opt == "--difficulty") difficulty = std::clamp(num, 0, static_cast<int>(BotDifficulty::COUNT) - 1);
+        else if (opt == "--timelimit") timeLimit = std::clamp(num, 0, 60);
+        else if (opt == "--password") {
+            if (val.size() > 15) return dedicatedUsage("--password can have up to 15 characters");
+            password = val;
+        }
+        else if (opt == "--name") srvName = val;
+        else if (opt == "--mutator") mut = static_cast<MutatorMode>(std::clamp(num, 0, static_cast<int>(MutatorMode::COUNT) - 1));
+        else if (opt == "--mode") {
+            if (val == "ffa") mode = BattleMode::FreeForAll;
+            else if (val == "tdm") mode = BattleMode::TeamDeathmatch;
+            else if (val == "ctf") mode = BattleMode::CaptureTheFlag;
+            else if (val == "ictf") mode = BattleMode::InstagibCTF;
+            else if (val == "gg" || val == "gungame") mode = BattleMode::GunGame;
+            else if (val == "lms") mode = BattleMode::LastManStanding;
+            else if (val == "hs" || val == "headshots") mode = BattleMode::HeadshotsOnly;
+            else if (val == "coop" || val == "1vbots") mode = BattleMode::VsTeamBots;
+            else return dedicatedUsage("unknown --mode " + val);
+        }
+        else return dedicatedUsage("unknown option " + opt);
     }
+
+    // The two base maps: CTF modes play only those, free-for-all and co-op turn into CTF there
+    auto modeOn = [&](MapId m) {
+        const bool switches = mode == BattleMode::FreeForAll || mode == BattleMode::VsTeamBots;
+        return isCtfOnlyMap(m) && switches ? BattleMode::CaptureTheFlag : mode;
+    };
+    auto fitsMode = [&](int m) { return !isCtfMode(mode) || isCtfOnlyMap(static_cast<MapId>(m)); };
+    while (!fitsMode(mapIdx)) mapIdx = (mapIdx + 1) % static_cast<int>(MapId::COUNT);
 
     std::signal(SIGINT, handleSigInt);
     std::signal(SIGTERM, handleSigInt);
 
     GameState gs;
     gs.selectedMap = static_cast<MapId>(mapIdx);
-    gs.battleMode = mode;
+    gs.battleMode = modeOn(gs.selectedMap);
+    gs.difficulty = static_cast<BotDifficulty>(difficulty);
+    gs.timeLimitMin = timeLimit;
+    gs.matchPassword = password;
     gs.mutatorMode = mut;
     gs.botCount = botFill;
     gs.fragLimit = fragLim;
     gs.ctfCaptureLimit = ctfLim;
     gs.playerProfile.callsign = "SERVER_HOST";
     gs.map = buildArenaMap(gs.selectedMap);
-    initMatch(gs);
-    for (auto& br : gs.botBrains) resetBotBrain(br);
-    // Keep server spectator/dummy host parked safely out of combat
-    gs.player.alive = false;
-    gs.player.respawnTimer = 999999.0f;
-    gs.screen = GameScreen::Playing;
-    gs.introTimer = 0.0f;
+    // Nobody sits at the server: its own fighter only spectates, so it never counts for teams or survivors
+    auto beginMatch = [&]() {
+        initMatch(gs);
+        for (auto& br : gs.botBrains) resetBotBrain(br);
+        setSpectator(gs, gs.player, true);
+        gs.screen = GameScreen::Playing;
+        gs.introTimer = 0.0f;
+    };
+    beginMatch();
 
     NetManager net;
     if (!net.initSockets() || !net.startHost(gs, port, srvName)) {
@@ -616,30 +677,20 @@ int runDedicatedServer(int argc, char** argv) {
             // Players vote for the next map; with no votes the server moves on to a new map
             int voted = gs.voteActive ? updateMapVote(gs, dt) : -1;
             if (!gs.voteActive && voted < 0 && intermissionTimer >= 6.0f) {
-                voted = (static_cast<int>(gs.selectedMap) + 1) % static_cast<int>(MapId::COUNT);
+                voted = static_cast<int>(gs.selectedMap);
+                do voted = (voted + 1) % static_cast<int>(MapId::COUNT); while (!fitsMode(voted));
             }
             if (voted >= 0) {
                 intermissionTimer = 0.0f;
                 gs.selectedMap = static_cast<MapId>(voted);
-                if (isCtfOnlyMap(gs.selectedMap)) {
-                    if (!isCtfMode(gs.battleMode)) gs.battleMode = BattleMode::CaptureTheFlag;
-                } else {
-                    gs.battleMode = mode;
-                }
+                gs.battleMode = modeOn(gs.selectedMap);
                 gs.map = buildArenaMap(gs.selectedMap);
-                initMatch(gs);
-                for (auto& br : gs.botBrains) resetBotBrain(br);
-                gs.player.alive = false;
-                gs.player.respawnTimer = 999999.0f;
-                gs.screen = GameScreen::Playing;
-                gs.introTimer = 0.0f;
+                beginMatch();
                 std::printf("[DEDICATED] Next map (vote): %s (%s)\n",
                             mapDisplayName(gs.selectedMap), battleModeName(gs.battleMode));
                 std::fflush(stdout);
             }
         } else {
-            gs.player.alive = false;
-            gs.player.respawnTimer = 999999.0f;
             auto otherInputs = updateAllBotsAI(gs, dt);
             net.hostPreSim(gs, otherInputs, dt);
             PlayerInput hostEmpty{};
@@ -1136,7 +1187,7 @@ int main(int argc, char** argv) {
     uint32_t winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
 
     SDL_Window* window = SDL_CreateWindow(
-        "RIFTFRAG '99 V4  //  PS2 ONLINE ARENA & CTF",
+        "RIFTFRAG '99  //  " RF_VERSION,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         windowW, windowH, winFlags
     );
@@ -1515,6 +1566,7 @@ int main(int argc, char** argv) {
             gs.selectedMap = static_cast<MapId>(gs.tourRound);   // Foundry .. Neon Dockyard
             gs.fragLimit = TOUR_FRAG_LIMIT;
         }
+        if (isCtfMode(gs.battleMode) && !isCtfOnlyMap(gs.selectedMap)) gs.selectedMap = MapId::TwinBastions;
         if (gs.map.id != gs.selectedMap) {
             gs.map = buildArenaMap(gs.selectedMap);
             renderer.uploadMap(gs.map);
@@ -1931,19 +1983,18 @@ int main(int argc, char** argv) {
                 return;
             case UIA_LOBBY_SPECTATE:
             case UIA_TOGGLE_SPECTATE:
-                gs.player.isSpectator = !gs.player.isSpectator;
+                if (!setSpectator(gs, gs.player, !gs.player.isSpectator)) {
+                    gs.pushFeed("ELIMINATED - YOU ARE BACK NEXT MATCH", {1.0f, 0.45f, 0.35f});
+                    return;
+                }
                 if (gs.player.isSpectator) {
-                    gs.player.alive = false;
                     gs.specPos = gs.player.eyePos() + Vec3{0.0f, 3.0f, 0.0f};
                     gs.specYaw = gs.player.yaw;
                     gs.specPitch = gs.player.pitch;
                     gs.spectateTargetId = -1;
                     gs.pushFeed("ENTERED SPECTATOR MODE (LMB: NEXT | RMB: FREE/FOLLOW)", {0.4f, 0.9f, 1.0f});
-                } else {
-                    if (gs.screen == GameScreen::Playing || gs.screen == GameScreen::Paused) {
-                        respawnFighter(gs, gs.player);
-                        gs.pushFeed("EXITED SPECTATOR MODE", {0.4f, 1.0f, 0.6f});
-                    }
+                } else if (gs.screen == GameScreen::Playing || gs.screen == GameScreen::Paused) {
+                    gs.pushFeed("BACK IN THE MATCH - RESPAWNING...", {0.4f, 1.0f, 0.6f});
                 }
                 return;
             case UIA_LOBBY_DIFF:

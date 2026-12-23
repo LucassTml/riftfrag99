@@ -595,6 +595,8 @@ constexpr float SPAWN_PROTECT_SEC = 2.0f;
 constexpr int TOUR_ROUNDS = 5;
 constexpr int TOUR_FRAG_LIMIT = 15;
 constexpr int LMS_START_LIVES = 3;
+constexpr int MAX_FIGHTERS = 8; // humans + bots in one match (what a network snapshot can carry)
+constexpr float SPECTATE_RETURN_DELAY = 2.2f; // same wait as a death, so spectating is never a free heal
 
 inline bool isTeamMode(BattleMode m) {
     return m == BattleMode::CaptureTheFlag || m == BattleMode::TeamDeathmatch || m == BattleMode::InstagibCTF;
@@ -1712,6 +1714,7 @@ struct GameState {
     float mutatorTimer = 0.0f;
     bool firstBloodDone = false;
     bool matchPointAnnounced = false;
+    int lmsMostFighters = 0; // Last Man Standing: most fighters seen in play at once this match
     float musicIntensity = 0.0f;
 
     // Chat & Options UI state

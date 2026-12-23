@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libgl1-mesa-dev
+      - run: make -j$(nproc) all tests
+      - run: ./riftfrag --smoke-test
+      - run: make -j$(nproc) check
+      - name: Dedicated server starts, and refuses bad options
+        run: |
+          timeout --preserve-status 5 ./riftfrag --dedicated --mode lms --bots 4 --port 28100 | tee server.txt
+          grep -q "LIVE on UDP 28100" server.txt
+          code=0; ./riftfrag --dedicated --map -1 || code=$?; test "$code" = 2
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests with AddressSanitizer and UBSan
+        run: |
+          make -j$(nproc) tests CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          make -j$(nproc) check CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2
+      - name: Build game and tests
+        run: |
+          core="src/map_arena.cpp src/physics.cpp src/bot_ai.cpp src/net.cpp"
+          g++ -std=c++20 -O2 -Wall -Wextra -Isrc $(sdl2-config --cflags) $core \
+            src/main.cpp src/textures.cpp src/audio.cpp src/renderer.cpp \
+            -DRF_VERSION=\"ci\" -o riftfrag.exe -static -mwindows \
+            $(sdl2-config --static-libs) -lopengl32 -lws2_32 &
+          game=$!
+          for c in $core; do g++ -std=c++20 -O2 -Wall -Wextra -Isrc -c $c -o $(basename $c .cpp).o & done
+          wait $game
+          wait
+          for t in unit_tests net_tests soak; do
+            g++ -std=c++20 -O2 -Wall -Wextra -Isrc map_arena.o physics.o bot_ai.o net.o tests/$t.cpp -o $t.exe -static -lws2_32 &
+          done
+          wait
+          ls unit_tests.exe net_tests.exe soak.exe
+      - run: ./riftfrag.exe --smoke-test
+      - name: Tests, side by side
+        run: |
+          pids=""
+          ./unit_tests.exe & pids="$pids $!"
+          ./net_tests.exe & pids="$pids $!"
+          for m in 0 1 2; do
+            ( for i in $m $((m+3)) $((m+6)) $((m+9)); do [ $i -gt 10 ] || ./soak.exe $i 20 || exit 1; done ) & pids="$pids $!"
+          done
+          for p in $pids; do wait $p || exit 1; done

@@ -717,34 +717,26 @@ void finishMatch(GameState& gs, bool playerWon, const std::string& winnerName,
         gs.pushSound(SoundId::AnnounceDefeat, 1.0f, 1.0f, 0.0f);
     }
 
-    // Commit match results to persistent player ProfileStats & XP leveling
-    gs.profileStats.totalKills += gs.player.frags;
-    gs.profileStats.totalDeaths += gs.player.deaths;
-    gs.profileStats.totalMatches += 1;
-    if (playerWon) {
-        gs.profileStats.totalWins += 1;
-    }
-    gs.profileStats.totalFlagCaptures += gs.player.flagCaptures;
-    if (gs.player.killStreak > gs.profileStats.bestKillStreak) {
-        gs.profileStats.bestKillStreak = gs.player.killStreak;
-    }
-    gs.profileStats.totalMedals += gs.player.medalsEarned;
+    recordMatchResult(gs, playerWon);
+}
 
-    MatchHistoryEntry entry;
-    entry.frags = gs.player.frags;
-    entry.deaths = gs.player.deaths;
-    entry.xpEarned = gs.player.xpEarnedMatch;
-    entry.won = playerWon ? 1 : 0;
-    gs.profileStats.history.push_back(entry);
-    while (gs.profileStats.history.size() > 12) {
-        gs.profileStats.history.erase(gs.profileStats.history.begin());
-    }
-
-    gs.leveledUpThisMatch = gs.profileStats.addXP(gs.player.xpEarnedMatch);
-    if (gs.leveledUpThisMatch) {
-        gs.pushFeed("LEVEL UP! LV." + std::to_string(gs.profileStats.level) + " " +
-                    std::string(rankTitleForLevel(gs.profileStats.level)),
-                    {1.0f, 0.88f, 0.22f});
+// Last Man Standing is normally decided by the final elimination. This covers the other way to end up
+// alone: everyone else disconnected, was kicked or went to spectate.
+void finishLmsIfAlone(GameState& gs) {
+    if (gs.battleMode != BattleMode::LastManStanding || gs.screen != GameScreen::Playing) return;
+    int remaining = 0;
+    const Fighter* survivor = nullptr;
+    forEachFighter(gs, [&](const Fighter& f) {
+        if (f.isSpectator) return;
+        ++remaining;
+        survivor = &f;
+    });
+    gs.lmsMostFighters = std::max(gs.lmsMostFighters, remaining);
+    if (gs.lmsMostFighters < 2 || remaining > 1) return;
+    if (survivor) {
+        finishMatch(gs, isLocalPlayer(gs, *survivor), survivor->name, survivor->accentColor, survivor);
+    } else {
+        finishMatch(gs, false, "NOBODY", {0.70f, 0.75f, 0.85f});
     }
 }
 
@@ -4853,6 +4845,56 @@ void predictWeaponSwitch(GameState& gs, Fighter& f, const PlayerInput& in) {
     handleWeaponSwitch(gs, f, in);
 }
 
+bool setSpectator(GameState& gs, Fighter& f, bool on) {
+    if (f.isSpectator == on) return true;
+    if (!on && gs.battleMode == BattleMode::LastManStanding && f.livesLeft <= 0) return false;
+    f.isSpectator = on;
+    f.alive = false;
+    if (on) {
+        for (auto& flag : gs.flags) {
+            if (flag.carrierId == f.id) {
+                flag.carrierId = -1;
+                flag.dropReturnTimer = 20.0f;
+            }
+        }
+    } else {
+        f.respawnTimer = SPECTATE_RETURN_DELAY;
+    }
+    return true;
+}
+
+void recordMatchResult(GameState& gs, bool playerWon) {
+    // Commit match results to persistent player ProfileStats & XP leveling
+    gs.profileStats.totalKills += gs.player.frags;
+    gs.profileStats.totalDeaths += gs.player.deaths;
+    gs.profileStats.totalMatches += 1;
+    if (playerWon) {
+        gs.profileStats.totalWins += 1;
+    }
+    gs.profileStats.totalFlagCaptures += gs.player.flagCaptures;
+    if (gs.player.killStreak > gs.profileStats.bestKillStreak) {
+        gs.profileStats.bestKillStreak = gs.player.killStreak;
+    }
+    gs.profileStats.totalMedals += gs.player.medalsEarned;
+
+    MatchHistoryEntry entry;
+    entry.frags = gs.player.frags;
+    entry.deaths = gs.player.deaths;
+    entry.xpEarned = gs.player.xpEarnedMatch;
+    entry.won = playerWon ? 1 : 0;
+    gs.profileStats.history.push_back(entry);
+    while (gs.profileStats.history.size() > 12) {
+        gs.profileStats.history.erase(gs.profileStats.history.begin());
+    }
+
+    gs.leveledUpThisMatch = gs.profileStats.addXP(gs.player.xpEarnedMatch);
+    if (gs.leveledUpThisMatch) {
+        gs.pushFeed("LEVEL UP! LV." + std::to_string(gs.profileStats.level) + " " +
+                    std::string(rankTitleForLevel(gs.profileStats.level)),
+                    {1.0f, 0.88f, 0.22f});
+    }
+}
+
 void respawnFighter(GameState& gs, Fighter& f) {
     if (f.isSpectator) return;
 
@@ -5105,9 +5147,12 @@ void initMatch(GameState& gs) {
         gs.botBrains.push_back(BotBrain{});
     }
 
+    // Friends come first: bots only fill the places that are left
+    const int botsToAdd = std::min(gs.botCount, std::max(0, MAX_FIGHTERS - 1 - static_cast<int>(remoteHumans.size())));
+
     // Create AI bots with distinct Archetypes, Chassis, Visors, Kill Effects & Victory Poses
     int nextId = 1;
-    for (int i = 0; i < gs.botCount; ++i) {
+    for (int i = 0; i < botsToAdd; ++i) {
         while (idInUse(nextId)) ++nextId;
 
         const BotPreset& preset = BOT_ROSTER[i];
@@ -5197,6 +5242,7 @@ void initMatch(GameState& gs) {
     gs.mutatorTimer = 0.0f;
     gs.firstBloodDone = false;
     gs.matchPointAnnounced = false;
+    gs.lmsMostFighters = 0;
     gs.musicIntensity = 0.25f;
     gs.leveledUpThisMatch = false;
 
@@ -5253,10 +5299,10 @@ void initMatch(GameState& gs) {
     } else if (gs.bots.size() == 1) {
         gs.setBanner("DUEL START - FIRST TO " + std::to_string(gs.fragLimit), {0.28f, 0.95f, 1.0f}, 2.4f);
         gs.pushFeed("MATCH LIVE: " + gs.player.name + " vs " + gs.bots[0].name, {0.28f, 0.95f, 1.0f});
-    } else if (gs.battleMode == BattleMode::VsTeamBots && gs.botCount > 0) {
+    } else if (gs.battleMode == BattleMode::VsTeamBots && botsToAdd > 0) {
         gs.setBanner("SQUAD BATTLE - FIRST TO " + std::to_string(gs.fragLimit),
                      {1.0f, 0.42f, 0.25f}, 2.5f);
-        gs.pushFeed("MATCH LIVE: HUMANS vs " + std::to_string(gs.botCount) + " ALLIED BOTS", {1.0f, 0.42f, 0.25f});
+        gs.pushFeed("MATCH LIVE: HUMANS vs " + std::to_string(botsToAdd) + " ALLIED BOTS", {1.0f, 0.42f, 0.25f});
     } else {
         gs.setBanner("FFA ARENA (" + std::to_string(totalFighters) + " FIGHTERS) - FIRST TO " +
                      std::to_string(gs.fragLimit), {0.28f, 0.95f, 1.0f}, 2.5f);
@@ -5352,6 +5398,7 @@ void updateGameSimulation(GameState& gs, const PlayerInput& playerIn,
     updateProjectiles(gs, rawDt);
     updatePickups(gs, rawDt);
     updateFlags(gs, rawDt);
+    finishLmsIfAlone(gs);
     updateMusicIntensity(gs, rawDt);
     updateVfxAndLights(gs, rawDt, rawDt);
 }
