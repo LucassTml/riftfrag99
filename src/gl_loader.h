@@ -54,6 +54,7 @@ namespace rfgl {
     X(PFNGLUNIFORM1FVPROC, glUniform1fv) \
     X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv) \
     X(PFNGLACTIVETEXTUREPROC, glActiveTexture) \
+    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap) \
     X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) \
     X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers) \
     X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \

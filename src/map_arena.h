@@ -32,6 +32,10 @@ ArenaMap buildGlacierOutpostArena();
 // Generates bot routes over every walkable surface (used by the newer maps)
 void autoBuildNav(ArenaMap& map, float spacing);
 
+// The brushes as they should be drawn: where two differently textured faces lie in the same plane, the later one
+// is moved out by a hair so they cannot flicker through each other. Collision keeps using map.brushes.
+std::vector<BoxBrush> brushesForDrawing(const ArenaMap& map);
+
 RayHit raycastMap(const ArenaMap& map, const Vec3& origin, const Vec3& dir, float maxDist);
 bool hasLineOfSight(const ArenaMap& map, const Vec3& a, const Vec3& b);
 bool checkBoxCollision(const ArenaMap& map, const Vec3& boxMin, const Vec3& boxMax);

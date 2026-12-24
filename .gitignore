@@ -8,6 +8,7 @@ src/*.o
 *.d
 tests/*.o
 tests/unit_tests
+tests/map_tests
 tests/net_tests
 tests/soak
 *.exe

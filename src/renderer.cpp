@@ -866,7 +866,8 @@ void buildMapSkyboxMesh(std::vector<WorldVertex>& out,
         s ^= s << 13; s ^= s >> 17; s ^= s << 5;
         return static_cast<float>(s & 0xFFFFu) / 65536.0f;
     };
-    const int starCount = (mapId == MapId::SolarCanyon) ? 38 : (openSky ? 240 : 140);
+    const int starCount = (mapId == MapId::GlacierOutpost) ? 0 // broad daylight
+                        : (mapId == MapId::SolarCanyon) ? 38 : (openSky ? 240 : 140);
     for (int i = 0; i < starCount; ++i) {
         float theta = rnd() * TWO_PI;
         float phi = (mapId == MapId::SolarCanyon) ? (0.14f + rnd() * 0.55f)
@@ -894,7 +895,7 @@ void buildMapSkyboxMesh(std::vector<WorldVertex>& out,
                      pos - right * w + up * h,
                      -d, {0, 0}, {1, 0}, {1, 1}, {0, 1}, cloudCol);
             continue;
-        } else if (mapId == MapId::CrucibleDuel) {
+        } else if (mapId == MapId::CrucibleDuel || mapId == MapId::TitanForge) {
             col = (i % 2 == 0) ? Vec3{1.0f, 0.42f, 0.12f} * br : Vec3{1.0f, 0.72f, 0.25f} * br;
         } else if (mapId == MapId::ObsidianTemple) {
             col = (i % 3 == 0) ? Vec3{1.0f, 0.68f, 0.28f} * br : Vec3{1.0f, 0.88f, 0.72f} * br;
@@ -955,6 +956,26 @@ bool projectToScreen(const Vec3& wp, const Mat4& vp, float W, float H, Vec2& out
     return true;
 }
 
+// Strongest anisotropic filtering to use, 1 if the driver has none (keeps floors sharp at a flat angle)
+float maxAnisotropy() {
+    static const float value = [] {
+        while (glGetError() != GL_NO_ERROR) {}
+        GLfloat most = 1.0f;
+        glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &most);
+        return glGetError() == GL_NO_ERROR ? clampf(most, 1.0f, 8.0f) : 1.0f;
+    }();
+    return value;
+}
+
+// Filtering of the bound world texture. Far away the smaller mipmaps are used, otherwise large floors shimmer.
+void setWorldTextureFilter(bool bilinear) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, bilinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bilinear ? GL_LINEAR : GL_NEAREST);
+    if (maxAnisotropy() > 1.0f) {
+        glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, bilinear ? maxAnisotropy() : 1.0f);
+    }
+}
+
 GLuint uploadRGBATexture(const TextureImage& img, bool clampEdge, bool bilinear) {
     GLuint tex = 0;
     glGenTextures(1, &tex);
@@ -968,6 +989,10 @@ GLuint uploadRGBATexture(const TextureImage& img, bool clampEdge, bool bilinear)
     GLint wrap = clampEdge ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    if (!clampEdge) { // tiling world textures
+        rfgl::glGenerateMipmap(GL_TEXTURE_2D);
+        setWorldTextureFilter(bilinear);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     return tex;
 }
@@ -1328,12 +1353,10 @@ struct Renderer::Impl {
         int want = bilinear ? 1 : 0;
         if (want == activeBilinear) return;
         activeBilinear = want;
-        GLint filt = bilinear ? GL_LINEAR : GL_NEAREST;
         for (GLuint t : textures) {
             if (!t) continue;
             glBindTexture(GL_TEXTURE_2D, t);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+            setWorldTextureFilter(bilinear);
         }
         glBindTexture(GL_TEXTURE_2D, 0);
     }
@@ -1436,7 +1459,7 @@ struct Renderer::Impl {
         constexpr int TEX_COUNT = static_cast<int>(TexId::COUNT);
         std::vector<std::vector<WorldVertex>> buckets(TEX_COUNT * 2);
 
-        for (const BoxBrush& b : map.brushes) {
+        for (const BoxBrush& b : brushesForDrawing(map)) {
             float x0 = b.min.x, y0 = b.min.y, z0 = b.min.z;
             float x1 = b.max.x, y1 = b.max.y, z1 = b.max.z;
             if (x1 <= x0 || y1 <= y0 || z1 <= z0) continue;

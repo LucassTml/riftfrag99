@@ -60,11 +60,11 @@ jobs:
           for c in $core; do g++ -std=c++20 -O2 -Wall -Wextra -Isrc -c $c -o $(basename $c .cpp).o & done
           wait $game
           wait
-          for t in unit_tests net_tests soak; do
+          for t in unit_tests map_tests net_tests soak; do
             g++ -std=c++20 -O2 -Wall -Wextra -Isrc map_arena.o physics.o bot_ai.o net.o tests/$t.cpp -o $t.exe -static -lws2_32 &
           done
           wait
-          ls unit_tests.exe net_tests.exe soak.exe
+          ls unit_tests.exe map_tests.exe net_tests.exe soak.exe
       - run: ./riftfrag.exe --smoke-test
       - name: Keep the game for a visual check (riftfrag.exe --screenshot FOLDER)
         uses: actions/upload-artifact@v4
@@ -76,6 +76,7 @@ jobs:
         run: |
           pids=""
           ./unit_tests.exe & pids="$pids $!"
+          ./map_tests.exe & pids="$pids $!"
           ./net_tests.exe & pids="$pids $!"
           for m in 0 1 2; do
             ( for i in $m $((m+3)) $((m+6)) $((m+9)); do [ $i -gt 10 ] || ./soak.exe $i 20 || exit 1; done ) & pids="$pids $!"
