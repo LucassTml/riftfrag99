@@ -4908,8 +4908,9 @@ ArenaMap buildGlacierOutpostArena() {
     map.fogColor = {0.70f, 0.78f, 0.88f};
     map.fogStart = 50.0f;
     map.fogEnd = 160.0f;
-    map.skyHorizonColor = {0.78f, 0.86f, 0.96f};
-    map.skyZenithColor = {0.26f, 0.44f, 0.74f};
+    // The sky is drawn about 1.7x brighter than these values (and the horizon band 2.2x)
+    map.skyHorizonColor = {0.42f, 0.47f, 0.53f};
+    map.skyZenithColor = {0.15f, 0.26f, 0.44f};
     map.mapMin = {-56.0f, -6.0f, -56.0f};
     map.mapMax = {56.0f, 30.0f, 56.0f};
     map.redFlagPos = {0.0f, 3.0f, -42.0f};
@@ -5043,6 +5044,46 @@ ArenaMap buildGlacierOutpostArena() {
         map.spawns.push_back({{s[0], s[1] + 0.05f, s[2]}, yawToward(s[0], s[2], 0.0f, 0.0f), static_cast<int>(s[3])});
     }
     return map;
+}
+
+std::vector<BoxBrush> brushesForDrawing(const ArenaMap& map) {
+    constexpr float SAME_PLANE = 0.015f;
+    constexpr float LIFT = 0.02f;         // enough for the depth buffer across the largest map
+    constexpr float MIN_OVERLAP = 0.01f;
+    float Vec3::* const AXES[3] = {&Vec3::x, &Vec3::y, &Vec3::z};
+
+    std::vector<BoxBrush> out = map.brushes;
+    const auto separate = [&](size_t j, int ax, bool positive) {
+        const auto A = AXES[ax], U = AXES[(ax + 1) % 3], V = AXES[(ax + 2) % 3];
+        const auto texOn = [&](const BoxBrush& x) { return ax != 1 ? x.texSide : positive ? x.texTop : x.texBottom; };
+        BoxBrush& b = out[j];
+        float& pb = positive ? b.max.*A : b.min.*A;
+        for (size_t i = 0; i < j; ++i) {
+            const BoxBrush& a = out[i];
+            const float pa = positive ? a.max.*A : a.min.*A;
+            if (std::fabs(pa - pb) >= SAME_PLANE) continue;
+            if (std::min(a.max.*U, b.max.*U) - std::max(a.min.*U, b.min.*U) <= MIN_OVERLAP ||
+                std::min(a.max.*V, b.max.*V) - std::max(a.min.*V, b.min.*V) <= MIN_OVERLAP) continue;
+            const bool sameLook = texOn(a) == texOn(b) && lengthSq(a.tint - b.tint) < 1e-4f && a.uvScale == b.uvScale &&
+                                  a.emissive == b.emissive && a.isHazardLava == b.isHazardLava;
+            if (sameLook) continue;
+            pb = pa + (positive ? LIFT : -LIFT);
+            return true;
+        }
+        return false;
+    };
+    for (size_t j = 1; j < out.size(); ++j) {
+        // Moving one face can make another one clash, so go round until the box is clear of all earlier ones
+        bool moved = true;
+        for (int round = 0; moved && round < 8; ++round) {
+            moved = false;
+            for (int ax = 0; ax < 3; ++ax) {
+                moved = separate(j, ax, false) || moved;
+                moved = separate(j, ax, true) || moved;
+            }
+        }
+    }
+    return out;
 }
 
 RayHit raycastMap(const ArenaMap& map, const Vec3& origin, const Vec3& dir, float maxDist) {
