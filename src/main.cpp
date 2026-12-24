@@ -1515,6 +1515,37 @@ int main(int argc, char** argv) {
         shot("15_fx_retro_green");
         settings.colorLook = 0; settings.scanlines = 0;
 
+        // Every arena from two spawn points, plus the same view a hand's width to the side: comparing the pair
+        // shows surfaces that flicker or shimmer when the camera moves
+        gs.battleMode = BattleMode::FreeForAll;
+        gs.botCount = 0;
+        settings.viewmodelBob = false;
+        for (int m = 0; m < static_cast<int>(MapId::COUNT); ++m) {
+            gs.selectedMap = static_cast<MapId>(m);
+            gs.map = buildArenaMap(gs.selectedMap);
+            renderer.uploadMap(gs.map);
+            gs.bots.clear();
+            initMatch(gs);
+            gs.introTimer = 0.0f;
+            gs.centerBannerTimer = 0.0f;
+            gs.screen = GameScreen::Playing;
+            gs.player.spawnProtect = 0.0f;
+            gs.player.isSpectator = true;   // no weapon in the way
+            gs.player.alive = false;
+            gs.spectateTargetId = -1;
+            for (int view = 0; view < 2 && view < static_cast<int>(gs.map.spawns.size()); ++view) {
+                const SpawnPoint& sp = gs.map.spawns[static_cast<size_t>(view) * (gs.map.spawns.size() / 2)];
+                gs.specYaw = std::atan2(-sp.pos.x, sp.pos.z);
+                gs.specPitch = -0.08f;
+                for (int moved = 0; moved < 2; ++moved) {
+                    gs.specPos = sp.pos + Vec3{0.0f, 2.6f, 0.0f} + rightDir(gs.specYaw) * (0.06f * static_cast<float>(moved));
+                    char name[32];
+                    std::snprintf(name, sizeof(name), "map%02d_%c%d", m, 'a' + view, moved);
+                    shot(name);
+                }
+            }
+        }
+
         net.shutdown();
         renderer.shutdown();
         SDL_GL_DeleteContext(glCtx);

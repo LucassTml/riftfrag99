@@ -66,6 +66,12 @@ jobs:
           wait
           ls unit_tests.exe net_tests.exe soak.exe
       - run: ./riftfrag.exe --smoke-test
+      - name: Keep the game for a visual check (riftfrag.exe --screenshot FOLDER)
+        uses: actions/upload-artifact@v4
+        with:
+          name: riftfrag-windows-test
+          path: riftfrag.exe
+          retention-days: 7
       - name: Tests, side by side
         run: |
           pids=""
